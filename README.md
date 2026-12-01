@@ -13,9 +13,9 @@ Decision-first digital twin cockpit for a synthetic manufacturing cell (`CNC1 ->
 
 ## Setup
 
-1. Create and activate a Python virtual environment (target Python 3.11):
+1. Create and activate a Python 3.11 virtual environment:
    ```powershell
-   python -m venv .venv
+   py -3.11 -m venv .venv
    .\.venv\Scripts\Activate.ps1
    pip install -r requirements.txt
    ```
