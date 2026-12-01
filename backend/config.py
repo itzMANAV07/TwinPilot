@@ -133,6 +133,7 @@ AMBIENT_AMP_C: float = 4.0  # assumption
 AMBIENT_PEAK_OFFSET_MIN: int = 840  # assumption
 MINUTES_PER_DAY: int = 1440  # assumption
 MINUTES_PER_HOUR: int = 60  # assumption
+HOURS_PER_DAY: int = 24  # assumption
 AMBIENT_NOISE_SIGMA_C: float = 0.5  # assumption
 AMBIENT_OFFSET_MIN_C: float = -6.0  # assumption
 AMBIENT_OFFSET_MAX_C: float = 6.0  # assumption
@@ -292,11 +293,23 @@ SEED_STREAMS: tuple[str, ...] = (
 
 N_RUNS_SCREENING: int = 20  # assumption
 N_RUNS_FINAL: int = 50  # assumption
+PLANNER_HEADLINE_BRANCHES: int = 2  # assumption
 MAX_VERIFIED_FINALISTS: int = 4  # assumption
 STRETCH_OPTIMIZE_FINALISTS: int = 3  # assumption
 ON_TIME_TIE_BAND: float = 0.03  # assumption
 PLANNER_BUDGET_S: float = 8.0  # assumption
 SQLITE_BUSY_TIMEOUT_MS: int = 5000  # assumption
+MIN_REPAIR_TICKS: int = 1  # assumption
+BENCHMARK_REPEATS: int = 10  # assumption
+BENCHMARK_REF_BRANCHES: int = 3  # assumption
+BENCHMARK_REF_RUNS_PER_BRANCH: int = 50  # assumption
+PERCENTILE_P10: float = 10.0  # assumption
+PERCENTILE_P50: float = 50.0  # assumption
+PERCENTILE_P90: float = 90.0  # assumption
+PERCENTILE_P95: float = 95.0  # assumption
+MS_PER_SECOND: float = 1000.0  # assumption
+PCT_SCALE: float = 100.0  # assumption
+SINGLE_MACHINE_TOL_UNITS: int = 1  # assumption
 
 DEGRADATION_LADDER: tuple[DegradationStep, ...] = (
     DegradationStep(step_order=1, parameter="screening_n", from_value=20, to_value=12),  # assumption
