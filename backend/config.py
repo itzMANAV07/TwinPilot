@@ -1,0 +1,366 @@
+"""Centralized configuration and physical/operational assumptions for TwinPilot.
+
+Every constant in this module is an illustrative assumption for the synthetic cell
+and carries the `# assumption` marker per SPEC.md Rule 4.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class AssetConfig:
+    """Static specification and initial wear/thermal constants for a cell asset."""
+
+    asset_id: str  # assumption
+    cycle_time_min: float | None  # assumption
+    rated_power_kw: float | None  # assumption
+    idle_power_kw: float | None  # assumption
+    dt_c: float  # assumption
+    k0_per_hour: float  # assumption
+    w0: float  # assumption
+
+
+@dataclass(frozen=True)
+class TariffBand:
+    """Time-of-use electricity tariff band (hours on a 24h clock)."""
+
+    name: str  # assumption
+    start_hour: int  # assumption
+    end_hour: int  # assumption
+    rate_per_kwh: float  # assumption
+
+
+@dataclass(frozen=True)
+class CandidatePoint:
+    """Single candidate schedule point on the validated planner grid."""
+
+    candidate_id: str  # assumption
+    shift_hours: float  # assumption
+    speed_multiplier: float  # assumption
+    batch_offset_hours: float  # assumption
+
+
+@dataclass(frozen=True)
+class DegradationStep:
+    """One budget-recovery step in the planner degradation ladder."""
+
+    step_order: int  # assumption
+    parameter: str  # assumption
+    from_value: float | int  # assumption
+    to_value: float | int  # assumption
+
+
+# ---------------------------------------------------------------------------
+# Fixed asset naming (Rule 16) and cell topology
+# ---------------------------------------------------------------------------
+ASSET_CNC1: str = "CNC1"  # assumption
+ASSET_PRS1: str = "PRS1"  # assumption
+ASSET_CNV1: str = "CNV1"  # assumption
+ASSET_CHL1: str = "CHL1"  # assumption
+
+PRODUCTION_ASSETS: tuple[str, ...] = (ASSET_CNC1, ASSET_PRS1, ASSET_CNV1)  # assumption
+CRITICAL_ASSETS: tuple[str, ...] = (ASSET_PRS1,)  # assumption
+ALL_ASSETS: tuple[str, ...] = (ASSET_CNC1, ASSET_PRS1, ASSET_CNV1, ASSET_CHL1)  # assumption
+
+BUFFER_CAPACITY_UNITS: int = 20  # assumption
+
+# Asset table: cycle time, rated power, idle power, thermal dT, wear k0, initial wear w0
+# Note: dT for CNC1 and CNV1 are illustrative assumptions (SPEC.md gives dT_PRS1 = 54.0).
+ASSET_TABLE: dict[str, AssetConfig] = {
+    ASSET_CNC1: AssetConfig(
+        asset_id=ASSET_CNC1,  # assumption
+        cycle_time_min=4.0,  # assumption
+        rated_power_kw=15.0,  # assumption
+        idle_power_kw=2.0,  # assumption
+        dt_c=26.0,  # assumption
+        k0_per_hour=0.002,  # assumption
+        w0=0.30,  # assumption
+    ),
+    ASSET_PRS1: AssetConfig(
+        asset_id=ASSET_PRS1,  # assumption
+        cycle_time_min=5.0,  # assumption
+        rated_power_kw=25.0,  # assumption
+        idle_power_kw=3.0,  # assumption
+        dt_c=54.0,  # assumption
+        k0_per_hour=0.002,  # assumption
+        w0=0.30,  # assumption
+    ),
+    ASSET_CNV1: AssetConfig(
+        asset_id=ASSET_CNV1,  # assumption
+        cycle_time_min=1.0,  # assumption
+        rated_power_kw=4.0,  # assumption
+        idle_power_kw=0.5,  # assumption
+        dt_c=8.0,  # assumption
+        k0_per_hour=0.002,  # assumption
+        w0=0.30,  # assumption
+    ),
+    ASSET_CHL1: AssetConfig(
+        asset_id=ASSET_CHL1,  # assumption
+        cycle_time_min=None,  # assumption
+        rated_power_kw=None,  # assumption
+        idle_power_kw=None,  # assumption
+        dt_c=0.0,  # assumption
+        k0_per_hour=0.0,  # assumption
+        w0=0.0,  # assumption
+    ),
+}  # assumption
+
+# ---------------------------------------------------------------------------
+# Power and chiller model (v4)
+# ---------------------------------------------------------------------------
+POWER_LINEAR_WEIGHT: float = 0.7  # assumption
+POWER_QUADRATIC_WEIGHT: float = 0.3  # assumption
+CALIBRATION_POWER_RATIO_TARGET: float = 1.2018  # assumption
+CALIBRATION_POWER_RATIO_TOL: float = 0.01  # assumption
+
+CHILLER_HEAT_FRACTION: float = 0.6  # assumption
+CHILLER_COP_BASE: float = 3.0  # assumption
+CHILLER_COP_SLOPE: float = 0.05  # assumption
+CHILLER_COP_REF_AMBIENT_C: float = 25.0  # assumption
+CHILLER_COP_MIN: float = 1.8  # assumption
+CHILLER_COP_MAX: float = 3.5  # assumption
+CHILLER_COOLING_REDUCTION: float = 0.25  # assumption
+
+# ---------------------------------------------------------------------------
+# Production, ambient, thermal, vibration, wear, hazard, maintenance (v4)
+# ---------------------------------------------------------------------------
+PROC_TIME_LOGNORMAL_SIGMA: float = 0.1  # assumption
+
+AMBIENT_MEAN_C: float = 28.0  # assumption
+AMBIENT_AMP_C: float = 4.0  # assumption
+AMBIENT_PEAK_OFFSET_MIN: int = 840  # assumption
+MINUTES_PER_DAY: int = 1440  # assumption
+MINUTES_PER_HOUR: int = 60  # assumption
+AMBIENT_NOISE_SIGMA_C: float = 0.5  # assumption
+AMBIENT_OFFSET_MIN_C: float = -6.0  # assumption
+AMBIENT_OFFSET_MAX_C: float = 6.0  # assumption
+AMBIENT_P90_Z: float = 1.28  # assumption
+AMBIENT_P90_C: float = 32.64  # assumption
+
+THERMAL_LAG_TAU_MIN: float = 15.0  # assumption
+SPEED_THERMAL_EXPONENT: float = 1.5  # assumption
+DT_FRIC_C: float = 8.0  # assumption
+W_GATE: float = 0.5  # assumption
+TEMP_LIMIT_C: float = 90.0  # assumption
+TEMP_GATE_PASS_SPEED: float = 1.15  # assumption
+TEMP_GATE_BLOCK_SPEED: float = 1.25  # assumption
+TEMP_NOISE_SIGMA_C: float = 0.7  # assumption
+
+VIB_BASE_MM_S: float = 1.0  # assumption
+VIB_WEAR_COEFF: float = 4.0  # assumption
+VIB_SPEED_COEFF: float = 1.5  # assumption
+VIB_NOISE_SIGMA_MM_S: float = 0.2  # assumption
+
+WEAR_W0: float = 0.30  # assumption
+WEAR_K0_PER_HOUR: float = 0.002  # assumption
+WEAR_EA_OVER_R_K: float = 6000.0  # assumption
+WEAR_T_REF_K: float = 333.0  # assumption
+CELSIUS_TO_KELVIN: float = 273.15  # assumption
+WEAR_MIN: float = 0.0  # assumption
+WEAR_MAX: float = 1.0  # assumption
+WEAR_SPEED_EXPONENT: float = 1.5  # assumption
+
+HAZARD_H0_PER_HOUR: float = 0.0002  # assumption
+HAZARD_C: float = 6.0  # assumption
+REPAIR_MEDIAN_HOURS: float = 6.0  # assumption
+REPAIR_LOGNORMAL_SIGMA: float = 0.5  # assumption
+REPAIR_RESET_WEAR: float = 0.30  # assumption
+
+MAINTENANCE_DURATION_HOURS: float = 4.0  # assumption
+MAINTENANCE_RESET_WEAR: float = 0.05  # assumption
+
+# ---------------------------------------------------------------------------
+# Tariff, clock, order, batch, and scenario decision bounds
+# ---------------------------------------------------------------------------
+TARIFF_BANDS: tuple[TariffBand, ...] = (
+    TariffBand(name="off_peak", start_hour=22, end_hour=6, rate_per_kwh=5.5),  # assumption
+    TariffBand(name="mid", start_hour=6, end_hour=18, rate_per_kwh=8.0),  # assumption
+    TariffBand(name="peak", start_hour=18, end_hour=22, rate_per_kwh=12.0),  # assumption
+)  # assumption
+
+TICK_MINUTES: int = 1  # assumption
+CLOCK_START_HOUR: int = 8  # assumption
+CLOCK_START_MINUTE: int = 480  # assumption
+SHIFT_DURATION_HOURS: float = 8.0  # assumption
+DEFAULT_HORIZON_HOURS: float = 72.0  # assumption
+DEFAULT_HORIZON_TICKS: int = 4320  # assumption
+HORIZON_MIN_HOURS: float = 1.0  # assumption
+HORIZON_MAX_HOURS: float = 168.0  # assumption
+
+DEFAULT_MAINTENANCE_START_HOURS: float = 30.0  # assumption
+DEFAULT_ORDER_QTY: int = 520  # assumption
+DEFAULT_ORDER_DUE_HOURS: float = 60.0  # assumption
+RUSH_ORDER_DELTA_PCT: float = 25.0  # assumption
+ORDER_DELTA_MIN_PCT: float = -50.0  # assumption
+ORDER_DELTA_MAX_PCT: float = 200.0  # assumption
+
+DEFAULT_BATCH_START_HOURS: float = 10.0  # assumption
+BATCH_DURATION_HOURS: float = 6.0  # assumption
+BATCH_EXTRA_POWER_KW: float = 10.0  # assumption
+DEFAULT_BATCH_OFFSET_HOURS: float = 0.0  # assumption
+
+SPEED_MIN: float = 0.8  # assumption
+SPEED_MAX: float = 1.3  # assumption
+DEFAULT_SPEED_MULTIPLIER: float = 1.0  # assumption
+
+SHIFT_MIN_HOURS: float = -12.0  # assumption
+SHIFT_MAX_HOURS: float = 72.0  # assumption
+DEFAULT_SHIFT_HOURS: float = 0.0  # assumption
+
+BATCH_OFFSET_MIN_HOURS: float = 0.0  # assumption
+BATCH_OFFSET_MAX_HOURS: float = 24.0  # assumption
+
+# ---------------------------------------------------------------------------
+# SLA, breakdown, trust chips, sensor health, streaming & recalibration
+# ---------------------------------------------------------------------------
+SLA_GREEN_MIN_PROB: float = 0.90  # assumption
+SLA_AMBER_MIN_PROB: float = 0.70  # assumption
+BREAKDOWN_RED_MAX_PROB: float = 0.15  # assumption
+WILSON_Z_95: float = 1.96  # assumption
+
+CHIP_PASS_MIN: float = 0.70  # assumption
+CHIP_WARN_MIN: float = 0.40  # assumption
+HEURISTIC_INDEX_WEIGHTS: dict[str, float] = {"R": 0.4, "E": 0.3, "D": 0.3}  # assumption
+
+R_SIGMA_FACTOR: float = 5.0  # assumption
+R_WINDOW_TICKS: int = 30  # assumption
+DRIFT_CONSECUTIVE_TICKS: int = 30  # assumption
+
+E_RANGE_EXCESS_SCALE: float = 0.25  # assumption
+E_K_NEIGHBORS: int = 5  # assumption
+E_DENSITY_P50_WEIGHT: float = 0.30  # assumption
+E_DENSITY_TAIL_BASE: float = 0.70  # assumption
+E_DENSITY_TAIL_WEIGHT: float = 0.30  # assumption
+
+D_RELERR_SCALE: float = 0.15  # assumption
+
+# Tag noise sigmas used by residual chip R and spike detection
+TAG_SIGMAS: dict[str, float] = {
+    "PRS1_temp_c": 0.7,  # assumption
+    "CNC1_temp_c": 0.7,  # assumption
+    "PRS1_vib_mm_s": 0.2,  # assumption
+    "PRS1_power_kw": 0.5,  # assumption
+}  # assumption
+
+TAG_PHYSICAL_RANGES: dict[str, tuple[float, float]] = {
+    "temp_c": (0.0, 150.0),  # assumption
+    "vib_mm_s": (0.0, 30.0),  # assumption
+    "power_kw": (0.0, 100.0),  # assumption
+}  # assumption
+
+SENSOR_SPIKE_SIGMA: float = 6.0  # assumption
+SENSOR_STUCK_MIN_STD: float = 1e-6  # assumption
+
+STALE_TICKS: int = 10  # assumption
+RING_BUFFER_LENGTH: int = 1440  # assumption
+WARM_START_TICKS: int = 1440  # assumption
+MIN_POST_DRIFT_TICKS: int = 720  # assumption
+DEMO_TIME_WARP: int = 5  # assumption
+R_HISTORY_LENGTH: int = 300  # assumption
+
+RECALIBRATION_STAGE1_TICKS: int = 120  # assumption
+RECALIBRATION_MIN_IMPROVEMENT: float = 0.20  # assumption
+RECALIBRATION_WEAR_MULT_BOUNDS: tuple[float, float] = (0.5, 2.0)  # assumption
+RECALIBRATION_TEMP_BIAS_BOUNDS: tuple[float, float] = (-8.0, 8.0)  # assumption
+
+INJECT_DRIFT_WEAR_MULT_FACTOR: float = 1.4  # assumption
+INJECT_DRIFT_TEMP_BIAS_ADD_C: float = 4.0  # assumption
+
+# ---------------------------------------------------------------------------
+# Hidden PlantSim parameters vs initial TwinModel beliefs (v4 section 3.3)
+# ---------------------------------------------------------------------------
+PLANTSIM_HIDDEN_WEAR_MULTIPLIER: float = 1.10  # assumption
+PLANTSIM_HIDDEN_TEMP_BIAS_C: float = 0.5  # assumption
+PLANTSIM_HIDDEN_CYCLE_FACTOR: float = 1.03  # assumption
+
+TWIN_INIT_WEAR_MULTIPLIER: float = 1.00  # assumption
+TWIN_INIT_TEMP_BIAS_C: float = 0.0  # assumption
+TWIN_INIT_CYCLE_FACTOR: float = 1.00  # assumption
+
+# ---------------------------------------------------------------------------
+# Monte Carlo, planner budget, degradation ladder, and candidate grid
+# ---------------------------------------------------------------------------
+DEFAULT_MASTER_SEED: int = 42  # assumption
+SEED_STREAMS: tuple[str, ...] = (
+    "processing_times",  # assumption
+    "failures",  # assumption
+    "repairs",  # assumption
+    "ambient_noise",  # assumption
+)  # assumption
+
+N_RUNS_SCREENING: int = 20  # assumption
+N_RUNS_FINAL: int = 50  # assumption
+MAX_VERIFIED_FINALISTS: int = 4  # assumption
+STRETCH_OPTIMIZE_FINALISTS: int = 3  # assumption
+ON_TIME_TIE_BAND: float = 0.03  # assumption
+PLANNER_BUDGET_S: float = 8.0  # assumption
+SQLITE_BUSY_TIMEOUT_MS: int = 5000  # assumption
+
+DEGRADATION_LADDER: tuple[DegradationStep, ...] = (
+    DegradationStep(step_order=1, parameter="screening_n", from_value=20, to_value=12),  # assumption
+    DegradationStep(step_order=2, parameter="final_n", from_value=50, to_value=30),  # assumption
+    DegradationStep(step_order=3, parameter="horizon_hours", from_value=72.0, to_value=48.0),  # assumption
+    DegradationStep(step_order=4, parameter="candidate_grid_size", from_value=18, to_value=12),  # assumption
+)  # assumption
+
+CANDIDATE_GRID_SIZE_FULL: int = 18  # assumption
+CANDIDATE_GRID_SIZE_REDUCED: int = 12  # assumption
+
+# First 12 entries double as the reduced grid in ladder step 4; all 18 form the full grid.
+CANDIDATE_GRID: tuple[CandidatePoint, ...] = (
+    CandidatePoint("c_01", shift_hours=0.0, speed_multiplier=1.00, batch_offset_hours=0.0),  # assumption
+    CandidatePoint("c_02", shift_hours=0.0, speed_multiplier=1.00, batch_offset_hours=4.0),  # assumption
+    CandidatePoint("c_03", shift_hours=0.0, speed_multiplier=1.10, batch_offset_hours=4.0),  # assumption
+    CandidatePoint("c_04", shift_hours=0.0, speed_multiplier=1.15, batch_offset_hours=4.0),  # assumption
+    CandidatePoint("c_05", shift_hours=12.0, speed_multiplier=1.00, batch_offset_hours=4.0),  # assumption
+    CandidatePoint("c_06", shift_hours=12.0, speed_multiplier=1.10, batch_offset_hours=4.0),  # assumption
+    CandidatePoint("c_07", shift_hours=24.0, speed_multiplier=1.00, batch_offset_hours=4.0),  # assumption
+    CandidatePoint("c_08", shift_hours=24.0, speed_multiplier=1.10, batch_offset_hours=4.0),  # assumption
+    CandidatePoint("c_09", shift_hours=24.0, speed_multiplier=1.15, batch_offset_hours=4.0),  # assumption
+    CandidatePoint("c_10", shift_hours=36.0, speed_multiplier=1.10, batch_offset_hours=4.0),  # assumption
+    CandidatePoint("c_11", shift_hours=36.0, speed_multiplier=1.15, batch_offset_hours=0.0),  # assumption
+    CandidatePoint("c_12", shift_hours=-6.0, speed_multiplier=1.00, batch_offset_hours=4.0),  # assumption
+    CandidatePoint("c_13", shift_hours=0.0, speed_multiplier=0.90, batch_offset_hours=4.0),  # assumption
+    CandidatePoint("c_14", shift_hours=12.0, speed_multiplier=1.15, batch_offset_hours=4.0),  # assumption
+    CandidatePoint("c_15", shift_hours=24.0, speed_multiplier=1.08, batch_offset_hours=8.0),  # assumption
+    CandidatePoint("c_16", shift_hours=36.0, speed_multiplier=1.15, batch_offset_hours=4.0),  # assumption
+    CandidatePoint("c_17", shift_hours=-6.0, speed_multiplier=1.10, batch_offset_hours=4.0),  # assumption
+    CandidatePoint("c_18", shift_hours=18.0, speed_multiplier=1.05, batch_offset_hours=12.0),  # assumption
+)  # assumption
+
+# ---------------------------------------------------------------------------
+# Calibration targets and validation thresholds (tests, not results)
+# ---------------------------------------------------------------------------
+CALIBRATION_BASELINE_MIN_LEAD_HOURS: float = 2.0  # assumption
+CALIBRATION_BASELINE_ON_TIME_MIN: float = 0.75  # assumption
+CALIBRATION_BASELINE_ON_TIME_MAX: float = 0.95  # assumption
+CALIBRATION_RUSH_ON_TIME_MAX: float = 0.40  # assumption
+CALIBRATION_RISKY_ON_TIME_MIN: float = 0.80  # assumption
+CALIBRATION_RISKY_BREAKDOWN_MIN: float = 0.15  # assumption
+CALIBRATION_RISKY_BREAKDOWN_MULT: float = 2.0  # assumption
+CALIBRATION_CLEAN_RUN_HOURS: float = 24.0  # assumption
+CALIBRATION_CLEAN_R_PASS_MIN_FRAC: float = 0.95  # assumption
+
+ENVELOPE_TEST_IN_RANGE_COUNT: int = 1000  # assumption
+ENVELOPE_TEST_OUT_OF_RANGE_COUNT: int = 200  # assumption
+ENVELOPE_TEST_IN_RANGE_PASS_MIN: float = 0.90  # assumption
+ENVELOPE_TEST_OUT_BLOCK_MIN: float = 0.95  # assumption
+
+LLM_MAX_RETRIES: int = 1  # assumption
+LLM_NON_METRIC_TOKENS: tuple[str, ...] = (
+    "CNC1",  # assumption
+    "PRS1",  # assumption
+    "CNV1",  # assumption
+    "CHL1",  # assumption
+    "P10",  # assumption
+    "P50",  # assumption
+    "P90",  # assumption
+    "Option 1",  # assumption
+    "N = 50",  # assumption
+)  # assumption
+NUMBER_GUARD_TEST_VALID_COUNT: int = 20  # assumption
+NUMBER_GUARD_TEST_INVALID_COUNT: int = 20  # assumption
+NUMBER_GUARD_VALID_PASS_MIN: float = 0.90  # assumption
+NUMBER_GUARD_INVALID_REJECT_MIN: float = 1.00  # assumption

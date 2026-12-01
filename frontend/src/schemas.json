@@ -1,0 +1,5719 @@
+{
+  "title": "TwinPilotSchemas",
+  "models": {
+    "ApproveRequest": {
+      "description": "Request payload for POST /approve.",
+      "properties": {
+        "scenario_id": {
+          "minLength": 1,
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "branch_id": {
+          "minLength": 1,
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "operator": {
+          "minLength": 1,
+          "title": "Operator",
+          "type": "string"
+        },
+        "acknowledged_warnings": {
+          "default": false,
+          "title": "Acknowledged Warnings",
+          "type": "boolean"
+        },
+        "notes": {
+          "default": "",
+          "title": "Notes",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scenario_id",
+        "branch_id",
+        "operator"
+      ],
+      "title": "ApproveRequest",
+      "type": "object"
+    },
+    "AssetState": {
+      "description": "Point-in-time operational state of a single cell asset.",
+      "properties": {
+        "asset_id": {
+          "enum": [
+            "CNC1",
+            "PRS1",
+            "CNV1",
+            "CHL1"
+          ],
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "temp_c": {
+          "title": "Temp C",
+          "type": "number"
+        },
+        "wear": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Wear",
+          "type": "number"
+        },
+        "vibration_mm_s": {
+          "minimum": 0.0,
+          "title": "Vibration Mm S",
+          "type": "number"
+        },
+        "power_kw": {
+          "minimum": 0.0,
+          "title": "Power Kw",
+          "type": "number"
+        },
+        "running": {
+          "title": "Running",
+          "type": "boolean"
+        },
+        "under_maintenance": {
+          "default": false,
+          "title": "Under Maintenance",
+          "type": "boolean"
+        },
+        "under_repair": {
+          "default": false,
+          "title": "Under Repair",
+          "type": "boolean"
+        },
+        "remaining_downtime_ticks": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Remaining Downtime Ticks",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "asset_id",
+        "temp_c",
+        "wear",
+        "vibration_mm_s",
+        "power_kw",
+        "running"
+      ],
+      "title": "AssetState",
+      "type": "object"
+    },
+    "BranchResult": {
+      "$defs": {
+        "GateResult": {
+          "description": "Aggregated deterministic gate check results for a plan or scenario.",
+          "properties": {
+            "passed": {
+              "title": "Passed",
+              "type": "boolean"
+            },
+            "status": {
+              "enum": [
+                "green",
+                "amber",
+                "red"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "rules_checked": {
+              "items": {
+                "$ref": "#/$defs/GateRuleCheck"
+              },
+              "title": "Rules Checked",
+              "type": "array"
+            },
+            "violations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Violations",
+              "type": "array"
+            },
+            "borderline_rules": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Borderline Rules",
+              "type": "array"
+            }
+          },
+          "required": [
+            "passed",
+            "status"
+          ],
+          "title": "GateResult",
+          "type": "object"
+        },
+        "GateRuleCheck": {
+          "description": "Evaluation outcome for a single deterministic gate rule.",
+          "properties": {
+            "rule_id": {
+              "minLength": 1,
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "passed": {
+              "title": "Passed",
+              "type": "boolean"
+            },
+            "blocking": {
+              "default": true,
+              "title": "Blocking",
+              "type": "boolean"
+            },
+            "borderline": {
+              "default": false,
+              "title": "Borderline",
+              "type": "boolean"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "threshold": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Threshold"
+            },
+            "message": {
+              "default": "",
+              "title": "Message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rule_id",
+            "description",
+            "passed"
+          ],
+          "title": "GateRuleCheck",
+          "type": "object"
+        },
+        "KPIBand": {
+          "description": "Quantile summary across Monte Carlo runs.",
+          "properties": {
+            "p10": {
+              "title": "P10",
+              "type": "number"
+            },
+            "p50": {
+              "title": "P50",
+              "type": "number"
+            },
+            "p90": {
+              "title": "P90",
+              "type": "number"
+            }
+          },
+          "required": [
+            "p10",
+            "p50",
+            "p90"
+          ],
+          "title": "KPIBand",
+          "type": "object"
+        },
+        "ProbabilityKPI": {
+          "description": "Point-estimate probability with a 95% Wilson score interval.",
+          "properties": {
+            "value": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Value",
+              "type": "number"
+            },
+            "wilson_low": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Wilson Low",
+              "type": "number"
+            },
+            "wilson_high": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Wilson High",
+              "type": "number"
+            }
+          },
+          "required": [
+            "value",
+            "wilson_low",
+            "wilson_high"
+          ],
+          "title": "ProbabilityKPI",
+          "type": "object"
+        },
+        "ScenarioSpec": {
+          "additionalProperties": false,
+          "description": "Validated specification for a what-if decision scenario.\n\nValidation strictly rejects out-of-range parameters; clamping is handled\nseparately downstream when converting untrusted inputs.",
+          "properties": {
+            "scenario_id": {
+              "description": "Unique scenario identifier.",
+              "minLength": 1,
+              "title": "Scenario Id",
+              "type": "string"
+            },
+            "decision_type": {
+              "description": "Category of operator decision.",
+              "enum": [
+                "maintenance_shift",
+                "tariff_shift",
+                "speed_change",
+                "combined"
+              ],
+              "title": "Decision Type",
+              "type": "string"
+            },
+            "asset_id": {
+              "description": "Target cell asset identifier.",
+              "enum": [
+                "CNC1",
+                "PRS1",
+                "CNV1",
+                "CHL1"
+              ],
+              "title": "Asset Id",
+              "type": "string"
+            },
+            "shift_hours": {
+              "default": 0.0,
+              "description": "Shift applied to scheduled maintenance start in hours.",
+              "title": "Shift Hours",
+              "type": "number"
+            },
+            "speed_multiplier": {
+              "default": 1.0,
+              "description": "Production speed multiplier applied to the cell.",
+              "title": "Speed Multiplier",
+              "type": "number"
+            },
+            "batch_offset_hours": {
+              "default": 0.0,
+              "description": "Deferrable batch offset from default 18:00 start in hours.",
+              "title": "Batch Offset Hours",
+              "type": "number"
+            },
+            "order_quantity_delta_pct": {
+              "default": 0.0,
+              "description": "Percentage change applied to default order quantity.",
+              "title": "Order Quantity Delta Pct",
+              "type": "number"
+            },
+            "horizon_hours": {
+              "default": 72.0,
+              "description": "Simulation look-ahead horizon in hours.",
+              "title": "Horizon Hours",
+              "type": "number"
+            },
+            "source_text": {
+              "default": "",
+              "description": "Original operator prompt or form summary.",
+              "title": "Source Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "scenario_id",
+            "decision_type",
+            "asset_id"
+          ],
+          "title": "ScenarioSpec",
+          "type": "object"
+        },
+        "SensorHealth": {
+          "description": "Sensor integrity status across the 30-tick evaluation window.",
+          "properties": {
+            "healthy": {
+              "title": "Healthy",
+              "type": "boolean"
+            },
+            "stale_ticks": {
+              "minimum": 0,
+              "title": "Stale Ticks",
+              "type": "integer"
+            },
+            "is_stale": {
+              "title": "Is Stale",
+              "type": "boolean"
+            },
+            "stuck": {
+              "title": "Stuck",
+              "type": "boolean"
+            },
+            "missing_frames": {
+              "title": "Missing Frames",
+              "type": "boolean"
+            },
+            "out_of_range": {
+              "title": "Out Of Range",
+              "type": "boolean"
+            },
+            "spike_detected": {
+              "title": "Spike Detected",
+              "type": "boolean"
+            },
+            "fault_tags": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Fault Tags",
+              "type": "array"
+            },
+            "reasons": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Reasons",
+              "type": "array"
+            },
+            "checked_at_tick": {
+              "minimum": 0,
+              "title": "Checked At Tick",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "healthy",
+            "stale_ticks",
+            "is_stale",
+            "stuck",
+            "missing_frames",
+            "out_of_range",
+            "spike_detected",
+            "checked_at_tick"
+          ],
+          "title": "SensorHealth",
+          "type": "object"
+        },
+        "SimKPIs": {
+          "description": "Full set of simulation KPIs reported for a branch.",
+          "properties": {
+            "units_completed": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "on_time_probability": {
+              "$ref": "#/$defs/ProbabilityKPI"
+            },
+            "energy_cost": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "energy_kwh": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "breakdown_probability": {
+              "$ref": "#/$defs/ProbabilityKPI"
+            },
+            "unplanned_downtime_hours": {
+              "$ref": "#/$defs/KPIBand"
+            }
+          },
+          "required": [
+            "units_completed",
+            "on_time_probability",
+            "energy_cost",
+            "energy_kwh",
+            "breakdown_probability",
+            "unplanned_downtime_hours"
+          ],
+          "title": "SimKPIs",
+          "type": "object"
+        },
+        "SimResult": {
+          "description": "Output from executing a branch in the SimPy Monte Carlo simulator.",
+          "properties": {
+            "scenario_id": {
+              "minLength": 1,
+              "title": "Scenario Id",
+              "type": "string"
+            },
+            "snapshot_tick": {
+              "minimum": 0,
+              "title": "Snapshot Tick",
+              "type": "integer"
+            },
+            "seed_set_id": {
+              "minLength": 1,
+              "title": "Seed Set Id",
+              "type": "string"
+            },
+            "path_used": {
+              "minLength": 1,
+              "title": "Path Used",
+              "type": "string"
+            },
+            "n_runs": {
+              "minimum": 1,
+              "title": "N Runs",
+              "type": "integer"
+            },
+            "horizon_hours": {
+              "exclusiveMinimum": 0.0,
+              "title": "Horizon Hours",
+              "type": "number"
+            },
+            "kpis": {
+              "$ref": "#/$defs/SimKPIs"
+            },
+            "wall_time_ms": {
+              "minimum": 0.0,
+              "title": "Wall Time Ms",
+              "type": "number"
+            },
+            "consistency_passed": {
+              "default": true,
+              "title": "Consistency Passed",
+              "type": "boolean"
+            },
+            "consistency_errors": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Consistency Errors",
+              "type": "array"
+            }
+          },
+          "required": [
+            "scenario_id",
+            "snapshot_tick",
+            "seed_set_id",
+            "path_used",
+            "n_runs",
+            "horizon_hours",
+            "kpis",
+            "wall_time_ms"
+          ],
+          "title": "SimResult",
+          "type": "object"
+        },
+        "TrustChip": {
+          "description": "Individual trust chip status (R, E, or D).",
+          "properties": {
+            "name": {
+              "enum": [
+                "R",
+                "E",
+                "D"
+              ],
+              "title": "Name",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "Pass",
+                "Warn",
+                "Block",
+                "n/a"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "score": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Score"
+            },
+            "reason": {
+              "title": "Reason",
+              "type": "string"
+            },
+            "active": {
+              "default": true,
+              "title": "Active",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "label",
+            "status",
+            "reason"
+          ],
+          "title": "TrustChip",
+          "type": "object"
+        },
+        "TrustPolicyDecision": {
+          "description": "Backend-enforced approval policy derived from overall trust.",
+          "enum": [
+            "allow",
+            "allow_with_acknowledgement",
+            "refuse"
+          ],
+          "title": "TrustPolicyDecision",
+          "type": "string"
+        },
+        "TrustResult": {
+          "description": "Complete trust assessment and backend approval policy decision.",
+          "properties": {
+            "gates": {
+              "$ref": "#/$defs/GateResult"
+            },
+            "chips": {
+              "items": {
+                "$ref": "#/$defs/TrustChip"
+              },
+              "title": "Chips",
+              "type": "array"
+            },
+            "status": {
+              "enum": [
+                "Pass",
+                "Warn",
+                "Block"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "result_label": {
+              "enum": [
+                "Normal",
+                "Caution",
+                "UNVERIFIED, advisory only"
+              ],
+              "title": "Result Label",
+              "type": "string"
+            },
+            "index": {
+              "maximum": 100.0,
+              "minimum": 0.0,
+              "title": "Index",
+              "type": "number"
+            },
+            "index_label": {
+              "default": "heuristic index, not calibrated",
+              "title": "Index Label",
+              "type": "string"
+            },
+            "outcome_spread": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "title": "Outcome Spread",
+              "type": "object"
+            },
+            "policy_decision": {
+              "$ref": "#/$defs/TrustPolicyDecision"
+            },
+            "policy_reason": {
+              "default": "",
+              "title": "Policy Reason",
+              "type": "string"
+            },
+            "sensor_health": {
+              "$ref": "#/$defs/SensorHealth"
+            }
+          },
+          "required": [
+            "gates",
+            "chips",
+            "status",
+            "result_label",
+            "index",
+            "policy_decision",
+            "sensor_health"
+          ],
+          "title": "TrustResult",
+          "type": "object"
+        }
+      },
+      "description": "Evaluated branch combining scenario, simulation KPIs, gates, and trust.",
+      "properties": {
+        "branch_id": {
+          "minLength": 1,
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "label": {
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "scenario": {
+          "$ref": "#/$defs/ScenarioSpec"
+        },
+        "sim_result": {
+          "$ref": "#/$defs/SimResult"
+        },
+        "gate_result": {
+          "$ref": "#/$defs/GateResult"
+        },
+        "trust_result": {
+          "$ref": "#/$defs/TrustResult"
+        },
+        "is_recommended": {
+          "default": false,
+          "title": "Is Recommended",
+          "type": "boolean"
+        },
+        "is_in_envelope": {
+          "default": true,
+          "title": "Is In Envelope",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "branch_id",
+        "label",
+        "scenario",
+        "sim_result",
+        "gate_result",
+        "trust_result"
+      ],
+      "title": "BranchResult",
+      "type": "object"
+    },
+    "CompileResponse": {
+      "$defs": {
+        "GateResult": {
+          "description": "Aggregated deterministic gate check results for a plan or scenario.",
+          "properties": {
+            "passed": {
+              "title": "Passed",
+              "type": "boolean"
+            },
+            "status": {
+              "enum": [
+                "green",
+                "amber",
+                "red"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "rules_checked": {
+              "items": {
+                "$ref": "#/$defs/GateRuleCheck"
+              },
+              "title": "Rules Checked",
+              "type": "array"
+            },
+            "violations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Violations",
+              "type": "array"
+            },
+            "borderline_rules": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Borderline Rules",
+              "type": "array"
+            }
+          },
+          "required": [
+            "passed",
+            "status"
+          ],
+          "title": "GateResult",
+          "type": "object"
+        },
+        "GateRuleCheck": {
+          "description": "Evaluation outcome for a single deterministic gate rule.",
+          "properties": {
+            "rule_id": {
+              "minLength": 1,
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "passed": {
+              "title": "Passed",
+              "type": "boolean"
+            },
+            "blocking": {
+              "default": true,
+              "title": "Blocking",
+              "type": "boolean"
+            },
+            "borderline": {
+              "default": false,
+              "title": "Borderline",
+              "type": "boolean"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "threshold": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Threshold"
+            },
+            "message": {
+              "default": "",
+              "title": "Message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rule_id",
+            "description",
+            "passed"
+          ],
+          "title": "GateRuleCheck",
+          "type": "object"
+        },
+        "ScenarioSpec": {
+          "additionalProperties": false,
+          "description": "Validated specification for a what-if decision scenario.\n\nValidation strictly rejects out-of-range parameters; clamping is handled\nseparately downstream when converting untrusted inputs.",
+          "properties": {
+            "scenario_id": {
+              "description": "Unique scenario identifier.",
+              "minLength": 1,
+              "title": "Scenario Id",
+              "type": "string"
+            },
+            "decision_type": {
+              "description": "Category of operator decision.",
+              "enum": [
+                "maintenance_shift",
+                "tariff_shift",
+                "speed_change",
+                "combined"
+              ],
+              "title": "Decision Type",
+              "type": "string"
+            },
+            "asset_id": {
+              "description": "Target cell asset identifier.",
+              "enum": [
+                "CNC1",
+                "PRS1",
+                "CNV1",
+                "CHL1"
+              ],
+              "title": "Asset Id",
+              "type": "string"
+            },
+            "shift_hours": {
+              "default": 0.0,
+              "description": "Shift applied to scheduled maintenance start in hours.",
+              "title": "Shift Hours",
+              "type": "number"
+            },
+            "speed_multiplier": {
+              "default": 1.0,
+              "description": "Production speed multiplier applied to the cell.",
+              "title": "Speed Multiplier",
+              "type": "number"
+            },
+            "batch_offset_hours": {
+              "default": 0.0,
+              "description": "Deferrable batch offset from default 18:00 start in hours.",
+              "title": "Batch Offset Hours",
+              "type": "number"
+            },
+            "order_quantity_delta_pct": {
+              "default": 0.0,
+              "description": "Percentage change applied to default order quantity.",
+              "title": "Order Quantity Delta Pct",
+              "type": "number"
+            },
+            "horizon_hours": {
+              "default": 72.0,
+              "description": "Simulation look-ahead horizon in hours.",
+              "title": "Horizon Hours",
+              "type": "number"
+            },
+            "source_text": {
+              "default": "",
+              "description": "Original operator prompt or form summary.",
+              "title": "Source Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "scenario_id",
+            "decision_type",
+            "asset_id"
+          ],
+          "title": "ScenarioSpec",
+          "type": "object"
+        }
+      },
+      "description": "Response payload for POST /scenario/compile.",
+      "properties": {
+        "scenario": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScenarioSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "compile_path": {
+          "enum": [
+            "llm",
+            "rules",
+            "form"
+          ],
+          "title": "Compile Path",
+          "type": "string"
+        },
+        "valid": {
+          "title": "Valid",
+          "type": "boolean"
+        },
+        "clamped": {
+          "default": false,
+          "title": "Clamped",
+          "type": "boolean"
+        },
+        "clamp_notes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Clamp Notes",
+          "type": "array"
+        },
+        "gate_precheck": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GateResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "compile_path",
+        "valid"
+      ],
+      "title": "CompileResponse",
+      "type": "object"
+    },
+    "Counterfactual": {
+      "$defs": {
+        "GateResult": {
+          "description": "Aggregated deterministic gate check results for a plan or scenario.",
+          "properties": {
+            "passed": {
+              "title": "Passed",
+              "type": "boolean"
+            },
+            "status": {
+              "enum": [
+                "green",
+                "amber",
+                "red"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "rules_checked": {
+              "items": {
+                "$ref": "#/$defs/GateRuleCheck"
+              },
+              "title": "Rules Checked",
+              "type": "array"
+            },
+            "violations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Violations",
+              "type": "array"
+            },
+            "borderline_rules": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Borderline Rules",
+              "type": "array"
+            }
+          },
+          "required": [
+            "passed",
+            "status"
+          ],
+          "title": "GateResult",
+          "type": "object"
+        },
+        "GateRuleCheck": {
+          "description": "Evaluation outcome for a single deterministic gate rule.",
+          "properties": {
+            "rule_id": {
+              "minLength": 1,
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "passed": {
+              "title": "Passed",
+              "type": "boolean"
+            },
+            "blocking": {
+              "default": true,
+              "title": "Blocking",
+              "type": "boolean"
+            },
+            "borderline": {
+              "default": false,
+              "title": "Borderline",
+              "type": "boolean"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "threshold": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Threshold"
+            },
+            "message": {
+              "default": "",
+              "title": "Message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rule_id",
+            "description",
+            "passed"
+          ],
+          "title": "GateRuleCheck",
+          "type": "object"
+        },
+        "KPIBand": {
+          "description": "Quantile summary across Monte Carlo runs.",
+          "properties": {
+            "p10": {
+              "title": "P10",
+              "type": "number"
+            },
+            "p50": {
+              "title": "P50",
+              "type": "number"
+            },
+            "p90": {
+              "title": "P90",
+              "type": "number"
+            }
+          },
+          "required": [
+            "p10",
+            "p50",
+            "p90"
+          ],
+          "title": "KPIBand",
+          "type": "object"
+        },
+        "ProbabilityKPI": {
+          "description": "Point-estimate probability with a 95% Wilson score interval.",
+          "properties": {
+            "value": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Value",
+              "type": "number"
+            },
+            "wilson_low": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Wilson Low",
+              "type": "number"
+            },
+            "wilson_high": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Wilson High",
+              "type": "number"
+            }
+          },
+          "required": [
+            "value",
+            "wilson_low",
+            "wilson_high"
+          ],
+          "title": "ProbabilityKPI",
+          "type": "object"
+        },
+        "ScenarioSpec": {
+          "additionalProperties": false,
+          "description": "Validated specification for a what-if decision scenario.\n\nValidation strictly rejects out-of-range parameters; clamping is handled\nseparately downstream when converting untrusted inputs.",
+          "properties": {
+            "scenario_id": {
+              "description": "Unique scenario identifier.",
+              "minLength": 1,
+              "title": "Scenario Id",
+              "type": "string"
+            },
+            "decision_type": {
+              "description": "Category of operator decision.",
+              "enum": [
+                "maintenance_shift",
+                "tariff_shift",
+                "speed_change",
+                "combined"
+              ],
+              "title": "Decision Type",
+              "type": "string"
+            },
+            "asset_id": {
+              "description": "Target cell asset identifier.",
+              "enum": [
+                "CNC1",
+                "PRS1",
+                "CNV1",
+                "CHL1"
+              ],
+              "title": "Asset Id",
+              "type": "string"
+            },
+            "shift_hours": {
+              "default": 0.0,
+              "description": "Shift applied to scheduled maintenance start in hours.",
+              "title": "Shift Hours",
+              "type": "number"
+            },
+            "speed_multiplier": {
+              "default": 1.0,
+              "description": "Production speed multiplier applied to the cell.",
+              "title": "Speed Multiplier",
+              "type": "number"
+            },
+            "batch_offset_hours": {
+              "default": 0.0,
+              "description": "Deferrable batch offset from default 18:00 start in hours.",
+              "title": "Batch Offset Hours",
+              "type": "number"
+            },
+            "order_quantity_delta_pct": {
+              "default": 0.0,
+              "description": "Percentage change applied to default order quantity.",
+              "title": "Order Quantity Delta Pct",
+              "type": "number"
+            },
+            "horizon_hours": {
+              "default": 72.0,
+              "description": "Simulation look-ahead horizon in hours.",
+              "title": "Horizon Hours",
+              "type": "number"
+            },
+            "source_text": {
+              "default": "",
+              "description": "Original operator prompt or form summary.",
+              "title": "Source Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "scenario_id",
+            "decision_type",
+            "asset_id"
+          ],
+          "title": "ScenarioSpec",
+          "type": "object"
+        },
+        "SimKPIs": {
+          "description": "Full set of simulation KPIs reported for a branch.",
+          "properties": {
+            "units_completed": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "on_time_probability": {
+              "$ref": "#/$defs/ProbabilityKPI"
+            },
+            "energy_cost": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "energy_kwh": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "breakdown_probability": {
+              "$ref": "#/$defs/ProbabilityKPI"
+            },
+            "unplanned_downtime_hours": {
+              "$ref": "#/$defs/KPIBand"
+            }
+          },
+          "required": [
+            "units_completed",
+            "on_time_probability",
+            "energy_cost",
+            "energy_kwh",
+            "breakdown_probability",
+            "unplanned_downtime_hours"
+          ],
+          "title": "SimKPIs",
+          "type": "object"
+        },
+        "SimResult": {
+          "description": "Output from executing a branch in the SimPy Monte Carlo simulator.",
+          "properties": {
+            "scenario_id": {
+              "minLength": 1,
+              "title": "Scenario Id",
+              "type": "string"
+            },
+            "snapshot_tick": {
+              "minimum": 0,
+              "title": "Snapshot Tick",
+              "type": "integer"
+            },
+            "seed_set_id": {
+              "minLength": 1,
+              "title": "Seed Set Id",
+              "type": "string"
+            },
+            "path_used": {
+              "minLength": 1,
+              "title": "Path Used",
+              "type": "string"
+            },
+            "n_runs": {
+              "minimum": 1,
+              "title": "N Runs",
+              "type": "integer"
+            },
+            "horizon_hours": {
+              "exclusiveMinimum": 0.0,
+              "title": "Horizon Hours",
+              "type": "number"
+            },
+            "kpis": {
+              "$ref": "#/$defs/SimKPIs"
+            },
+            "wall_time_ms": {
+              "minimum": 0.0,
+              "title": "Wall Time Ms",
+              "type": "number"
+            },
+            "consistency_passed": {
+              "default": true,
+              "title": "Consistency Passed",
+              "type": "boolean"
+            },
+            "consistency_errors": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Consistency Errors",
+              "type": "array"
+            }
+          },
+          "required": [
+            "scenario_id",
+            "snapshot_tick",
+            "seed_set_id",
+            "path_used",
+            "n_runs",
+            "horizon_hours",
+            "kpis",
+            "wall_time_ms"
+          ],
+          "title": "SimResult",
+          "type": "object"
+        }
+      },
+      "description": "Closest gate-passing candidate to the operator plan.",
+      "properties": {
+        "available": {
+          "title": "Available",
+          "type": "boolean"
+        },
+        "scenario": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScenarioSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sim_result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SimResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "gate_result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GateResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "normalised_distance": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Normalised Distance"
+        },
+        "summary": {
+          "default": "",
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "available"
+      ],
+      "title": "Counterfactual",
+      "type": "object"
+    },
+    "Deltas": {
+      "$defs": {
+        "KPIDelta": {
+          "description": "Code-computed KPI differences between two simulation branches.",
+          "properties": {
+            "units_completed_p50_delta": {
+              "title": "Units Completed P50 Delta",
+              "type": "number"
+            },
+            "on_time_probability_delta": {
+              "title": "On Time Probability Delta",
+              "type": "number"
+            },
+            "energy_cost_p50_delta": {
+              "title": "Energy Cost P50 Delta",
+              "type": "number"
+            },
+            "energy_kwh_p50_delta": {
+              "title": "Energy Kwh P50 Delta",
+              "type": "number"
+            },
+            "breakdown_probability_delta": {
+              "title": "Breakdown Probability Delta",
+              "type": "number"
+            },
+            "unplanned_downtime_hours_p50_delta": {
+              "title": "Unplanned Downtime Hours P50 Delta",
+              "type": "number"
+            }
+          },
+          "required": [
+            "units_completed_p50_delta",
+            "on_time_probability_delta",
+            "energy_cost_p50_delta",
+            "energy_kwh_p50_delta",
+            "breakdown_probability_delta",
+            "unplanned_downtime_hours_p50_delta"
+          ],
+          "title": "KPIDelta",
+          "type": "object"
+        }
+      },
+      "description": "Pairwise code-computed deltas across baseline, operator, and recommended plans.",
+      "properties": {
+        "operator_vs_baseline": {
+          "$ref": "#/$defs/KPIDelta"
+        },
+        "recommended_vs_baseline": {
+          "$ref": "#/$defs/KPIDelta"
+        },
+        "recommended_vs_operator": {
+          "$ref": "#/$defs/KPIDelta"
+        }
+      },
+      "required": [
+        "operator_vs_baseline",
+        "recommended_vs_baseline",
+        "recommended_vs_operator"
+      ],
+      "title": "Deltas",
+      "type": "object"
+    },
+    "GateResult": {
+      "$defs": {
+        "GateRuleCheck": {
+          "description": "Evaluation outcome for a single deterministic gate rule.",
+          "properties": {
+            "rule_id": {
+              "minLength": 1,
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "passed": {
+              "title": "Passed",
+              "type": "boolean"
+            },
+            "blocking": {
+              "default": true,
+              "title": "Blocking",
+              "type": "boolean"
+            },
+            "borderline": {
+              "default": false,
+              "title": "Borderline",
+              "type": "boolean"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "threshold": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Threshold"
+            },
+            "message": {
+              "default": "",
+              "title": "Message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rule_id",
+            "description",
+            "passed"
+          ],
+          "title": "GateRuleCheck",
+          "type": "object"
+        }
+      },
+      "description": "Aggregated deterministic gate check results for a plan or scenario.",
+      "properties": {
+        "passed": {
+          "title": "Passed",
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "green",
+            "amber",
+            "red"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "rules_checked": {
+          "items": {
+            "$ref": "#/$defs/GateRuleCheck"
+          },
+          "title": "Rules Checked",
+          "type": "array"
+        },
+        "violations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Violations",
+          "type": "array"
+        },
+        "borderline_rules": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Borderline Rules",
+          "type": "array"
+        }
+      },
+      "required": [
+        "passed",
+        "status"
+      ],
+      "title": "GateResult",
+      "type": "object"
+    },
+    "GateRuleCheck": {
+      "description": "Evaluation outcome for a single deterministic gate rule.",
+      "properties": {
+        "rule_id": {
+          "minLength": 1,
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "passed": {
+          "title": "Passed",
+          "type": "boolean"
+        },
+        "blocking": {
+          "default": true,
+          "title": "Blocking",
+          "type": "boolean"
+        },
+        "borderline": {
+          "default": false,
+          "title": "Borderline",
+          "type": "boolean"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "threshold": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Threshold"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rule_id",
+        "description",
+        "passed"
+      ],
+      "title": "GateRuleCheck",
+      "type": "object"
+    },
+    "KPIBand": {
+      "description": "Quantile summary across Monte Carlo runs.",
+      "properties": {
+        "p10": {
+          "title": "P10",
+          "type": "number"
+        },
+        "p50": {
+          "title": "P50",
+          "type": "number"
+        },
+        "p90": {
+          "title": "P90",
+          "type": "number"
+        }
+      },
+      "required": [
+        "p10",
+        "p50",
+        "p90"
+      ],
+      "title": "KPIBand",
+      "type": "object"
+    },
+    "KPIDelta": {
+      "description": "Code-computed KPI differences between two simulation branches.",
+      "properties": {
+        "units_completed_p50_delta": {
+          "title": "Units Completed P50 Delta",
+          "type": "number"
+        },
+        "on_time_probability_delta": {
+          "title": "On Time Probability Delta",
+          "type": "number"
+        },
+        "energy_cost_p50_delta": {
+          "title": "Energy Cost P50 Delta",
+          "type": "number"
+        },
+        "energy_kwh_p50_delta": {
+          "title": "Energy Kwh P50 Delta",
+          "type": "number"
+        },
+        "breakdown_probability_delta": {
+          "title": "Breakdown Probability Delta",
+          "type": "number"
+        },
+        "unplanned_downtime_hours_p50_delta": {
+          "title": "Unplanned Downtime Hours P50 Delta",
+          "type": "number"
+        }
+      },
+      "required": [
+        "units_completed_p50_delta",
+        "on_time_probability_delta",
+        "energy_cost_p50_delta",
+        "energy_kwh_p50_delta",
+        "breakdown_probability_delta",
+        "unplanned_downtime_hours_p50_delta"
+      ],
+      "title": "KPIDelta",
+      "type": "object"
+    },
+    "LedgerEntry": {
+      "$defs": {
+        "GateResult": {
+          "description": "Aggregated deterministic gate check results for a plan or scenario.",
+          "properties": {
+            "passed": {
+              "title": "Passed",
+              "type": "boolean"
+            },
+            "status": {
+              "enum": [
+                "green",
+                "amber",
+                "red"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "rules_checked": {
+              "items": {
+                "$ref": "#/$defs/GateRuleCheck"
+              },
+              "title": "Rules Checked",
+              "type": "array"
+            },
+            "violations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Violations",
+              "type": "array"
+            },
+            "borderline_rules": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Borderline Rules",
+              "type": "array"
+            }
+          },
+          "required": [
+            "passed",
+            "status"
+          ],
+          "title": "GateResult",
+          "type": "object"
+        },
+        "GateRuleCheck": {
+          "description": "Evaluation outcome for a single deterministic gate rule.",
+          "properties": {
+            "rule_id": {
+              "minLength": 1,
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "passed": {
+              "title": "Passed",
+              "type": "boolean"
+            },
+            "blocking": {
+              "default": true,
+              "title": "Blocking",
+              "type": "boolean"
+            },
+            "borderline": {
+              "default": false,
+              "title": "Borderline",
+              "type": "boolean"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "threshold": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Threshold"
+            },
+            "message": {
+              "default": "",
+              "title": "Message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rule_id",
+            "description",
+            "passed"
+          ],
+          "title": "GateRuleCheck",
+          "type": "object"
+        },
+        "KPIBand": {
+          "description": "Quantile summary across Monte Carlo runs.",
+          "properties": {
+            "p10": {
+              "title": "P10",
+              "type": "number"
+            },
+            "p50": {
+              "title": "P50",
+              "type": "number"
+            },
+            "p90": {
+              "title": "P90",
+              "type": "number"
+            }
+          },
+          "required": [
+            "p10",
+            "p50",
+            "p90"
+          ],
+          "title": "KPIBand",
+          "type": "object"
+        },
+        "ProbabilityKPI": {
+          "description": "Point-estimate probability with a 95% Wilson score interval.",
+          "properties": {
+            "value": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Value",
+              "type": "number"
+            },
+            "wilson_low": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Wilson Low",
+              "type": "number"
+            },
+            "wilson_high": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Wilson High",
+              "type": "number"
+            }
+          },
+          "required": [
+            "value",
+            "wilson_low",
+            "wilson_high"
+          ],
+          "title": "ProbabilityKPI",
+          "type": "object"
+        },
+        "ScenarioSpec": {
+          "additionalProperties": false,
+          "description": "Validated specification for a what-if decision scenario.\n\nValidation strictly rejects out-of-range parameters; clamping is handled\nseparately downstream when converting untrusted inputs.",
+          "properties": {
+            "scenario_id": {
+              "description": "Unique scenario identifier.",
+              "minLength": 1,
+              "title": "Scenario Id",
+              "type": "string"
+            },
+            "decision_type": {
+              "description": "Category of operator decision.",
+              "enum": [
+                "maintenance_shift",
+                "tariff_shift",
+                "speed_change",
+                "combined"
+              ],
+              "title": "Decision Type",
+              "type": "string"
+            },
+            "asset_id": {
+              "description": "Target cell asset identifier.",
+              "enum": [
+                "CNC1",
+                "PRS1",
+                "CNV1",
+                "CHL1"
+              ],
+              "title": "Asset Id",
+              "type": "string"
+            },
+            "shift_hours": {
+              "default": 0.0,
+              "description": "Shift applied to scheduled maintenance start in hours.",
+              "title": "Shift Hours",
+              "type": "number"
+            },
+            "speed_multiplier": {
+              "default": 1.0,
+              "description": "Production speed multiplier applied to the cell.",
+              "title": "Speed Multiplier",
+              "type": "number"
+            },
+            "batch_offset_hours": {
+              "default": 0.0,
+              "description": "Deferrable batch offset from default 18:00 start in hours.",
+              "title": "Batch Offset Hours",
+              "type": "number"
+            },
+            "order_quantity_delta_pct": {
+              "default": 0.0,
+              "description": "Percentage change applied to default order quantity.",
+              "title": "Order Quantity Delta Pct",
+              "type": "number"
+            },
+            "horizon_hours": {
+              "default": 72.0,
+              "description": "Simulation look-ahead horizon in hours.",
+              "title": "Horizon Hours",
+              "type": "number"
+            },
+            "source_text": {
+              "default": "",
+              "description": "Original operator prompt or form summary.",
+              "title": "Source Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "scenario_id",
+            "decision_type",
+            "asset_id"
+          ],
+          "title": "ScenarioSpec",
+          "type": "object"
+        },
+        "SensorHealth": {
+          "description": "Sensor integrity status across the 30-tick evaluation window.",
+          "properties": {
+            "healthy": {
+              "title": "Healthy",
+              "type": "boolean"
+            },
+            "stale_ticks": {
+              "minimum": 0,
+              "title": "Stale Ticks",
+              "type": "integer"
+            },
+            "is_stale": {
+              "title": "Is Stale",
+              "type": "boolean"
+            },
+            "stuck": {
+              "title": "Stuck",
+              "type": "boolean"
+            },
+            "missing_frames": {
+              "title": "Missing Frames",
+              "type": "boolean"
+            },
+            "out_of_range": {
+              "title": "Out Of Range",
+              "type": "boolean"
+            },
+            "spike_detected": {
+              "title": "Spike Detected",
+              "type": "boolean"
+            },
+            "fault_tags": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Fault Tags",
+              "type": "array"
+            },
+            "reasons": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Reasons",
+              "type": "array"
+            },
+            "checked_at_tick": {
+              "minimum": 0,
+              "title": "Checked At Tick",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "healthy",
+            "stale_ticks",
+            "is_stale",
+            "stuck",
+            "missing_frames",
+            "out_of_range",
+            "spike_detected",
+            "checked_at_tick"
+          ],
+          "title": "SensorHealth",
+          "type": "object"
+        },
+        "SimKPIs": {
+          "description": "Full set of simulation KPIs reported for a branch.",
+          "properties": {
+            "units_completed": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "on_time_probability": {
+              "$ref": "#/$defs/ProbabilityKPI"
+            },
+            "energy_cost": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "energy_kwh": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "breakdown_probability": {
+              "$ref": "#/$defs/ProbabilityKPI"
+            },
+            "unplanned_downtime_hours": {
+              "$ref": "#/$defs/KPIBand"
+            }
+          },
+          "required": [
+            "units_completed",
+            "on_time_probability",
+            "energy_cost",
+            "energy_kwh",
+            "breakdown_probability",
+            "unplanned_downtime_hours"
+          ],
+          "title": "SimKPIs",
+          "type": "object"
+        },
+        "TrustChip": {
+          "description": "Individual trust chip status (R, E, or D).",
+          "properties": {
+            "name": {
+              "enum": [
+                "R",
+                "E",
+                "D"
+              ],
+              "title": "Name",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "Pass",
+                "Warn",
+                "Block",
+                "n/a"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "score": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Score"
+            },
+            "reason": {
+              "title": "Reason",
+              "type": "string"
+            },
+            "active": {
+              "default": true,
+              "title": "Active",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "label",
+            "status",
+            "reason"
+          ],
+          "title": "TrustChip",
+          "type": "object"
+        },
+        "TrustPolicyDecision": {
+          "description": "Backend-enforced approval policy derived from overall trust.",
+          "enum": [
+            "allow",
+            "allow_with_acknowledgement",
+            "refuse"
+          ],
+          "title": "TrustPolicyDecision",
+          "type": "string"
+        },
+        "TrustResult": {
+          "description": "Complete trust assessment and backend approval policy decision.",
+          "properties": {
+            "gates": {
+              "$ref": "#/$defs/GateResult"
+            },
+            "chips": {
+              "items": {
+                "$ref": "#/$defs/TrustChip"
+              },
+              "title": "Chips",
+              "type": "array"
+            },
+            "status": {
+              "enum": [
+                "Pass",
+                "Warn",
+                "Block"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "result_label": {
+              "enum": [
+                "Normal",
+                "Caution",
+                "UNVERIFIED, advisory only"
+              ],
+              "title": "Result Label",
+              "type": "string"
+            },
+            "index": {
+              "maximum": 100.0,
+              "minimum": 0.0,
+              "title": "Index",
+              "type": "number"
+            },
+            "index_label": {
+              "default": "heuristic index, not calibrated",
+              "title": "Index Label",
+              "type": "string"
+            },
+            "outcome_spread": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "title": "Outcome Spread",
+              "type": "object"
+            },
+            "policy_decision": {
+              "$ref": "#/$defs/TrustPolicyDecision"
+            },
+            "policy_reason": {
+              "default": "",
+              "title": "Policy Reason",
+              "type": "string"
+            },
+            "sensor_health": {
+              "$ref": "#/$defs/SensorHealth"
+            }
+          },
+          "required": [
+            "gates",
+            "chips",
+            "status",
+            "result_label",
+            "index",
+            "policy_decision",
+            "sensor_health"
+          ],
+          "title": "TrustResult",
+          "type": "object"
+        },
+        "WorkOrder": {
+          "description": "Read-only work order produced upon backend-approved plan sign-off.",
+          "properties": {
+            "work_order_id": {
+              "minLength": 1,
+              "title": "Work Order Id",
+              "type": "string"
+            },
+            "scenario": {
+              "$ref": "#/$defs/ScenarioSpec"
+            },
+            "branch_id": {
+              "minLength": 1,
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "branch_label": {
+              "minLength": 1,
+              "title": "Branch Label",
+              "type": "string"
+            },
+            "snapshot_tick": {
+              "minimum": 0,
+              "title": "Snapshot Tick",
+              "type": "integer"
+            },
+            "kpi_summary": {
+              "$ref": "#/$defs/SimKPIs"
+            },
+            "gate_result": {
+              "$ref": "#/$defs/GateResult"
+            },
+            "trust_snapshot": {
+              "$ref": "#/$defs/TrustResult"
+            },
+            "acknowledged_warnings": {
+              "title": "Acknowledged Warnings",
+              "type": "boolean"
+            },
+            "operator": {
+              "minLength": 1,
+              "title": "Operator",
+              "type": "string"
+            },
+            "timestamp": {
+              "minLength": 1,
+              "title": "Timestamp",
+              "type": "string"
+            },
+            "prev_hash": {
+              "minLength": 1,
+              "title": "Prev Hash",
+              "type": "string"
+            },
+            "hash": {
+              "minLength": 1,
+              "title": "Hash",
+              "type": "string"
+            }
+          },
+          "required": [
+            "work_order_id",
+            "scenario",
+            "branch_id",
+            "branch_label",
+            "snapshot_tick",
+            "kpi_summary",
+            "gate_result",
+            "trust_snapshot",
+            "acknowledged_warnings",
+            "operator",
+            "timestamp",
+            "prev_hash",
+            "hash"
+          ],
+          "title": "WorkOrder",
+          "type": "object"
+        }
+      },
+      "description": "Hash-chained audit ledger record stored in SQLite.",
+      "properties": {
+        "entry_id": {
+          "minimum": 1,
+          "title": "Entry Id",
+          "type": "integer"
+        },
+        "work_order": {
+          "$ref": "#/$defs/WorkOrder"
+        },
+        "prev_hash": {
+          "minLength": 1,
+          "title": "Prev Hash",
+          "type": "string"
+        },
+        "hash": {
+          "minLength": 1,
+          "title": "Hash",
+          "type": "string"
+        },
+        "created_at": {
+          "minLength": 1,
+          "title": "Created At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entry_id",
+        "work_order",
+        "prev_hash",
+        "hash",
+        "created_at"
+      ],
+      "title": "LedgerEntry",
+      "type": "object"
+    },
+    "ProbabilityKPI": {
+      "description": "Point-estimate probability with a 95% Wilson score interval.",
+      "properties": {
+        "value": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Value",
+          "type": "number"
+        },
+        "wilson_low": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Wilson Low",
+          "type": "number"
+        },
+        "wilson_high": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Wilson High",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "wilson_low",
+        "wilson_high"
+      ],
+      "title": "ProbabilityKPI",
+      "type": "object"
+    },
+    "ProgressResponse": {
+      "$defs": {
+        "BranchResult": {
+          "description": "Evaluated branch combining scenario, simulation KPIs, gates, and trust.",
+          "properties": {
+            "branch_id": {
+              "minLength": 1,
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "label": {
+              "minLength": 1,
+              "title": "Label",
+              "type": "string"
+            },
+            "scenario": {
+              "$ref": "#/$defs/ScenarioSpec"
+            },
+            "sim_result": {
+              "$ref": "#/$defs/SimResult"
+            },
+            "gate_result": {
+              "$ref": "#/$defs/GateResult"
+            },
+            "trust_result": {
+              "$ref": "#/$defs/TrustResult"
+            },
+            "is_recommended": {
+              "default": false,
+              "title": "Is Recommended",
+              "type": "boolean"
+            },
+            "is_in_envelope": {
+              "default": true,
+              "title": "Is In Envelope",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "branch_id",
+            "label",
+            "scenario",
+            "sim_result",
+            "gate_result",
+            "trust_result"
+          ],
+          "title": "BranchResult",
+          "type": "object"
+        },
+        "GateResult": {
+          "description": "Aggregated deterministic gate check results for a plan or scenario.",
+          "properties": {
+            "passed": {
+              "title": "Passed",
+              "type": "boolean"
+            },
+            "status": {
+              "enum": [
+                "green",
+                "amber",
+                "red"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "rules_checked": {
+              "items": {
+                "$ref": "#/$defs/GateRuleCheck"
+              },
+              "title": "Rules Checked",
+              "type": "array"
+            },
+            "violations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Violations",
+              "type": "array"
+            },
+            "borderline_rules": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Borderline Rules",
+              "type": "array"
+            }
+          },
+          "required": [
+            "passed",
+            "status"
+          ],
+          "title": "GateResult",
+          "type": "object"
+        },
+        "GateRuleCheck": {
+          "description": "Evaluation outcome for a single deterministic gate rule.",
+          "properties": {
+            "rule_id": {
+              "minLength": 1,
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "passed": {
+              "title": "Passed",
+              "type": "boolean"
+            },
+            "blocking": {
+              "default": true,
+              "title": "Blocking",
+              "type": "boolean"
+            },
+            "borderline": {
+              "default": false,
+              "title": "Borderline",
+              "type": "boolean"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "threshold": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Threshold"
+            },
+            "message": {
+              "default": "",
+              "title": "Message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rule_id",
+            "description",
+            "passed"
+          ],
+          "title": "GateRuleCheck",
+          "type": "object"
+        },
+        "KPIBand": {
+          "description": "Quantile summary across Monte Carlo runs.",
+          "properties": {
+            "p10": {
+              "title": "P10",
+              "type": "number"
+            },
+            "p50": {
+              "title": "P50",
+              "type": "number"
+            },
+            "p90": {
+              "title": "P90",
+              "type": "number"
+            }
+          },
+          "required": [
+            "p10",
+            "p50",
+            "p90"
+          ],
+          "title": "KPIBand",
+          "type": "object"
+        },
+        "ProbabilityKPI": {
+          "description": "Point-estimate probability with a 95% Wilson score interval.",
+          "properties": {
+            "value": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Value",
+              "type": "number"
+            },
+            "wilson_low": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Wilson Low",
+              "type": "number"
+            },
+            "wilson_high": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Wilson High",
+              "type": "number"
+            }
+          },
+          "required": [
+            "value",
+            "wilson_low",
+            "wilson_high"
+          ],
+          "title": "ProbabilityKPI",
+          "type": "object"
+        },
+        "ScenarioSpec": {
+          "additionalProperties": false,
+          "description": "Validated specification for a what-if decision scenario.\n\nValidation strictly rejects out-of-range parameters; clamping is handled\nseparately downstream when converting untrusted inputs.",
+          "properties": {
+            "scenario_id": {
+              "description": "Unique scenario identifier.",
+              "minLength": 1,
+              "title": "Scenario Id",
+              "type": "string"
+            },
+            "decision_type": {
+              "description": "Category of operator decision.",
+              "enum": [
+                "maintenance_shift",
+                "tariff_shift",
+                "speed_change",
+                "combined"
+              ],
+              "title": "Decision Type",
+              "type": "string"
+            },
+            "asset_id": {
+              "description": "Target cell asset identifier.",
+              "enum": [
+                "CNC1",
+                "PRS1",
+                "CNV1",
+                "CHL1"
+              ],
+              "title": "Asset Id",
+              "type": "string"
+            },
+            "shift_hours": {
+              "default": 0.0,
+              "description": "Shift applied to scheduled maintenance start in hours.",
+              "title": "Shift Hours",
+              "type": "number"
+            },
+            "speed_multiplier": {
+              "default": 1.0,
+              "description": "Production speed multiplier applied to the cell.",
+              "title": "Speed Multiplier",
+              "type": "number"
+            },
+            "batch_offset_hours": {
+              "default": 0.0,
+              "description": "Deferrable batch offset from default 18:00 start in hours.",
+              "title": "Batch Offset Hours",
+              "type": "number"
+            },
+            "order_quantity_delta_pct": {
+              "default": 0.0,
+              "description": "Percentage change applied to default order quantity.",
+              "title": "Order Quantity Delta Pct",
+              "type": "number"
+            },
+            "horizon_hours": {
+              "default": 72.0,
+              "description": "Simulation look-ahead horizon in hours.",
+              "title": "Horizon Hours",
+              "type": "number"
+            },
+            "source_text": {
+              "default": "",
+              "description": "Original operator prompt or form summary.",
+              "title": "Source Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "scenario_id",
+            "decision_type",
+            "asset_id"
+          ],
+          "title": "ScenarioSpec",
+          "type": "object"
+        },
+        "SensorHealth": {
+          "description": "Sensor integrity status across the 30-tick evaluation window.",
+          "properties": {
+            "healthy": {
+              "title": "Healthy",
+              "type": "boolean"
+            },
+            "stale_ticks": {
+              "minimum": 0,
+              "title": "Stale Ticks",
+              "type": "integer"
+            },
+            "is_stale": {
+              "title": "Is Stale",
+              "type": "boolean"
+            },
+            "stuck": {
+              "title": "Stuck",
+              "type": "boolean"
+            },
+            "missing_frames": {
+              "title": "Missing Frames",
+              "type": "boolean"
+            },
+            "out_of_range": {
+              "title": "Out Of Range",
+              "type": "boolean"
+            },
+            "spike_detected": {
+              "title": "Spike Detected",
+              "type": "boolean"
+            },
+            "fault_tags": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Fault Tags",
+              "type": "array"
+            },
+            "reasons": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Reasons",
+              "type": "array"
+            },
+            "checked_at_tick": {
+              "minimum": 0,
+              "title": "Checked At Tick",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "healthy",
+            "stale_ticks",
+            "is_stale",
+            "stuck",
+            "missing_frames",
+            "out_of_range",
+            "spike_detected",
+            "checked_at_tick"
+          ],
+          "title": "SensorHealth",
+          "type": "object"
+        },
+        "SimKPIs": {
+          "description": "Full set of simulation KPIs reported for a branch.",
+          "properties": {
+            "units_completed": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "on_time_probability": {
+              "$ref": "#/$defs/ProbabilityKPI"
+            },
+            "energy_cost": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "energy_kwh": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "breakdown_probability": {
+              "$ref": "#/$defs/ProbabilityKPI"
+            },
+            "unplanned_downtime_hours": {
+              "$ref": "#/$defs/KPIBand"
+            }
+          },
+          "required": [
+            "units_completed",
+            "on_time_probability",
+            "energy_cost",
+            "energy_kwh",
+            "breakdown_probability",
+            "unplanned_downtime_hours"
+          ],
+          "title": "SimKPIs",
+          "type": "object"
+        },
+        "SimResult": {
+          "description": "Output from executing a branch in the SimPy Monte Carlo simulator.",
+          "properties": {
+            "scenario_id": {
+              "minLength": 1,
+              "title": "Scenario Id",
+              "type": "string"
+            },
+            "snapshot_tick": {
+              "minimum": 0,
+              "title": "Snapshot Tick",
+              "type": "integer"
+            },
+            "seed_set_id": {
+              "minLength": 1,
+              "title": "Seed Set Id",
+              "type": "string"
+            },
+            "path_used": {
+              "minLength": 1,
+              "title": "Path Used",
+              "type": "string"
+            },
+            "n_runs": {
+              "minimum": 1,
+              "title": "N Runs",
+              "type": "integer"
+            },
+            "horizon_hours": {
+              "exclusiveMinimum": 0.0,
+              "title": "Horizon Hours",
+              "type": "number"
+            },
+            "kpis": {
+              "$ref": "#/$defs/SimKPIs"
+            },
+            "wall_time_ms": {
+              "minimum": 0.0,
+              "title": "Wall Time Ms",
+              "type": "number"
+            },
+            "consistency_passed": {
+              "default": true,
+              "title": "Consistency Passed",
+              "type": "boolean"
+            },
+            "consistency_errors": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Consistency Errors",
+              "type": "array"
+            }
+          },
+          "required": [
+            "scenario_id",
+            "snapshot_tick",
+            "seed_set_id",
+            "path_used",
+            "n_runs",
+            "horizon_hours",
+            "kpis",
+            "wall_time_ms"
+          ],
+          "title": "SimResult",
+          "type": "object"
+        },
+        "TrustChip": {
+          "description": "Individual trust chip status (R, E, or D).",
+          "properties": {
+            "name": {
+              "enum": [
+                "R",
+                "E",
+                "D"
+              ],
+              "title": "Name",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "Pass",
+                "Warn",
+                "Block",
+                "n/a"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "score": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Score"
+            },
+            "reason": {
+              "title": "Reason",
+              "type": "string"
+            },
+            "active": {
+              "default": true,
+              "title": "Active",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "label",
+            "status",
+            "reason"
+          ],
+          "title": "TrustChip",
+          "type": "object"
+        },
+        "TrustPolicyDecision": {
+          "description": "Backend-enforced approval policy derived from overall trust.",
+          "enum": [
+            "allow",
+            "allow_with_acknowledgement",
+            "refuse"
+          ],
+          "title": "TrustPolicyDecision",
+          "type": "string"
+        },
+        "TrustResult": {
+          "description": "Complete trust assessment and backend approval policy decision.",
+          "properties": {
+            "gates": {
+              "$ref": "#/$defs/GateResult"
+            },
+            "chips": {
+              "items": {
+                "$ref": "#/$defs/TrustChip"
+              },
+              "title": "Chips",
+              "type": "array"
+            },
+            "status": {
+              "enum": [
+                "Pass",
+                "Warn",
+                "Block"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "result_label": {
+              "enum": [
+                "Normal",
+                "Caution",
+                "UNVERIFIED, advisory only"
+              ],
+              "title": "Result Label",
+              "type": "string"
+            },
+            "index": {
+              "maximum": 100.0,
+              "minimum": 0.0,
+              "title": "Index",
+              "type": "number"
+            },
+            "index_label": {
+              "default": "heuristic index, not calibrated",
+              "title": "Index Label",
+              "type": "string"
+            },
+            "outcome_spread": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "title": "Outcome Spread",
+              "type": "object"
+            },
+            "policy_decision": {
+              "$ref": "#/$defs/TrustPolicyDecision"
+            },
+            "policy_reason": {
+              "default": "",
+              "title": "Policy Reason",
+              "type": "string"
+            },
+            "sensor_health": {
+              "$ref": "#/$defs/SensorHealth"
+            }
+          },
+          "required": [
+            "gates",
+            "chips",
+            "status",
+            "result_label",
+            "index",
+            "policy_decision",
+            "sensor_health"
+          ],
+          "title": "TrustResult",
+          "type": "object"
+        }
+      },
+      "description": "Incremental simulation progress reported by GET /scenario/progress/{scenario_id}.",
+      "properties": {
+        "scenario_id": {
+          "minLength": 1,
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "phase": {
+          "minLength": 1,
+          "title": "Phase",
+          "type": "string"
+        },
+        "runs_done": {
+          "minimum": 0,
+          "title": "Runs Done",
+          "type": "integer"
+        },
+        "runs_total": {
+          "minimum": 0,
+          "title": "Runs Total",
+          "type": "integer"
+        },
+        "completed": {
+          "title": "Completed",
+          "type": "boolean"
+        },
+        "budget_exceeded": {
+          "default": false,
+          "title": "Budget Exceeded",
+          "type": "boolean"
+        },
+        "partial_branches": {
+          "items": {
+            "$ref": "#/$defs/BranchResult"
+          },
+          "title": "Partial Branches",
+          "type": "array"
+        }
+      },
+      "required": [
+        "scenario_id",
+        "phase",
+        "runs_done",
+        "runs_total",
+        "completed"
+      ],
+      "title": "ProgressResponse",
+      "type": "object"
+    },
+    "ResidualPoint": {
+      "description": "Single tick entry in the residual health R history.",
+      "properties": {
+        "tick": {
+          "minimum": 0,
+          "title": "Tick",
+          "type": "integer"
+        },
+        "r_value": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "R Value",
+          "type": "number"
+        },
+        "status": {
+          "enum": [
+            "Pass",
+            "Warn",
+            "Block"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "event_marker": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Event Marker"
+        },
+        "tag_errors": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Tag Errors",
+          "type": "object"
+        }
+      },
+      "required": [
+        "tick",
+        "r_value",
+        "status"
+      ],
+      "title": "ResidualPoint",
+      "type": "object"
+    },
+    "RunRequest": {
+      "$defs": {
+        "ScenarioSpec": {
+          "additionalProperties": false,
+          "description": "Validated specification for a what-if decision scenario.\n\nValidation strictly rejects out-of-range parameters; clamping is handled\nseparately downstream when converting untrusted inputs.",
+          "properties": {
+            "scenario_id": {
+              "description": "Unique scenario identifier.",
+              "minLength": 1,
+              "title": "Scenario Id",
+              "type": "string"
+            },
+            "decision_type": {
+              "description": "Category of operator decision.",
+              "enum": [
+                "maintenance_shift",
+                "tariff_shift",
+                "speed_change",
+                "combined"
+              ],
+              "title": "Decision Type",
+              "type": "string"
+            },
+            "asset_id": {
+              "description": "Target cell asset identifier.",
+              "enum": [
+                "CNC1",
+                "PRS1",
+                "CNV1",
+                "CHL1"
+              ],
+              "title": "Asset Id",
+              "type": "string"
+            },
+            "shift_hours": {
+              "default": 0.0,
+              "description": "Shift applied to scheduled maintenance start in hours.",
+              "title": "Shift Hours",
+              "type": "number"
+            },
+            "speed_multiplier": {
+              "default": 1.0,
+              "description": "Production speed multiplier applied to the cell.",
+              "title": "Speed Multiplier",
+              "type": "number"
+            },
+            "batch_offset_hours": {
+              "default": 0.0,
+              "description": "Deferrable batch offset from default 18:00 start in hours.",
+              "title": "Batch Offset Hours",
+              "type": "number"
+            },
+            "order_quantity_delta_pct": {
+              "default": 0.0,
+              "description": "Percentage change applied to default order quantity.",
+              "title": "Order Quantity Delta Pct",
+              "type": "number"
+            },
+            "horizon_hours": {
+              "default": 72.0,
+              "description": "Simulation look-ahead horizon in hours.",
+              "title": "Horizon Hours",
+              "type": "number"
+            },
+            "source_text": {
+              "default": "",
+              "description": "Original operator prompt or form summary.",
+              "title": "Source Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "scenario_id",
+            "decision_type",
+            "asset_id"
+          ],
+          "title": "ScenarioSpec",
+          "type": "object"
+        }
+      },
+      "description": "Request payload for POST /scenario/run.",
+      "properties": {
+        "scenario": {
+          "$ref": "#/$defs/ScenarioSpec"
+        },
+        "use_surrogate": {
+          "default": false,
+          "title": "Use Surrogate",
+          "type": "boolean"
+        },
+        "n_runs": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "N Runs"
+        }
+      },
+      "required": [
+        "scenario"
+      ],
+      "title": "RunRequest",
+      "type": "object"
+    },
+    "RunResponse": {
+      "$defs": {
+        "BranchResult": {
+          "description": "Evaluated branch combining scenario, simulation KPIs, gates, and trust.",
+          "properties": {
+            "branch_id": {
+              "minLength": 1,
+              "title": "Branch Id",
+              "type": "string"
+            },
+            "label": {
+              "minLength": 1,
+              "title": "Label",
+              "type": "string"
+            },
+            "scenario": {
+              "$ref": "#/$defs/ScenarioSpec"
+            },
+            "sim_result": {
+              "$ref": "#/$defs/SimResult"
+            },
+            "gate_result": {
+              "$ref": "#/$defs/GateResult"
+            },
+            "trust_result": {
+              "$ref": "#/$defs/TrustResult"
+            },
+            "is_recommended": {
+              "default": false,
+              "title": "Is Recommended",
+              "type": "boolean"
+            },
+            "is_in_envelope": {
+              "default": true,
+              "title": "Is In Envelope",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "branch_id",
+            "label",
+            "scenario",
+            "sim_result",
+            "gate_result",
+            "trust_result"
+          ],
+          "title": "BranchResult",
+          "type": "object"
+        },
+        "Counterfactual": {
+          "description": "Closest gate-passing candidate to the operator plan.",
+          "properties": {
+            "available": {
+              "title": "Available",
+              "type": "boolean"
+            },
+            "scenario": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ScenarioSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "sim_result": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SimResult"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "gate_result": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/GateResult"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "normalised_distance": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Normalised Distance"
+            },
+            "summary": {
+              "default": "",
+              "title": "Summary",
+              "type": "string"
+            }
+          },
+          "required": [
+            "available"
+          ],
+          "title": "Counterfactual",
+          "type": "object"
+        },
+        "Deltas": {
+          "description": "Pairwise code-computed deltas across baseline, operator, and recommended plans.",
+          "properties": {
+            "operator_vs_baseline": {
+              "$ref": "#/$defs/KPIDelta"
+            },
+            "recommended_vs_baseline": {
+              "$ref": "#/$defs/KPIDelta"
+            },
+            "recommended_vs_operator": {
+              "$ref": "#/$defs/KPIDelta"
+            }
+          },
+          "required": [
+            "operator_vs_baseline",
+            "recommended_vs_baseline",
+            "recommended_vs_operator"
+          ],
+          "title": "Deltas",
+          "type": "object"
+        },
+        "GateResult": {
+          "description": "Aggregated deterministic gate check results for a plan or scenario.",
+          "properties": {
+            "passed": {
+              "title": "Passed",
+              "type": "boolean"
+            },
+            "status": {
+              "enum": [
+                "green",
+                "amber",
+                "red"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "rules_checked": {
+              "items": {
+                "$ref": "#/$defs/GateRuleCheck"
+              },
+              "title": "Rules Checked",
+              "type": "array"
+            },
+            "violations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Violations",
+              "type": "array"
+            },
+            "borderline_rules": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Borderline Rules",
+              "type": "array"
+            }
+          },
+          "required": [
+            "passed",
+            "status"
+          ],
+          "title": "GateResult",
+          "type": "object"
+        },
+        "GateRuleCheck": {
+          "description": "Evaluation outcome for a single deterministic gate rule.",
+          "properties": {
+            "rule_id": {
+              "minLength": 1,
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "passed": {
+              "title": "Passed",
+              "type": "boolean"
+            },
+            "blocking": {
+              "default": true,
+              "title": "Blocking",
+              "type": "boolean"
+            },
+            "borderline": {
+              "default": false,
+              "title": "Borderline",
+              "type": "boolean"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "threshold": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Threshold"
+            },
+            "message": {
+              "default": "",
+              "title": "Message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rule_id",
+            "description",
+            "passed"
+          ],
+          "title": "GateRuleCheck",
+          "type": "object"
+        },
+        "KPIBand": {
+          "description": "Quantile summary across Monte Carlo runs.",
+          "properties": {
+            "p10": {
+              "title": "P10",
+              "type": "number"
+            },
+            "p50": {
+              "title": "P50",
+              "type": "number"
+            },
+            "p90": {
+              "title": "P90",
+              "type": "number"
+            }
+          },
+          "required": [
+            "p10",
+            "p50",
+            "p90"
+          ],
+          "title": "KPIBand",
+          "type": "object"
+        },
+        "KPIDelta": {
+          "description": "Code-computed KPI differences between two simulation branches.",
+          "properties": {
+            "units_completed_p50_delta": {
+              "title": "Units Completed P50 Delta",
+              "type": "number"
+            },
+            "on_time_probability_delta": {
+              "title": "On Time Probability Delta",
+              "type": "number"
+            },
+            "energy_cost_p50_delta": {
+              "title": "Energy Cost P50 Delta",
+              "type": "number"
+            },
+            "energy_kwh_p50_delta": {
+              "title": "Energy Kwh P50 Delta",
+              "type": "number"
+            },
+            "breakdown_probability_delta": {
+              "title": "Breakdown Probability Delta",
+              "type": "number"
+            },
+            "unplanned_downtime_hours_p50_delta": {
+              "title": "Unplanned Downtime Hours P50 Delta",
+              "type": "number"
+            }
+          },
+          "required": [
+            "units_completed_p50_delta",
+            "on_time_probability_delta",
+            "energy_cost_p50_delta",
+            "energy_kwh_p50_delta",
+            "breakdown_probability_delta",
+            "unplanned_downtime_hours_p50_delta"
+          ],
+          "title": "KPIDelta",
+          "type": "object"
+        },
+        "ProbabilityKPI": {
+          "description": "Point-estimate probability with a 95% Wilson score interval.",
+          "properties": {
+            "value": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Value",
+              "type": "number"
+            },
+            "wilson_low": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Wilson Low",
+              "type": "number"
+            },
+            "wilson_high": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Wilson High",
+              "type": "number"
+            }
+          },
+          "required": [
+            "value",
+            "wilson_low",
+            "wilson_high"
+          ],
+          "title": "ProbabilityKPI",
+          "type": "object"
+        },
+        "ScenarioSpec": {
+          "additionalProperties": false,
+          "description": "Validated specification for a what-if decision scenario.\n\nValidation strictly rejects out-of-range parameters; clamping is handled\nseparately downstream when converting untrusted inputs.",
+          "properties": {
+            "scenario_id": {
+              "description": "Unique scenario identifier.",
+              "minLength": 1,
+              "title": "Scenario Id",
+              "type": "string"
+            },
+            "decision_type": {
+              "description": "Category of operator decision.",
+              "enum": [
+                "maintenance_shift",
+                "tariff_shift",
+                "speed_change",
+                "combined"
+              ],
+              "title": "Decision Type",
+              "type": "string"
+            },
+            "asset_id": {
+              "description": "Target cell asset identifier.",
+              "enum": [
+                "CNC1",
+                "PRS1",
+                "CNV1",
+                "CHL1"
+              ],
+              "title": "Asset Id",
+              "type": "string"
+            },
+            "shift_hours": {
+              "default": 0.0,
+              "description": "Shift applied to scheduled maintenance start in hours.",
+              "title": "Shift Hours",
+              "type": "number"
+            },
+            "speed_multiplier": {
+              "default": 1.0,
+              "description": "Production speed multiplier applied to the cell.",
+              "title": "Speed Multiplier",
+              "type": "number"
+            },
+            "batch_offset_hours": {
+              "default": 0.0,
+              "description": "Deferrable batch offset from default 18:00 start in hours.",
+              "title": "Batch Offset Hours",
+              "type": "number"
+            },
+            "order_quantity_delta_pct": {
+              "default": 0.0,
+              "description": "Percentage change applied to default order quantity.",
+              "title": "Order Quantity Delta Pct",
+              "type": "number"
+            },
+            "horizon_hours": {
+              "default": 72.0,
+              "description": "Simulation look-ahead horizon in hours.",
+              "title": "Horizon Hours",
+              "type": "number"
+            },
+            "source_text": {
+              "default": "",
+              "description": "Original operator prompt or form summary.",
+              "title": "Source Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "scenario_id",
+            "decision_type",
+            "asset_id"
+          ],
+          "title": "ScenarioSpec",
+          "type": "object"
+        },
+        "SensorHealth": {
+          "description": "Sensor integrity status across the 30-tick evaluation window.",
+          "properties": {
+            "healthy": {
+              "title": "Healthy",
+              "type": "boolean"
+            },
+            "stale_ticks": {
+              "minimum": 0,
+              "title": "Stale Ticks",
+              "type": "integer"
+            },
+            "is_stale": {
+              "title": "Is Stale",
+              "type": "boolean"
+            },
+            "stuck": {
+              "title": "Stuck",
+              "type": "boolean"
+            },
+            "missing_frames": {
+              "title": "Missing Frames",
+              "type": "boolean"
+            },
+            "out_of_range": {
+              "title": "Out Of Range",
+              "type": "boolean"
+            },
+            "spike_detected": {
+              "title": "Spike Detected",
+              "type": "boolean"
+            },
+            "fault_tags": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Fault Tags",
+              "type": "array"
+            },
+            "reasons": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Reasons",
+              "type": "array"
+            },
+            "checked_at_tick": {
+              "minimum": 0,
+              "title": "Checked At Tick",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "healthy",
+            "stale_ticks",
+            "is_stale",
+            "stuck",
+            "missing_frames",
+            "out_of_range",
+            "spike_detected",
+            "checked_at_tick"
+          ],
+          "title": "SensorHealth",
+          "type": "object"
+        },
+        "SimKPIs": {
+          "description": "Full set of simulation KPIs reported for a branch.",
+          "properties": {
+            "units_completed": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "on_time_probability": {
+              "$ref": "#/$defs/ProbabilityKPI"
+            },
+            "energy_cost": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "energy_kwh": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "breakdown_probability": {
+              "$ref": "#/$defs/ProbabilityKPI"
+            },
+            "unplanned_downtime_hours": {
+              "$ref": "#/$defs/KPIBand"
+            }
+          },
+          "required": [
+            "units_completed",
+            "on_time_probability",
+            "energy_cost",
+            "energy_kwh",
+            "breakdown_probability",
+            "unplanned_downtime_hours"
+          ],
+          "title": "SimKPIs",
+          "type": "object"
+        },
+        "SimResult": {
+          "description": "Output from executing a branch in the SimPy Monte Carlo simulator.",
+          "properties": {
+            "scenario_id": {
+              "minLength": 1,
+              "title": "Scenario Id",
+              "type": "string"
+            },
+            "snapshot_tick": {
+              "minimum": 0,
+              "title": "Snapshot Tick",
+              "type": "integer"
+            },
+            "seed_set_id": {
+              "minLength": 1,
+              "title": "Seed Set Id",
+              "type": "string"
+            },
+            "path_used": {
+              "minLength": 1,
+              "title": "Path Used",
+              "type": "string"
+            },
+            "n_runs": {
+              "minimum": 1,
+              "title": "N Runs",
+              "type": "integer"
+            },
+            "horizon_hours": {
+              "exclusiveMinimum": 0.0,
+              "title": "Horizon Hours",
+              "type": "number"
+            },
+            "kpis": {
+              "$ref": "#/$defs/SimKPIs"
+            },
+            "wall_time_ms": {
+              "minimum": 0.0,
+              "title": "Wall Time Ms",
+              "type": "number"
+            },
+            "consistency_passed": {
+              "default": true,
+              "title": "Consistency Passed",
+              "type": "boolean"
+            },
+            "consistency_errors": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Consistency Errors",
+              "type": "array"
+            }
+          },
+          "required": [
+            "scenario_id",
+            "snapshot_tick",
+            "seed_set_id",
+            "path_used",
+            "n_runs",
+            "horizon_hours",
+            "kpis",
+            "wall_time_ms"
+          ],
+          "title": "SimResult",
+          "type": "object"
+        },
+        "TrustChip": {
+          "description": "Individual trust chip status (R, E, or D).",
+          "properties": {
+            "name": {
+              "enum": [
+                "R",
+                "E",
+                "D"
+              ],
+              "title": "Name",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "Pass",
+                "Warn",
+                "Block",
+                "n/a"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "score": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Score"
+            },
+            "reason": {
+              "title": "Reason",
+              "type": "string"
+            },
+            "active": {
+              "default": true,
+              "title": "Active",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "label",
+            "status",
+            "reason"
+          ],
+          "title": "TrustChip",
+          "type": "object"
+        },
+        "TrustPolicyDecision": {
+          "description": "Backend-enforced approval policy derived from overall trust.",
+          "enum": [
+            "allow",
+            "allow_with_acknowledgement",
+            "refuse"
+          ],
+          "title": "TrustPolicyDecision",
+          "type": "string"
+        },
+        "TrustResult": {
+          "description": "Complete trust assessment and backend approval policy decision.",
+          "properties": {
+            "gates": {
+              "$ref": "#/$defs/GateResult"
+            },
+            "chips": {
+              "items": {
+                "$ref": "#/$defs/TrustChip"
+              },
+              "title": "Chips",
+              "type": "array"
+            },
+            "status": {
+              "enum": [
+                "Pass",
+                "Warn",
+                "Block"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "result_label": {
+              "enum": [
+                "Normal",
+                "Caution",
+                "UNVERIFIED, advisory only"
+              ],
+              "title": "Result Label",
+              "type": "string"
+            },
+            "index": {
+              "maximum": 100.0,
+              "minimum": 0.0,
+              "title": "Index",
+              "type": "number"
+            },
+            "index_label": {
+              "default": "heuristic index, not calibrated",
+              "title": "Index Label",
+              "type": "string"
+            },
+            "outcome_spread": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "title": "Outcome Spread",
+              "type": "object"
+            },
+            "policy_decision": {
+              "$ref": "#/$defs/TrustPolicyDecision"
+            },
+            "policy_reason": {
+              "default": "",
+              "title": "Policy Reason",
+              "type": "string"
+            },
+            "sensor_health": {
+              "$ref": "#/$defs/SensorHealth"
+            }
+          },
+          "required": [
+            "gates",
+            "chips",
+            "status",
+            "result_label",
+            "index",
+            "policy_decision",
+            "sensor_health"
+          ],
+          "title": "TrustResult",
+          "type": "object"
+        }
+      },
+      "description": "Full response payload returned by POST /scenario/run.",
+      "properties": {
+        "scenario_id": {
+          "minLength": 1,
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "snapshot_tick": {
+          "minimum": 0,
+          "title": "Snapshot Tick",
+          "type": "integer"
+        },
+        "baseline": {
+          "$ref": "#/$defs/BranchResult"
+        },
+        "operator_plan": {
+          "$ref": "#/$defs/BranchResult"
+        },
+        "recommended_plan": {
+          "$ref": "#/$defs/BranchResult"
+        },
+        "alternatives": {
+          "items": {
+            "$ref": "#/$defs/BranchResult"
+          },
+          "title": "Alternatives",
+          "type": "array"
+        },
+        "branches": {
+          "items": {
+            "$ref": "#/$defs/BranchResult"
+          },
+          "title": "Branches",
+          "type": "array"
+        },
+        "deltas": {
+          "$ref": "#/$defs/Deltas"
+        },
+        "counterfactual": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Counterfactual"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "display_facts": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Display Facts",
+          "type": "array"
+        },
+        "trust_summary": {
+          "$ref": "#/$defs/TrustResult"
+        },
+        "budget_exceeded": {
+          "default": false,
+          "title": "Budget Exceeded",
+          "type": "boolean"
+        },
+        "partial": {
+          "default": false,
+          "title": "Partial",
+          "type": "boolean"
+        },
+        "offline_cached": {
+          "default": false,
+          "title": "Offline Cached",
+          "type": "boolean"
+        },
+        "degradation_applied": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Degradation Applied",
+          "type": "array"
+        },
+        "explanation": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Explanation",
+          "type": "array"
+        },
+        "explanation_source": {
+          "default": "template",
+          "enum": [
+            "llm",
+            "template"
+          ],
+          "title": "Explanation Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scenario_id",
+        "snapshot_tick",
+        "baseline",
+        "operator_plan",
+        "recommended_plan",
+        "branches",
+        "deltas",
+        "trust_summary"
+      ],
+      "title": "RunResponse",
+      "type": "object"
+    },
+    "ScenarioSpec": {
+      "additionalProperties": false,
+      "description": "Validated specification for a what-if decision scenario.\n\nValidation strictly rejects out-of-range parameters; clamping is handled\nseparately downstream when converting untrusted inputs.",
+      "properties": {
+        "scenario_id": {
+          "description": "Unique scenario identifier.",
+          "minLength": 1,
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "decision_type": {
+          "description": "Category of operator decision.",
+          "enum": [
+            "maintenance_shift",
+            "tariff_shift",
+            "speed_change",
+            "combined"
+          ],
+          "title": "Decision Type",
+          "type": "string"
+        },
+        "asset_id": {
+          "description": "Target cell asset identifier.",
+          "enum": [
+            "CNC1",
+            "PRS1",
+            "CNV1",
+            "CHL1"
+          ],
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "shift_hours": {
+          "default": 0.0,
+          "description": "Shift applied to scheduled maintenance start in hours.",
+          "title": "Shift Hours",
+          "type": "number"
+        },
+        "speed_multiplier": {
+          "default": 1.0,
+          "description": "Production speed multiplier applied to the cell.",
+          "title": "Speed Multiplier",
+          "type": "number"
+        },
+        "batch_offset_hours": {
+          "default": 0.0,
+          "description": "Deferrable batch offset from default 18:00 start in hours.",
+          "title": "Batch Offset Hours",
+          "type": "number"
+        },
+        "order_quantity_delta_pct": {
+          "default": 0.0,
+          "description": "Percentage change applied to default order quantity.",
+          "title": "Order Quantity Delta Pct",
+          "type": "number"
+        },
+        "horizon_hours": {
+          "default": 72.0,
+          "description": "Simulation look-ahead horizon in hours.",
+          "title": "Horizon Hours",
+          "type": "number"
+        },
+        "source_text": {
+          "default": "",
+          "description": "Original operator prompt or form summary.",
+          "title": "Source Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scenario_id",
+        "decision_type",
+        "asset_id"
+      ],
+      "title": "ScenarioSpec",
+      "type": "object"
+    },
+    "SensorHealth": {
+      "description": "Sensor integrity status across the 30-tick evaluation window.",
+      "properties": {
+        "healthy": {
+          "title": "Healthy",
+          "type": "boolean"
+        },
+        "stale_ticks": {
+          "minimum": 0,
+          "title": "Stale Ticks",
+          "type": "integer"
+        },
+        "is_stale": {
+          "title": "Is Stale",
+          "type": "boolean"
+        },
+        "stuck": {
+          "title": "Stuck",
+          "type": "boolean"
+        },
+        "missing_frames": {
+          "title": "Missing Frames",
+          "type": "boolean"
+        },
+        "out_of_range": {
+          "title": "Out Of Range",
+          "type": "boolean"
+        },
+        "spike_detected": {
+          "title": "Spike Detected",
+          "type": "boolean"
+        },
+        "fault_tags": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Fault Tags",
+          "type": "array"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        },
+        "checked_at_tick": {
+          "minimum": 0,
+          "title": "Checked At Tick",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "healthy",
+        "stale_ticks",
+        "is_stale",
+        "stuck",
+        "missing_frames",
+        "out_of_range",
+        "spike_detected",
+        "checked_at_tick"
+      ],
+      "title": "SensorHealth",
+      "type": "object"
+    },
+    "SimKPIs": {
+      "$defs": {
+        "KPIBand": {
+          "description": "Quantile summary across Monte Carlo runs.",
+          "properties": {
+            "p10": {
+              "title": "P10",
+              "type": "number"
+            },
+            "p50": {
+              "title": "P50",
+              "type": "number"
+            },
+            "p90": {
+              "title": "P90",
+              "type": "number"
+            }
+          },
+          "required": [
+            "p10",
+            "p50",
+            "p90"
+          ],
+          "title": "KPIBand",
+          "type": "object"
+        },
+        "ProbabilityKPI": {
+          "description": "Point-estimate probability with a 95% Wilson score interval.",
+          "properties": {
+            "value": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Value",
+              "type": "number"
+            },
+            "wilson_low": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Wilson Low",
+              "type": "number"
+            },
+            "wilson_high": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Wilson High",
+              "type": "number"
+            }
+          },
+          "required": [
+            "value",
+            "wilson_low",
+            "wilson_high"
+          ],
+          "title": "ProbabilityKPI",
+          "type": "object"
+        }
+      },
+      "description": "Full set of simulation KPIs reported for a branch.",
+      "properties": {
+        "units_completed": {
+          "$ref": "#/$defs/KPIBand"
+        },
+        "on_time_probability": {
+          "$ref": "#/$defs/ProbabilityKPI"
+        },
+        "energy_cost": {
+          "$ref": "#/$defs/KPIBand"
+        },
+        "energy_kwh": {
+          "$ref": "#/$defs/KPIBand"
+        },
+        "breakdown_probability": {
+          "$ref": "#/$defs/ProbabilityKPI"
+        },
+        "unplanned_downtime_hours": {
+          "$ref": "#/$defs/KPIBand"
+        }
+      },
+      "required": [
+        "units_completed",
+        "on_time_probability",
+        "energy_cost",
+        "energy_kwh",
+        "breakdown_probability",
+        "unplanned_downtime_hours"
+      ],
+      "title": "SimKPIs",
+      "type": "object"
+    },
+    "SimResult": {
+      "$defs": {
+        "KPIBand": {
+          "description": "Quantile summary across Monte Carlo runs.",
+          "properties": {
+            "p10": {
+              "title": "P10",
+              "type": "number"
+            },
+            "p50": {
+              "title": "P50",
+              "type": "number"
+            },
+            "p90": {
+              "title": "P90",
+              "type": "number"
+            }
+          },
+          "required": [
+            "p10",
+            "p50",
+            "p90"
+          ],
+          "title": "KPIBand",
+          "type": "object"
+        },
+        "ProbabilityKPI": {
+          "description": "Point-estimate probability with a 95% Wilson score interval.",
+          "properties": {
+            "value": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Value",
+              "type": "number"
+            },
+            "wilson_low": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Wilson Low",
+              "type": "number"
+            },
+            "wilson_high": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Wilson High",
+              "type": "number"
+            }
+          },
+          "required": [
+            "value",
+            "wilson_low",
+            "wilson_high"
+          ],
+          "title": "ProbabilityKPI",
+          "type": "object"
+        },
+        "SimKPIs": {
+          "description": "Full set of simulation KPIs reported for a branch.",
+          "properties": {
+            "units_completed": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "on_time_probability": {
+              "$ref": "#/$defs/ProbabilityKPI"
+            },
+            "energy_cost": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "energy_kwh": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "breakdown_probability": {
+              "$ref": "#/$defs/ProbabilityKPI"
+            },
+            "unplanned_downtime_hours": {
+              "$ref": "#/$defs/KPIBand"
+            }
+          },
+          "required": [
+            "units_completed",
+            "on_time_probability",
+            "energy_cost",
+            "energy_kwh",
+            "breakdown_probability",
+            "unplanned_downtime_hours"
+          ],
+          "title": "SimKPIs",
+          "type": "object"
+        }
+      },
+      "description": "Output from executing a branch in the SimPy Monte Carlo simulator.",
+      "properties": {
+        "scenario_id": {
+          "minLength": 1,
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "snapshot_tick": {
+          "minimum": 0,
+          "title": "Snapshot Tick",
+          "type": "integer"
+        },
+        "seed_set_id": {
+          "minLength": 1,
+          "title": "Seed Set Id",
+          "type": "string"
+        },
+        "path_used": {
+          "minLength": 1,
+          "title": "Path Used",
+          "type": "string"
+        },
+        "n_runs": {
+          "minimum": 1,
+          "title": "N Runs",
+          "type": "integer"
+        },
+        "horizon_hours": {
+          "exclusiveMinimum": 0.0,
+          "title": "Horizon Hours",
+          "type": "number"
+        },
+        "kpis": {
+          "$ref": "#/$defs/SimKPIs"
+        },
+        "wall_time_ms": {
+          "minimum": 0.0,
+          "title": "Wall Time Ms",
+          "type": "number"
+        },
+        "consistency_passed": {
+          "default": true,
+          "title": "Consistency Passed",
+          "type": "boolean"
+        },
+        "consistency_errors": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Consistency Errors",
+          "type": "array"
+        }
+      },
+      "required": [
+        "scenario_id",
+        "snapshot_tick",
+        "seed_set_id",
+        "path_used",
+        "n_runs",
+        "horizon_hours",
+        "kpis",
+        "wall_time_ms"
+      ],
+      "title": "SimResult",
+      "type": "object"
+    },
+    "TrustChip": {
+      "description": "Individual trust chip status (R, E, or D).",
+      "properties": {
+        "name": {
+          "enum": [
+            "R",
+            "E",
+            "D"
+          ],
+          "title": "Name",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "Pass",
+            "Warn",
+            "Block",
+            "n/a"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "score": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Score"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "active": {
+          "default": true,
+          "title": "Active",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "label",
+        "status",
+        "reason"
+      ],
+      "title": "TrustChip",
+      "type": "object"
+    },
+    "TrustResult": {
+      "$defs": {
+        "GateResult": {
+          "description": "Aggregated deterministic gate check results for a plan or scenario.",
+          "properties": {
+            "passed": {
+              "title": "Passed",
+              "type": "boolean"
+            },
+            "status": {
+              "enum": [
+                "green",
+                "amber",
+                "red"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "rules_checked": {
+              "items": {
+                "$ref": "#/$defs/GateRuleCheck"
+              },
+              "title": "Rules Checked",
+              "type": "array"
+            },
+            "violations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Violations",
+              "type": "array"
+            },
+            "borderline_rules": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Borderline Rules",
+              "type": "array"
+            }
+          },
+          "required": [
+            "passed",
+            "status"
+          ],
+          "title": "GateResult",
+          "type": "object"
+        },
+        "GateRuleCheck": {
+          "description": "Evaluation outcome for a single deterministic gate rule.",
+          "properties": {
+            "rule_id": {
+              "minLength": 1,
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "passed": {
+              "title": "Passed",
+              "type": "boolean"
+            },
+            "blocking": {
+              "default": true,
+              "title": "Blocking",
+              "type": "boolean"
+            },
+            "borderline": {
+              "default": false,
+              "title": "Borderline",
+              "type": "boolean"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "threshold": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Threshold"
+            },
+            "message": {
+              "default": "",
+              "title": "Message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rule_id",
+            "description",
+            "passed"
+          ],
+          "title": "GateRuleCheck",
+          "type": "object"
+        },
+        "SensorHealth": {
+          "description": "Sensor integrity status across the 30-tick evaluation window.",
+          "properties": {
+            "healthy": {
+              "title": "Healthy",
+              "type": "boolean"
+            },
+            "stale_ticks": {
+              "minimum": 0,
+              "title": "Stale Ticks",
+              "type": "integer"
+            },
+            "is_stale": {
+              "title": "Is Stale",
+              "type": "boolean"
+            },
+            "stuck": {
+              "title": "Stuck",
+              "type": "boolean"
+            },
+            "missing_frames": {
+              "title": "Missing Frames",
+              "type": "boolean"
+            },
+            "out_of_range": {
+              "title": "Out Of Range",
+              "type": "boolean"
+            },
+            "spike_detected": {
+              "title": "Spike Detected",
+              "type": "boolean"
+            },
+            "fault_tags": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Fault Tags",
+              "type": "array"
+            },
+            "reasons": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Reasons",
+              "type": "array"
+            },
+            "checked_at_tick": {
+              "minimum": 0,
+              "title": "Checked At Tick",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "healthy",
+            "stale_ticks",
+            "is_stale",
+            "stuck",
+            "missing_frames",
+            "out_of_range",
+            "spike_detected",
+            "checked_at_tick"
+          ],
+          "title": "SensorHealth",
+          "type": "object"
+        },
+        "TrustChip": {
+          "description": "Individual trust chip status (R, E, or D).",
+          "properties": {
+            "name": {
+              "enum": [
+                "R",
+                "E",
+                "D"
+              ],
+              "title": "Name",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "Pass",
+                "Warn",
+                "Block",
+                "n/a"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "score": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Score"
+            },
+            "reason": {
+              "title": "Reason",
+              "type": "string"
+            },
+            "active": {
+              "default": true,
+              "title": "Active",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "label",
+            "status",
+            "reason"
+          ],
+          "title": "TrustChip",
+          "type": "object"
+        },
+        "TrustPolicyDecision": {
+          "description": "Backend-enforced approval policy derived from overall trust.",
+          "enum": [
+            "allow",
+            "allow_with_acknowledgement",
+            "refuse"
+          ],
+          "title": "TrustPolicyDecision",
+          "type": "string"
+        }
+      },
+      "description": "Complete trust assessment and backend approval policy decision.",
+      "properties": {
+        "gates": {
+          "$ref": "#/$defs/GateResult"
+        },
+        "chips": {
+          "items": {
+            "$ref": "#/$defs/TrustChip"
+          },
+          "title": "Chips",
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "Pass",
+            "Warn",
+            "Block"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "result_label": {
+          "enum": [
+            "Normal",
+            "Caution",
+            "UNVERIFIED, advisory only"
+          ],
+          "title": "Result Label",
+          "type": "string"
+        },
+        "index": {
+          "maximum": 100.0,
+          "minimum": 0.0,
+          "title": "Index",
+          "type": "number"
+        },
+        "index_label": {
+          "default": "heuristic index, not calibrated",
+          "title": "Index Label",
+          "type": "string"
+        },
+        "outcome_spread": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Outcome Spread",
+          "type": "object"
+        },
+        "policy_decision": {
+          "$ref": "#/$defs/TrustPolicyDecision"
+        },
+        "policy_reason": {
+          "default": "",
+          "title": "Policy Reason",
+          "type": "string"
+        },
+        "sensor_health": {
+          "$ref": "#/$defs/SensorHealth"
+        }
+      },
+      "required": [
+        "gates",
+        "chips",
+        "status",
+        "result_label",
+        "index",
+        "policy_decision",
+        "sensor_health"
+      ],
+      "title": "TrustResult",
+      "type": "object"
+    },
+    "TwinParameters": {
+      "description": "Current model parameters believed by TwinModel.",
+      "properties": {
+        "wear_multiplier": {
+          "minimum": 0.0,
+          "title": "Wear Multiplier",
+          "type": "number"
+        },
+        "temp_bias_c": {
+          "title": "Temp Bias C",
+          "type": "number"
+        },
+        "cycle_time_factor": {
+          "exclusiveMinimum": 0.0,
+          "title": "Cycle Time Factor",
+          "type": "number"
+        }
+      },
+      "required": [
+        "wear_multiplier",
+        "temp_bias_c",
+        "cycle_time_factor"
+      ],
+      "title": "TwinParameters",
+      "type": "object"
+    },
+    "TwinSnapshot": {
+      "$defs": {
+        "AssetState": {
+          "description": "Point-in-time operational state of a single cell asset.",
+          "properties": {
+            "asset_id": {
+              "enum": [
+                "CNC1",
+                "PRS1",
+                "CNV1",
+                "CHL1"
+              ],
+              "title": "Asset Id",
+              "type": "string"
+            },
+            "temp_c": {
+              "title": "Temp C",
+              "type": "number"
+            },
+            "wear": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Wear",
+              "type": "number"
+            },
+            "vibration_mm_s": {
+              "minimum": 0.0,
+              "title": "Vibration Mm S",
+              "type": "number"
+            },
+            "power_kw": {
+              "minimum": 0.0,
+              "title": "Power Kw",
+              "type": "number"
+            },
+            "running": {
+              "title": "Running",
+              "type": "boolean"
+            },
+            "under_maintenance": {
+              "default": false,
+              "title": "Under Maintenance",
+              "type": "boolean"
+            },
+            "under_repair": {
+              "default": false,
+              "title": "Under Repair",
+              "type": "boolean"
+            },
+            "remaining_downtime_ticks": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Remaining Downtime Ticks",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "asset_id",
+            "temp_c",
+            "wear",
+            "vibration_mm_s",
+            "power_kw",
+            "running"
+          ],
+          "title": "AssetState",
+          "type": "object"
+        },
+        "TwinParameters": {
+          "description": "Current model parameters believed by TwinModel.",
+          "properties": {
+            "wear_multiplier": {
+              "minimum": 0.0,
+              "title": "Wear Multiplier",
+              "type": "number"
+            },
+            "temp_bias_c": {
+              "title": "Temp Bias C",
+              "type": "number"
+            },
+            "cycle_time_factor": {
+              "exclusiveMinimum": 0.0,
+              "title": "Cycle Time Factor",
+              "type": "number"
+            }
+          },
+          "required": [
+            "wear_multiplier",
+            "temp_bias_c",
+            "cycle_time_factor"
+          ],
+          "title": "TwinParameters",
+          "type": "object"
+        }
+      },
+      "description": "Immutable tick-stamped snapshot used as the common fork point for branches.",
+      "properties": {
+        "snapshot_id": {
+          "minLength": 1,
+          "title": "Snapshot Id",
+          "type": "string"
+        },
+        "tick": {
+          "minimum": 0,
+          "title": "Tick",
+          "type": "integer"
+        },
+        "clock_minutes": {
+          "minimum": 0,
+          "title": "Clock Minutes",
+          "type": "integer"
+        },
+        "ambient_temp_c": {
+          "title": "Ambient Temp C",
+          "type": "number"
+        },
+        "ambient_offset_c": {
+          "default": 0.0,
+          "maximum": 6.0,
+          "minimum": -6.0,
+          "title": "Ambient Offset C",
+          "type": "number"
+        },
+        "assets": {
+          "additionalProperties": {
+            "$ref": "#/$defs/AssetState"
+          },
+          "propertyNames": {
+            "enum": [
+              "CNC1",
+              "PRS1",
+              "CNV1",
+              "CHL1"
+            ]
+          },
+          "title": "Assets",
+          "type": "object"
+        },
+        "buffer_cnc_to_prs": {
+          "maximum": 20,
+          "minimum": 0,
+          "title": "Buffer Cnc To Prs",
+          "type": "integer"
+        },
+        "buffer_prs_to_cnv": {
+          "maximum": 20,
+          "minimum": 0,
+          "title": "Buffer Prs To Cnv",
+          "type": "integer"
+        },
+        "order_quantity": {
+          "minimum": 1,
+          "title": "Order Quantity",
+          "type": "integer"
+        },
+        "order_due_tick": {
+          "minimum": 0,
+          "title": "Order Due Tick",
+          "type": "integer"
+        },
+        "order_completed_units": {
+          "minimum": 0,
+          "title": "Order Completed Units",
+          "type": "integer"
+        },
+        "maintenance_start_tick": {
+          "minimum": 0,
+          "title": "Maintenance Start Tick",
+          "type": "integer"
+        },
+        "batch_start_tick": {
+          "minimum": 0,
+          "title": "Batch Start Tick",
+          "type": "integer"
+        },
+        "batch_offset_hours": {
+          "default": 0.0,
+          "maximum": 24.0,
+          "minimum": 0.0,
+          "title": "Batch Offset Hours",
+          "type": "number"
+        },
+        "chiller_on": {
+          "default": true,
+          "title": "Chiller On",
+          "type": "boolean"
+        },
+        "twin_params": {
+          "$ref": "#/$defs/TwinParameters"
+        },
+        "last_telemetry_tick": {
+          "minimum": 0,
+          "title": "Last Telemetry Tick",
+          "type": "integer"
+        },
+        "drift_active": {
+          "default": false,
+          "title": "Drift Active",
+          "type": "boolean"
+        },
+        "drift_injected_tick": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Drift Injected Tick"
+        },
+        "peak_tariff_active": {
+          "default": false,
+          "title": "Peak Tariff Active",
+          "type": "boolean"
+        },
+        "sensor_fault_active": {
+          "default": false,
+          "title": "Sensor Fault Active",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "snapshot_id",
+        "tick",
+        "clock_minutes",
+        "ambient_temp_c",
+        "assets",
+        "buffer_cnc_to_prs",
+        "buffer_prs_to_cnv",
+        "order_quantity",
+        "order_due_tick",
+        "order_completed_units",
+        "maintenance_start_tick",
+        "batch_start_tick",
+        "twin_params",
+        "last_telemetry_tick"
+      ],
+      "title": "TwinSnapshot",
+      "type": "object"
+    },
+    "ValidationCheckItem": {
+      "description": "Single verification or calibration check entry for validation reporting.",
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "marker": {
+          "enum": [
+            "verification",
+            "calibration"
+          ],
+          "title": "Marker",
+          "type": "string"
+        },
+        "passed": {
+          "title": "Passed",
+          "type": "boolean"
+        },
+        "measured": {
+          "title": "Measured",
+          "type": "string"
+        },
+        "target": {
+          "title": "Target",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "marker",
+        "passed",
+        "measured",
+        "target"
+      ],
+      "title": "ValidationCheckItem",
+      "type": "object"
+    },
+    "ValidationResults": {
+      "$defs": {
+        "ValidationCheckItem": {
+          "description": "Single verification or calibration check entry for validation reporting.",
+          "properties": {
+            "name": {
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "marker": {
+              "enum": [
+                "verification",
+                "calibration"
+              ],
+              "title": "Marker",
+              "type": "string"
+            },
+            "passed": {
+              "title": "Passed",
+              "type": "boolean"
+            },
+            "measured": {
+              "title": "Measured",
+              "type": "string"
+            },
+            "target": {
+              "title": "Target",
+              "type": "string"
+            },
+            "note": {
+              "default": "",
+              "title": "Note",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "marker",
+            "passed",
+            "measured",
+            "target"
+          ],
+          "title": "ValidationCheckItem",
+          "type": "object"
+        }
+      },
+      "description": "Measured validation and calibration summary for GET /validation/results.",
+      "properties": {
+        "generated_at_tick": {
+          "minimum": 0,
+          "title": "Generated At Tick",
+          "type": "integer"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/ValidationCheckItem"
+          },
+          "title": "Checks",
+          "type": "array"
+        },
+        "coverage_90_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Coverage 90 Pct"
+        },
+        "mae_by_kpi": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Mae By Kpi",
+          "type": "object"
+        },
+        "envelope_in_range_pass_rate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Envelope In Range Pass Rate"
+        },
+        "envelope_out_of_range_block_rate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Envelope Out Of Range Block Rate"
+        },
+        "number_guard_valid_pass_rate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Number Guard Valid Pass Rate"
+        },
+        "number_guard_invalid_reject_rate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Number Guard Invalid Reject Rate"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "generated_at_tick"
+      ],
+      "title": "ValidationResults",
+      "type": "object"
+    },
+    "WorkOrder": {
+      "$defs": {
+        "GateResult": {
+          "description": "Aggregated deterministic gate check results for a plan or scenario.",
+          "properties": {
+            "passed": {
+              "title": "Passed",
+              "type": "boolean"
+            },
+            "status": {
+              "enum": [
+                "green",
+                "amber",
+                "red"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "rules_checked": {
+              "items": {
+                "$ref": "#/$defs/GateRuleCheck"
+              },
+              "title": "Rules Checked",
+              "type": "array"
+            },
+            "violations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Violations",
+              "type": "array"
+            },
+            "borderline_rules": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Borderline Rules",
+              "type": "array"
+            }
+          },
+          "required": [
+            "passed",
+            "status"
+          ],
+          "title": "GateResult",
+          "type": "object"
+        },
+        "GateRuleCheck": {
+          "description": "Evaluation outcome for a single deterministic gate rule.",
+          "properties": {
+            "rule_id": {
+              "minLength": 1,
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "passed": {
+              "title": "Passed",
+              "type": "boolean"
+            },
+            "blocking": {
+              "default": true,
+              "title": "Blocking",
+              "type": "boolean"
+            },
+            "borderline": {
+              "default": false,
+              "title": "Borderline",
+              "type": "boolean"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "threshold": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Threshold"
+            },
+            "message": {
+              "default": "",
+              "title": "Message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "rule_id",
+            "description",
+            "passed"
+          ],
+          "title": "GateRuleCheck",
+          "type": "object"
+        },
+        "KPIBand": {
+          "description": "Quantile summary across Monte Carlo runs.",
+          "properties": {
+            "p10": {
+              "title": "P10",
+              "type": "number"
+            },
+            "p50": {
+              "title": "P50",
+              "type": "number"
+            },
+            "p90": {
+              "title": "P90",
+              "type": "number"
+            }
+          },
+          "required": [
+            "p10",
+            "p50",
+            "p90"
+          ],
+          "title": "KPIBand",
+          "type": "object"
+        },
+        "ProbabilityKPI": {
+          "description": "Point-estimate probability with a 95% Wilson score interval.",
+          "properties": {
+            "value": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Value",
+              "type": "number"
+            },
+            "wilson_low": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Wilson Low",
+              "type": "number"
+            },
+            "wilson_high": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Wilson High",
+              "type": "number"
+            }
+          },
+          "required": [
+            "value",
+            "wilson_low",
+            "wilson_high"
+          ],
+          "title": "ProbabilityKPI",
+          "type": "object"
+        },
+        "ScenarioSpec": {
+          "additionalProperties": false,
+          "description": "Validated specification for a what-if decision scenario.\n\nValidation strictly rejects out-of-range parameters; clamping is handled\nseparately downstream when converting untrusted inputs.",
+          "properties": {
+            "scenario_id": {
+              "description": "Unique scenario identifier.",
+              "minLength": 1,
+              "title": "Scenario Id",
+              "type": "string"
+            },
+            "decision_type": {
+              "description": "Category of operator decision.",
+              "enum": [
+                "maintenance_shift",
+                "tariff_shift",
+                "speed_change",
+                "combined"
+              ],
+              "title": "Decision Type",
+              "type": "string"
+            },
+            "asset_id": {
+              "description": "Target cell asset identifier.",
+              "enum": [
+                "CNC1",
+                "PRS1",
+                "CNV1",
+                "CHL1"
+              ],
+              "title": "Asset Id",
+              "type": "string"
+            },
+            "shift_hours": {
+              "default": 0.0,
+              "description": "Shift applied to scheduled maintenance start in hours.",
+              "title": "Shift Hours",
+              "type": "number"
+            },
+            "speed_multiplier": {
+              "default": 1.0,
+              "description": "Production speed multiplier applied to the cell.",
+              "title": "Speed Multiplier",
+              "type": "number"
+            },
+            "batch_offset_hours": {
+              "default": 0.0,
+              "description": "Deferrable batch offset from default 18:00 start in hours.",
+              "title": "Batch Offset Hours",
+              "type": "number"
+            },
+            "order_quantity_delta_pct": {
+              "default": 0.0,
+              "description": "Percentage change applied to default order quantity.",
+              "title": "Order Quantity Delta Pct",
+              "type": "number"
+            },
+            "horizon_hours": {
+              "default": 72.0,
+              "description": "Simulation look-ahead horizon in hours.",
+              "title": "Horizon Hours",
+              "type": "number"
+            },
+            "source_text": {
+              "default": "",
+              "description": "Original operator prompt or form summary.",
+              "title": "Source Text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "scenario_id",
+            "decision_type",
+            "asset_id"
+          ],
+          "title": "ScenarioSpec",
+          "type": "object"
+        },
+        "SensorHealth": {
+          "description": "Sensor integrity status across the 30-tick evaluation window.",
+          "properties": {
+            "healthy": {
+              "title": "Healthy",
+              "type": "boolean"
+            },
+            "stale_ticks": {
+              "minimum": 0,
+              "title": "Stale Ticks",
+              "type": "integer"
+            },
+            "is_stale": {
+              "title": "Is Stale",
+              "type": "boolean"
+            },
+            "stuck": {
+              "title": "Stuck",
+              "type": "boolean"
+            },
+            "missing_frames": {
+              "title": "Missing Frames",
+              "type": "boolean"
+            },
+            "out_of_range": {
+              "title": "Out Of Range",
+              "type": "boolean"
+            },
+            "spike_detected": {
+              "title": "Spike Detected",
+              "type": "boolean"
+            },
+            "fault_tags": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Fault Tags",
+              "type": "array"
+            },
+            "reasons": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Reasons",
+              "type": "array"
+            },
+            "checked_at_tick": {
+              "minimum": 0,
+              "title": "Checked At Tick",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "healthy",
+            "stale_ticks",
+            "is_stale",
+            "stuck",
+            "missing_frames",
+            "out_of_range",
+            "spike_detected",
+            "checked_at_tick"
+          ],
+          "title": "SensorHealth",
+          "type": "object"
+        },
+        "SimKPIs": {
+          "description": "Full set of simulation KPIs reported for a branch.",
+          "properties": {
+            "units_completed": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "on_time_probability": {
+              "$ref": "#/$defs/ProbabilityKPI"
+            },
+            "energy_cost": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "energy_kwh": {
+              "$ref": "#/$defs/KPIBand"
+            },
+            "breakdown_probability": {
+              "$ref": "#/$defs/ProbabilityKPI"
+            },
+            "unplanned_downtime_hours": {
+              "$ref": "#/$defs/KPIBand"
+            }
+          },
+          "required": [
+            "units_completed",
+            "on_time_probability",
+            "energy_cost",
+            "energy_kwh",
+            "breakdown_probability",
+            "unplanned_downtime_hours"
+          ],
+          "title": "SimKPIs",
+          "type": "object"
+        },
+        "TrustChip": {
+          "description": "Individual trust chip status (R, E, or D).",
+          "properties": {
+            "name": {
+              "enum": [
+                "R",
+                "E",
+                "D"
+              ],
+              "title": "Name",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "Pass",
+                "Warn",
+                "Block",
+                "n/a"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "score": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Score"
+            },
+            "reason": {
+              "title": "Reason",
+              "type": "string"
+            },
+            "active": {
+              "default": true,
+              "title": "Active",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name",
+            "label",
+            "status",
+            "reason"
+          ],
+          "title": "TrustChip",
+          "type": "object"
+        },
+        "TrustPolicyDecision": {
+          "description": "Backend-enforced approval policy derived from overall trust.",
+          "enum": [
+            "allow",
+            "allow_with_acknowledgement",
+            "refuse"
+          ],
+          "title": "TrustPolicyDecision",
+          "type": "string"
+        },
+        "TrustResult": {
+          "description": "Complete trust assessment and backend approval policy decision.",
+          "properties": {
+            "gates": {
+              "$ref": "#/$defs/GateResult"
+            },
+            "chips": {
+              "items": {
+                "$ref": "#/$defs/TrustChip"
+              },
+              "title": "Chips",
+              "type": "array"
+            },
+            "status": {
+              "enum": [
+                "Pass",
+                "Warn",
+                "Block"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "result_label": {
+              "enum": [
+                "Normal",
+                "Caution",
+                "UNVERIFIED, advisory only"
+              ],
+              "title": "Result Label",
+              "type": "string"
+            },
+            "index": {
+              "maximum": 100.0,
+              "minimum": 0.0,
+              "title": "Index",
+              "type": "number"
+            },
+            "index_label": {
+              "default": "heuristic index, not calibrated",
+              "title": "Index Label",
+              "type": "string"
+            },
+            "outcome_spread": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "title": "Outcome Spread",
+              "type": "object"
+            },
+            "policy_decision": {
+              "$ref": "#/$defs/TrustPolicyDecision"
+            },
+            "policy_reason": {
+              "default": "",
+              "title": "Policy Reason",
+              "type": "string"
+            },
+            "sensor_health": {
+              "$ref": "#/$defs/SensorHealth"
+            }
+          },
+          "required": [
+            "gates",
+            "chips",
+            "status",
+            "result_label",
+            "index",
+            "policy_decision",
+            "sensor_health"
+          ],
+          "title": "TrustResult",
+          "type": "object"
+        }
+      },
+      "description": "Read-only work order produced upon backend-approved plan sign-off.",
+      "properties": {
+        "work_order_id": {
+          "minLength": 1,
+          "title": "Work Order Id",
+          "type": "string"
+        },
+        "scenario": {
+          "$ref": "#/$defs/ScenarioSpec"
+        },
+        "branch_id": {
+          "minLength": 1,
+          "title": "Branch Id",
+          "type": "string"
+        },
+        "branch_label": {
+          "minLength": 1,
+          "title": "Branch Label",
+          "type": "string"
+        },
+        "snapshot_tick": {
+          "minimum": 0,
+          "title": "Snapshot Tick",
+          "type": "integer"
+        },
+        "kpi_summary": {
+          "$ref": "#/$defs/SimKPIs"
+        },
+        "gate_result": {
+          "$ref": "#/$defs/GateResult"
+        },
+        "trust_snapshot": {
+          "$ref": "#/$defs/TrustResult"
+        },
+        "acknowledged_warnings": {
+          "title": "Acknowledged Warnings",
+          "type": "boolean"
+        },
+        "operator": {
+          "minLength": 1,
+          "title": "Operator",
+          "type": "string"
+        },
+        "timestamp": {
+          "minLength": 1,
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "prev_hash": {
+          "minLength": 1,
+          "title": "Prev Hash",
+          "type": "string"
+        },
+        "hash": {
+          "minLength": 1,
+          "title": "Hash",
+          "type": "string"
+        }
+      },
+      "required": [
+        "work_order_id",
+        "scenario",
+        "branch_id",
+        "branch_label",
+        "snapshot_tick",
+        "kpi_summary",
+        "gate_result",
+        "trust_snapshot",
+        "acknowledged_warnings",
+        "operator",
+        "timestamp",
+        "prev_hash",
+        "hash"
+      ],
+      "title": "WorkOrder",
+      "type": "object"
+    }
+  },
+  "enums": {
+    "ShockName": [
+      "rush_order",
+      "peak_tariff",
+      "inject_drift",
+      "sensor_fault"
+    ],
+    "TrustPolicyDecision": [
+      "allow",
+      "allow_with_acknowledgement",
+      "refuse"
+    ]
+  }
+}
