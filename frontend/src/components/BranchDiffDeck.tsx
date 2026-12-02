@@ -152,7 +152,11 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = ({
       {(running || (progress && !progress.completed)) && (
         <div className="progress-banner" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100}>
           <div className="progress-top">
-            <strong>{progress?.phase ?? "Phase A"}</strong>
+            <strong>
+              {progress && !progress.completed && progress.partial_branches.length >= 2
+                ? "Phase B (screening & verifying candidates — Phase A ready)"
+                : (progress?.phase ?? "Phase A")}
+            </strong>
             <span>
               {progress?.runs_done ?? 0} / {progress?.runs_total ?? 0} runs ({progressPct}%)
             </span>

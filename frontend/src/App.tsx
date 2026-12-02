@@ -93,6 +93,7 @@ export const App: React.FC = () => {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [stateData, setStateData] = useState<StateResponse | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
+  const [wsProbeKey, setWsProbeKey] = useState(0);
   const [liveFrames, setLiveFrames] = useState<Partial<Record<AssetId, TelemetryFrame>>>({});
   const [rHistory, setRHistory] = useState<ResidualPoint[]>([]);
   const [globalError, setGlobalError] = useState<string | null>(null);
@@ -163,9 +164,11 @@ export const App: React.FC = () => {
     let closedByCleanup = false;
     let reconnectTimer: number | null = null;
     let ws: WebSocket | null = null;
+    let hasEverOpened = false;
 
     const connect = () => {
       if (closedByCleanup) return;
+      let openedThisAttempt = false;
       try {
         ws = new WebSocket(WS_TELEMETRY_URL);
       } catch {
@@ -174,6 +177,8 @@ export const App: React.FC = () => {
       }
 
       ws.onopen = () => {
+        openedThisAttempt = true;
+        hasEverOpened = true;
         if (!closedByCleanup) {
           setWsConnected(true);
         }
@@ -246,11 +251,15 @@ export const App: React.FC = () => {
       ws.onclose = () => {
         if (closedByCleanup) return;
         setWsConnected(false);
-        reconnectTimer = window.setTimeout(connect, 1500);
+        // If WS opened previously (e.g., backend restart), auto-reconnect.
+        // If initial handshake was rejected (backend lacks websockets), stay on HTTP polling until Sync.
+        if (openedThisAttempt || hasEverOpened) {
+          reconnectTimer = window.setTimeout(connect, 1500);
+        }
       };
 
       ws.onerror = () => {
-        // Closed handler handles clean backoff reconnect without uncaught noise
+        // Closed handler settles fallback cleanly without uncaught noise
       };
     };
 
@@ -264,10 +273,11 @@ export const App: React.FC = () => {
         ws.close();
       }
     };
-  }, []);
+  }, [wsProbeKey]);
 
   const executeRun = useCallback(
     async (spec: ScenarioSpec) => {
+      let cancelled = false;
       setRunning(true);
       setRunError(null);
       setApprovedOrder(null);
@@ -289,7 +299,11 @@ export const App: React.FC = () => {
       }, 100);
       const pollId = window.setInterval(() => {
         void fetchScenarioProgress(spec.scenario_id)
-          .then((prog) => setProgress(prog))
+          .then((prog) => {
+            if (!cancelled) {
+              setProgress(prog);
+            }
+          })
           .catch(() => {
             // Progress may lag by 1 tick before first callback fires
           });
@@ -297,13 +311,30 @@ export const App: React.FC = () => {
 
       try {
         const res = await runScenario(spec);
+        cancelled = true;
+        window.clearInterval(timerId);
+        window.clearInterval(pollId);
         setRunResponse(res);
+        setProgress((prev) => ({
+          scenario_id: res.scenario_id,
+          phase: "Complete",
+          runs_done: prev?.runs_total ?? 660,
+          runs_total: prev?.runs_total ?? 660,
+          completed: true,
+          budget_exceeded: res.budget_exceeded,
+          partial_branches: res.branches,
+        }));
         setSelectedBranchId(res.recommended_plan.branch_id);
         setLastRunWallMs(performance.now() - started);
         await syncHealthAndState();
       } catch (err) {
+        cancelled = true;
+        window.clearInterval(timerId);
+        window.clearInterval(pollId);
+        setProgress(null);
         setRunError(errText(err));
       } finally {
+        cancelled = true;
         window.clearInterval(timerId);
         window.clearInterval(pollId);
         setRunning(false);
@@ -497,7 +528,12 @@ export const App: React.FC = () => {
         sensorHealth={stateData?.sensor_health ?? null}
         lastCompilePath={compileResult?.compile_path ?? null}
         offlineCached={Boolean(runResponse?.offline_cached)}
-        onRefreshState={() => void syncHealthAndState()}
+        onRefreshState={() => {
+          void syncHealthAndState();
+          if (!wsConnected) {
+            setWsProbeKey((k) => k + 1);
+          }
+        }}
       />
 
       {globalError && (
