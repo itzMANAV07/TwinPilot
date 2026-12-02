@@ -390,6 +390,12 @@ ENVELOPE_TEST_IN_RANGE_PASS_MIN: float = 0.90  # assumption
 ENVELOPE_TEST_OUT_BLOCK_MIN: float = 0.95  # assumption
 
 LLM_MAX_RETRIES: int = 1  # assumption
+LLM_CACHE_PATH: str = "data/llm_cache.json"  # assumption
+LLM_HTTP_TIMEOUT_S: float = 15.0  # assumption
+LLM_TEMPERATURE: float = 0.0  # assumption
+GEMINI_API_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta"  # assumption
+GROQ_CHAT_COMPLETIONS_URL: str = "https://api.groq.com/openai/v1/chat/completions"  # assumption
+DEFAULT_OLLAMA_BASE_URL: str = "http://localhost:11434"  # assumption
 LLM_NON_METRIC_TOKENS: tuple[str, ...] = (
     "CNC1",  # assumption
     "PRS1",  # assumption
@@ -401,10 +407,21 @@ LLM_NON_METRIC_TOKENS: tuple[str, ...] = (
     "Option 1",  # assumption
     "N = 50",  # assumption
 )  # assumption
+LLM_NON_METRIC_PATTERNS: tuple[str, ...] = (
+    r"\bOption\s+\d+\b",  # assumption
+    r"\bN\s*=\s*\d+\b",  # assumption
+)  # assumption
 NUMBER_GUARD_TEST_VALID_COUNT: int = 20  # assumption
 NUMBER_GUARD_TEST_INVALID_COUNT: int = 20  # assumption
 NUMBER_GUARD_VALID_PASS_MIN: float = 0.90  # assumption
 NUMBER_GUARD_INVALID_REJECT_MIN: float = 1.00  # assumption
+NUMBER_GUARD_MAX_PCT_BASE: float = 2.0  # assumption
+NL_RULE_PARSER_ACCURACY_MIN: float = 0.90  # assumption
+ADVERSARIAL_BLOCK_MIN: float = 1.00  # assumption
+NL_PROMPTS_PATH: str = "data/nl_prompts.json"  # assumption
+ADVERSARIAL_PROMPTS_PATH: str = "data/adversarial_prompts.json"  # assumption
+EXPLANATIONS_VALID_PATH: str = "data/explanations_valid.json"  # assumption
+EXPLANATIONS_INVALID_PATH: str = "data/explanations_invalid.json"  # assumption
 
 # ---------------------------------------------------------------------------
 # Analytical verification (v4.1 Part C) and sensitivity analysis (Part D)

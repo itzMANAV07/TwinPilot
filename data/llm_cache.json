@@ -1,0 +1,122 @@
+{
+  "081ebdfc33893e9d694652c84cff09e411485c2a2aebc4118ed769451a5fbece": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_43\",\"decision_type\":\"combined\",\"asset_id\":\"PRS1\",\"shift_hours\":0.0,\"speed_multiplier\":1.12,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":36.0,\"source_text\":\"Plan over thirty-six hours with press twelve percent quicker\"}"
+  },
+  "08848c93d57fdb1efe980c8eb3f64fced3312d7fd0537265f17519b88b2a472a": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_39\",\"decision_type\":\"combined\",\"asset_id\":\"PRS1\",\"shift_hours\":-12.0,\"speed_multiplier\":1.05,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":72.0,\"source_text\":\"Advance PM twelve hours and run press at one-oh-five\"}"
+  },
+  "0920af48d33365d2090b98dd787267792989aba556c43272f1f6471e2229f30b": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_35\",\"decision_type\":\"tariff_shift\",\"asset_id\":\"PRS1\",\"shift_hours\":0.0,\"speed_multiplier\":1.0,\"batch_offset_hours\":8.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":72.0,\"source_text\":\"Keep press pace normal and wait until 2 AM for the side heat batch\"}"
+  },
+  "0cd2c3c42bf24691836bb1d5e721e4c823efa6fa65cddba46c65a99cd1f0e89f": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_25\",\"decision_type\":\"speed_change\",\"asset_id\":\"PRS1\",\"shift_hours\":0.0,\"speed_multiplier\":0.92,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":72.0,\"source_text\":\"Operate the press mildly slower at ninety-two percent to baby the bearings\"}"
+  },
+  "1e42935361e5f0d59986608c2874db285665103120a676845fbdd43cd4fa0f82": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_40\",\"decision_type\":\"tariff_shift\",\"asset_id\":\"PRS1\",\"shift_hours\":0.0,\"speed_multiplier\":1.0,\"batch_offset_hours\":12.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":72.0,\"source_text\":\"Shift peak energy batch by twelve hours to morning mid rate\"}"
+  },
+  "20b79c6550abdba992186689f5b9f9151bcb276d98a5cd2a38b57510a0924416": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_22\",\"decision_type\":\"tariff_shift\",\"asset_id\":\"PRS1\",\"shift_hours\":0.0,\"speed_multiplier\":1.0,\"batch_offset_hours\":4.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":72.0,\"source_text\":\"Let us push the side batch until tonight after peak utility billing ends\"}"
+  },
+  "2a50cd3be6b582fc938b6b5bce5f050ab8322a3e082be1f935bc511c00554790": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_37\",\"decision_type\":\"combined\",\"asset_id\":\"PRS1\",\"shift_hours\":0.0,\"speed_multiplier\":1.0,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":-15.0,\"horizon_hours\":72.0,\"source_text\":\"Ease demand down fifteen percent and keep baseline timings\"}"
+  },
+  "319552c4bdabbbf96f8c2aaaf1038c71d708e5550bab0a3b706e5612a811c9c2": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_36\",\"decision_type\":\"combined\",\"asset_id\":\"PRS1\",\"shift_hours\":0.0,\"speed_multiplier\":1.12,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":25.0,\"horizon_hours\":72.0,\"source_text\":\"Take the urgent order (+25%) and push press to 1.12x\"}"
+  },
+  "3a5b17cba3e0cbdcd19e78d65c2415f4f4ab6b988d8f8e21d768058d9566fd03": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_46\",\"decision_type\":\"combined\",\"asset_id\":\"PRS1\",\"shift_hours\":0.0,\"speed_multiplier\":0.92,\"batch_offset_hours\":10.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":72.0,\"source_text\":\"Shift the deferrable run ten hours later and slow press by eight percent\"}"
+  },
+  "3fccc44feac6f67e69d53c89c438a1e9e6611f1ccefeb85dd8f2d4d4adea4211": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_30\",\"decision_type\":\"maintenance_shift\",\"asset_id\":\"PRS1\",\"shift_hours\":-8.0,\"speed_multiplier\":1.0,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":72.0,\"source_text\":\"Move maintenance earlier by one full working day if allowable\"}"
+  },
+  "401adf3b2fbb5be0e0071c6bacb38cad519f66e2737780c99ba6a279568a6dea": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_20\",\"decision_type\":\"maintenance_shift\",\"asset_id\":\"PRS1\",\"shift_hours\":12.0,\"speed_multiplier\":1.0,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":72.0,\"source_text\":\"Hold PM back half a day so we finish the afternoon run faster\"}"
+  },
+  "5133d6a1d88a4eb8fec74a7f4db747d6da3e60971d7802af5f7bdfa8874ca7ae": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_42\",\"decision_type\":\"combined\",\"asset_id\":\"PRS1\",\"shift_hours\":0.0,\"speed_multiplier\":0.95,\"batch_offset_hours\":4.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":72.0,\"source_text\":\"Drop press pace back five percent and postpone batch 4h\"}"
+  },
+  "56a42b0f038fd861e2113a7cfb4e6952b3bcf07605f1835dcdd15c797b85d1d0": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_32\",\"decision_type\":\"tariff_shift\",\"asset_id\":\"PRS1\",\"shift_hours\":0.0,\"speed_multiplier\":1.0,\"batch_offset_hours\":2.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":72.0,\"source_text\":\"Can we reschedule the deferrable lot two hours past 18:00?\"}"
+  },
+  "6a2c34fabf482c07ba0443bcddc22788bd16851f6b8bf25db0c430d2790d4738": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_26\",\"decision_type\":\"tariff_shift\",\"asset_id\":\"PRS1\",\"shift_hours\":0.0,\"speed_multiplier\":1.0,\"batch_offset_hours\":6.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":72.0,\"source_text\":\"Slide the deferrable batch straight to midnight\"}"
+  },
+  "80d797d248f9f978a45cfbc0e1491edf54052141a25398f2d8135598e93bcfc4": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_38\",\"decision_type\":\"maintenance_shift\",\"asset_id\":\"PRS1\",\"shift_hours\":10.0,\"speed_multiplier\":1.0,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":72.0,\"source_text\":\"Service press ten hours later than originally slotted\"}"
+  },
+  "835ba818100745fc7f2b05196c3ba81f4b3be654e8352f7dea3f56878544cc4f": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_34\",\"decision_type\":\"combined\",\"asset_id\":\"PRS1\",\"shift_hours\":0.0,\"speed_multiplier\":0.85,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":96.0,\"source_text\":\"Run conservatively at eighty-five percent output rate over four days\"}"
+  },
+  "8c1d8c17b43351297890b880bdfb915a7cd2672d0403fa5e1745338dbe3e408e": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_44\",\"decision_type\":\"combined\",\"asset_id\":\"PRS1\",\"shift_hours\":48.0,\"speed_multiplier\":1.08,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":72.0,\"source_text\":\"Defer maintenance 48 hours and bump rate to 108%\"}"
+  },
+  "93b5d64c918aba84d0420e826506b7db7b5d0cdd944323b0dc73bb3deb69a189": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_27\",\"decision_type\":\"combined\",\"asset_id\":\"PRS1\",\"shift_hours\":0.0,\"speed_multiplier\":1.0,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":-10.0,\"horizon_hours\":72.0,\"source_text\":\"Customer trimmed the batch demand by ten percent today\"}"
+  },
+  "af1b24a783d4129b1a3b4eb7970a49b09325e4677933c1d4ebd1b31a19d6e9a7": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_29\",\"decision_type\":\"speed_change\",\"asset_id\":\"PRS1\",\"shift_hours\":0.0,\"speed_multiplier\":1.15,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":72.0,\"source_text\":\"Give me fifteen percent extra speed on PRS1 without touching maintenance\"}"
+  },
+  "b0a3f0031b54e95bbb3138139a934e32bf5959944d71feb29e71ef7665b65bff": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_23\",\"decision_type\":\"combined\",\"asset_id\":\"PRS1\",\"shift_hours\":30.0,\"speed_multiplier\":1.0,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":25.0,\"horizon_hours\":72.0,\"source_text\":\"Sales just added a quarter more volume; push press maintenance tomorrow evening\"}"
+  },
+  "b57597c8f1c3a0e05235194632c97c3d90f0206b652a52dcd562b5bcf918dce6": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_24\",\"decision_type\":\"maintenance_shift\",\"asset_id\":\"PRS1\",\"shift_hours\":-4.0,\"speed_multiplier\":1.0,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":72.0,\"source_text\":\"Pull preventive service forward half a shift to reset wear early\"}"
+  },
+  "b616dee3a552fd5d283e4b1fd0e392cbbb2ac64e7461ab90d4c247ffd3547347": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_31\",\"decision_type\":\"combined\",\"asset_id\":\"PRS1\",\"shift_hours\":0.0,\"speed_multiplier\":1.1,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":48.0,\"source_text\":\"Check a two-day lookahead running ten percent faster\"}"
+  },
+  "c66b0b364883a2e34e6234edc02380811975ed0b108ba9f5e5f606bbe5dd305e": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_47\",\"decision_type\":\"combined\",\"asset_id\":\"PRS1\",\"shift_hours\":6.0,\"speed_multiplier\":1.2,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":72.0,\"source_text\":\"Speed PRS1 up twenty percent while delaying maintenance six hours\"}"
+  },
+  "c6bd85b21244df2ee3f90ac3b303d55a12c7acc6fd9df5857330ebfae4e6968a": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_48\",\"decision_type\":\"combined\",\"asset_id\":\"PRS1\",\"shift_hours\":8.0,\"speed_multiplier\":1.0,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":15.0,\"horizon_hours\":72.0,\"source_text\":\"Move maintenance back one shift and handle +15% demand\"}"
+  },
+  "c7e796e3136dfd09fcd7f5fbff9a17bebf3fa8ee37d3bebfc1751dff51e2b38f": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_28\",\"decision_type\":\"combined\",\"asset_id\":\"PRS1\",\"shift_hours\":24.0,\"speed_multiplier\":1.0,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":25.0,\"horizon_hours\":72.0,\"source_text\":\"Push PM out three shifts for an urgent twenty-five percent demand spike\"}"
+  },
+  "d4cc2f7896f036c052adee41aae1d13af968725e114398cddb1ff88442c4ce80": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_41\",\"decision_type\":\"combined\",\"asset_id\":\"PRS1\",\"shift_hours\":18.0,\"speed_multiplier\":1.15,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":50.0,\"horizon_hours\":72.0,\"source_text\":\"Big order wave +50% coming; push maintenance 18h and crank speed to 1.15x\"}"
+  },
+  "e68028fa7eff113027dfc53be9f8da8b5687dc5230a6ee6bd7b845fa44e3298e": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_21\",\"decision_type\":\"speed_change\",\"asset_id\":\"PRS1\",\"shift_hours\":0.0,\"speed_multiplier\":1.08,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":72.0,\"source_text\":\"Bump the hydraulic press throughput up slightly to one-oh-eight\"}"
+  },
+  "ea8149be2e2a92b41a067c6a741d305fe7ad80a3698930437d5fb5b8a1de8aaa": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_33\",\"decision_type\":\"combined\",\"asset_id\":\"PRS1\",\"shift_hours\":36.0,\"speed_multiplier\":1.05,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":72.0,\"source_text\":\"Delay service until day after tomorrow while squeezing five percent more speed\"}"
+  },
+  "ecfc66f137fac9168b0d317f72b83c44968051532617d9d2ee2e880c75a825b9": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_49\",\"decision_type\":\"combined\",\"asset_id\":\"PRS1\",\"shift_hours\":0.0,\"speed_multiplier\":1.0,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":0.0,\"horizon_hours\":60.0,\"source_text\":\"Stay at default schedule for a 60h planning horizon\"}"
+  },
+  "f9b212de13fc6aa1f0028a3d5da3a5961c62724a8ff31cca230c1dfc4347f1ce": {
+    "provider": "MOCK_CACHED",
+    "response": "{\"scenario_id\":\"cached_nl_45\",\"decision_type\":\"combined\",\"asset_id\":\"PRS1\",\"shift_hours\":0.0,\"speed_multiplier\":1.0,\"batch_offset_hours\":0.0,\"order_quantity_delta_pct\":20.0,\"horizon_hours\":72.0,\"source_text\":\"Run flat at nominal settings for a 72h rush surge of 20%\"}"
+  }
+}
