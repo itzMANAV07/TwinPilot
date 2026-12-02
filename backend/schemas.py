@@ -482,3 +482,28 @@ class ValidationResults(BaseModel):
     number_guard_valid_pass_rate: float | None = None
     number_guard_invalid_reject_rate: float | None = None
     notes: list[str] = Field(default_factory=list)
+
+
+class OptimizeRequest(BaseModel):
+    """Request payload for POST /optimize."""
+
+    scenario: ScenarioSpec
+    n_runs: int | None = Field(default=None, ge=1)
+    base_seed: int | None = None
+
+
+class OptimizeResponse(BaseModel):
+    """Response payload for POST /optimize returning three SimPy-verified finalists."""
+
+    scenario_id: str = Field(..., min_length=1)
+    snapshot_tick: int = Field(..., ge=0)
+    finalists: list[BranchResult] = Field(..., min_length=1)
+    path_used: Literal["surrogate_nsga2", "simpy_nsga2"]
+    surrogate_enabled: bool
+    surrogate_used: bool
+    n_trials: int = Field(..., ge=1)
+    warnings: list[str] = Field(default_factory=list)
+    trust_result: TrustResult
+    surrogate_rel_err: float | None = Field(default=None, ge=0.0)
+    wall_time_ms: float = Field(..., ge=0.0)
+

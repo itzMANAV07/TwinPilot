@@ -25,6 +25,7 @@ This document records the **frozen backend API and schema contract** at the end 
 | `WS` | `/ws/telemetry` | Live tick telemetry WebSocket | — | Sends initial snapshot frames on connect, then pushes per-tick JSON batches (`tick`, `frame_tick`, `tariff_tier`, `ambient_temp_c`, `drift_flag`, `sensor_healthy`, `r_chip`, `frames`) |
 | `POST` | `/scenario/compile` | Compile NL request to `ScenarioSpec` | `{"text": str}` (`CompileRequest`) | `CompileResponse` (LLM + 1 retry -> offline `rules` -> `form` fallback); logs `"compile"` ledger entry (`text`, `spec`, `path`) |
 | `POST` | `/scenario/run` | Compare branches in Phase A + B | `RunRequest` | `RunResponse` (6 branches, deltas, counterfactual, `display_facts`, `trust_summary`, grounded 4-line `explanation`, `explanation_source`); logs `"run"` ledger entry |
+| `POST` | `/optimize` | Continuous Optuna NSGA-II inverse search (Step 8 approved amendment; see `CHANGELOG.md`) | `OptimizeRequest` | `OptimizeResponse` (3 SimPy-verified finalists, `path_used`, `surrogate_enabled`, `surrogate_used`, `n_trials`, `warnings`, `trust_result`, `surrogate_rel_err`, `wall_time_ms`); logs `"optimize"` ledger entry |
 | `GET` | `/scenario/progress/{scenario_id}` | Live Phase A/B progress | `scenario_id` path param | `ProgressResponse` (`phase`, `runs_done`, `runs_total`, `completed`, `budget_exceeded`, `partial_branches`) or `404 SCENARIO_NOT_FOUND` |
 | `POST` | `/shock/{name}` | Trigger operational or fault shock | `name` in `{rush_order, peak_tariff, inject_drift, sensor_fault}` + optional `ShockRequest` | Applies shock to `PlantSim`/`TwinState`, logs `"shock"` ledger entry, returns `status`, `shock`, `tick`, `details`, `snapshot_summary` (`400 INVALID_SHOCK` on unknown shock) |
 | `POST` | `/twin/recalibrate` | Two-stage bounded recalibration | Optional `{"fit_wear": bool}` | Runs `recalibrate()`; clears drift flag and returns updated `theta` + `r_history` on accept, or `409 SENSOR_FAULT_REFUSED` / `RECALIBRATION_REFUSED`; logs `"recalibrate"` entry |
@@ -44,7 +45,7 @@ This document records the **frozen backend API and schema contract** at the end 
 
 ## Frozen Schema Contracts (`backend/schemas.py` -> `frontend/src/schemas.json`)
 
-- **Models (27):** `ApproveRequest`, `AssetState`, `BranchResult`, `CompileResponse`, `Counterfactual`, `Deltas`, `GateResult`, `GateRuleCheck`, `KPIBand`, `KPIDelta`, `LedgerEntry`, `ProbabilityKPI`, `ProgressResponse`, `ResidualPoint`, `RunRequest`, `RunResponse`, `ScenarioSpec`, `SensorHealth`, `SimKPIs`, `SimResult`, `TrustChip`, `TrustResult`, `TwinParameters`, `TwinSnapshot`, `ValidationCheckItem`, `ValidationResults`, `WorkOrder`
+- **Models (29):** `ApproveRequest`, `AssetState`, `BranchResult`, `CompileResponse`, `Counterfactual`, `Deltas`, `GateResult`, `GateRuleCheck`, `KPIBand`, `KPIDelta`, `LedgerEntry`, `OptimizeRequest`, `OptimizeResponse`, `ProbabilityKPI`, `ProgressResponse`, `ResidualPoint`, `RunRequest`, `RunResponse`, `ScenarioSpec`, `SensorHealth`, `SimKPIs`, `SimResult`, `TrustChip`, `TrustResult`, `TwinParameters`, `TwinSnapshot`, `ValidationCheckItem`, `ValidationResults`, `WorkOrder`
 - **Enums (2):**
   - `ShockName`: `rush_order`, `peak_tariff`, `inject_drift`, `sensor_fault`
   - `TrustPolicyDecision`: `allow`, `allow_with_acknowledgement`, `refuse`

@@ -42,6 +42,7 @@ from backend.config import (
     LEDGER_DB_PATH,
     N_RUNS_FINAL,
     N_RUNS_SCREENING,
+    OPTUNA_BUDGET_S,
     PCT_SCALE,
     PLANNER_BUDGET_S,
     PLANTSIM_SEED,
@@ -57,6 +58,7 @@ from backend.llm.providers import (
     get_llm_provider,
     load_dotenv_map,
 )
+from backend.ml.router import route_and_optimize
 from backend.plans.runner import run_scenario
 from backend.schemas import (
     AssetId,
@@ -64,6 +66,8 @@ from backend.schemas import (
     BranchResult,
     CompileResponse,
     GateResult,
+    OptimizeRequest,
+    OptimizeResponse,
     ProgressResponse,
     RunRequest,
     RunResponse,
@@ -111,6 +115,7 @@ class TwinPilotRuntime:
     http_telemetry_override: bool | None = None
     env_path: str | Path = ".env"
     runs_by_id: dict[str, RunResponse] = field(default_factory=dict)
+    optimizations_by_id: dict[str, OptimizeResponse] = field(default_factory=dict)
     progress_by_id: dict[str, ProgressResponse] = field(default_factory=dict)
     active_scenario: ScenarioSpec | None = None
     validation_cache: ValidationResults | None = None
@@ -619,6 +624,39 @@ def create_app(
             )
         return progress
 
+    @app.post("/optimize", response_model=OptimizeResponse)
+    async def post_optimize(req: OptimizeRequest) -> OptimizeResponse:
+        """Run trust-routed continuous Optuna NSGA-II search with full SimPy verification."""
+        snap = runtime.twin_state.snapshot()
+        runtime.active_scenario = req.scenario
+        opt_resp = await asyncio.to_thread(
+            route_and_optimize,
+            snap,
+            req.scenario,
+            state=runtime.twin_state,
+            n_runs_final=req.n_runs,
+            base_seed=req.base_seed,
+            budget_s=OPTUNA_BUDGET_S,
+            envelope=runtime.envelope,
+        )
+        runtime.optimizations_by_id[opt_resp.scenario_id] = opt_resp
+        await runtime.ledger.log_event(
+            "optimize",
+            {
+                "scenario_id": opt_resp.scenario_id,
+                "snapshot_tick": opt_resp.snapshot_tick,
+                "path_used": opt_resp.path_used,
+                "surrogate_enabled": opt_resp.surrogate_enabled,
+                "surrogate_used": opt_resp.surrogate_used,
+                "n_trials": opt_resp.n_trials,
+                "finalist_ids": [f.branch_id for f in opt_resp.finalists],
+                "surrogate_rel_err": opt_resp.surrogate_rel_err,
+                "warnings": opt_resp.warnings,
+                "trust": opt_resp.trust_result.model_dump(mode="json"),
+            },
+        )
+        return opt_resp
+
     @app.post("/shock/{name}")
     async def post_shock(
         name: str, req: ShockRequest | None = None
@@ -775,14 +813,21 @@ def create_app(
     async def post_approve(req: ApproveRequest) -> WorkOrder:
         """Enforce backend safety gate and trust policy before issuing WorkOrder."""
         run_res = runtime.runs_by_id.get(req.scenario_id)
-        if run_res is None:
+        opt_res = runtime.optimizations_by_id.get(req.scenario_id)
+        if run_res is None and opt_res is None:
             raise ApiDomainError(
                 404,
                 "SCENARIO_NOT_FOUND",
-                f"Scenario run {req.scenario_id!r} not found; run POST /scenario/run first.",
+                f"Scenario {req.scenario_id!r} not found; run POST /scenario/run or POST /optimize first.",
             )
-        branch = next(
-            (b for b in run_res.branches if b.branch_id == req.branch_id), None
+        candidates = (
+            list(run_res.branches) if run_res is not None else []
+        ) + (list(opt_res.finalists) if opt_res is not None else [])
+        branch = next((b for b in candidates if b.branch_id == req.branch_id), None)
+        snapshot_tick = (
+            run_res.snapshot_tick
+            if run_res is not None
+            else opt_res.snapshot_tick  # type: ignore[union-attr]
         )
         if branch is None:
             raise ApiDomainError(
@@ -795,7 +840,7 @@ def create_app(
             violations = "; ".join(branch.gate_result.violations) or "blocking safety rule failed"
             cf_hint = (
                 f" Closest gate-passing counterfactual: {run_res.counterfactual.summary}"
-                if run_res.counterfactual and run_res.counterfactual.available
+                if run_res is not None and run_res.counterfactual and run_res.counterfactual.available
                 else ""
             )
             raise ApiDomainError(
@@ -835,7 +880,7 @@ def create_app(
             "scenario": branch.scenario.model_dump(mode="json"),
             "branch_id": branch.branch_id,
             "branch_label": branch.label,
-            "snapshot_tick": run_res.snapshot_tick,
+            "snapshot_tick": snapshot_tick,
             "kpi_summary": branch.sim_result.kpis.model_dump(mode="json"),
             "gate_result": branch.gate_result.model_dump(mode="json"),
             "trust_snapshot": effective_trust.model_dump(mode="json"),

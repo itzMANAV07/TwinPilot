@@ -459,3 +459,35 @@ ENV_ENABLE_HTTP_TELEMETRY: str = "ENABLE_HTTP_TELEMETRY"  # assumption
 ENV_OFFLINE_MODE: str = "OFFLINE_MODE"  # assumption
 SENSOR_FAULT_DEFAULT_TYPE: str = "dropout"  # assumption
 
+# ---------------------------------------------------------------------------
+# Surrogate dataset, XGBoost models, Optuna NSGA-II, and trust router (Step 8)
+# ---------------------------------------------------------------------------
+SURROGATE_ENABLED: bool = False  # assumption
+SURROGATE_DATASET_PATH: str = "data/surrogate_train.parquet"  # assumption
+SURROGATE_MODELS_DIR: str = "data/models"  # assumption
+SURROGATE_BENCHMARK_PATH: str = "data/surrogate_benchmark.json"  # assumption
+SURROGATE_LHS_SAMPLES: int = 1500  # assumption
+SURROGATE_RUNS_PER_POINT: int = 20  # assumption
+SURROGATE_HOLDOUT_FRAC: float = 0.20  # assumption
+SURROGATE_DATASET_SEED: int = 2026  # assumption
+SURROGATE_BENCHMARK_SAMPLE_SIZE: int = 60  # assumption
+SURROGATE_REL_ERR_MAX: float = 0.10  # assumption
+SURROGATE_SPEEDUP_MIN: float = 10.0  # assumption
+SURROGATE_NEAR_ZERO_TARGET_TOL: float = 0.05  # assumption
+XGB_N_ESTIMATORS: int = 400  # assumption
+XGB_MAX_DEPTH: int = 6  # assumption
+XGB_LEARNING_RATE: float = 0.05  # assumption
+XGB_SUBSAMPLE: float = 0.90  # assumption
+XGB_COLSAMPLE_BYTREE: float = 0.90  # assumption
+XGB_N_JOBS: int = 1  # assumption
+OPTUNA_TRIALS_SURROGATE: int = 200  # assumption
+OPTUNA_TRIALS_SIMPY_FALLBACK: int = 12  # assumption
+OPTUNA_SIMPY_TRIAL_RUNS: int = 15  # assumption
+OPTUNA_FINALISTS_COUNT: int = 3  # assumption
+OPTUNA_BUDGET_S: float = 7.0  # assumption
+OPTUNA_VERIFY_RESERVE_S: float = 2.0  # assumption
+OPTUNA_OPTIMIZE_SEED: int = 42  # assumption
+OPTUNA_INFEASIBLE_PENALTY: float = 1.0e6  # assumption
+SURROGATE_BREAKDOWN_SCREEN_MARGIN: float = 0.04  # assumption
+
+

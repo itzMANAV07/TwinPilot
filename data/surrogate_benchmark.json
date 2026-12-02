@@ -1,0 +1,64 @@
+{
+  "dataset_path": "data/surrogate_train.parquet",
+  "models_dir": "data/models",
+  "held_out_rows": 300,
+  "benchmark_candidates": 60,
+  "runs_per_candidate_simpy": 20,
+  "error_gate_threshold": 0.1,
+  "speedup_gate_threshold": 10.0,
+  "overall_median_rel_err": 0.042892877889656816,
+  "max_target_median_rel_err": 0.17681043595075607,
+  "per_target": {
+    "on_time_probability": {
+      "mae": 0.036623110637107555,
+      "rmse": 0.09309902440164029,
+      "near_zero_tol": 0.05,
+      "non_near_zero_count": 67,
+      "total_count": 300,
+      "median_rel_err": 0.02372497320175171,
+      "mean_rel_err": 0.08645695774013588,
+      "p90_rel_err": 0.21702956358591713,
+      "passes_10pct_gate": true
+    },
+    "energy_cost_p50": {
+      "mae": 993.9215005905096,
+      "rmse": 1400.05096497478,
+      "near_zero_tol": 0.05,
+      "non_near_zero_count": 300,
+      "total_count": 300,
+      "median_rel_err": 0.03459255239108573,
+      "mean_rel_err": 0.10767101483145013,
+      "p90_rel_err": 0.1724637714780298,
+      "passes_10pct_gate": true
+    },
+    "breakdown_probability": {
+      "mae": 0.03771413800120354,
+      "rmse": 0.06383358135267957,
+      "near_zero_tol": 0.05,
+      "non_near_zero_count": 298,
+      "total_count": 300,
+      "median_rel_err": 0.17681043595075607,
+      "mean_rel_err": 0.28701517647012137,
+      "p90_rel_err": 0.5864250957965851,
+      "passes_10pct_gate": false
+    },
+    "units_completed_p50": {
+      "mae": 13.498206583658854,
+      "rmse": 18.777014452398063,
+      "near_zero_tol": 0.05,
+      "non_near_zero_count": 300,
+      "total_count": 300,
+      "median_rel_err": 0.018175465146229197,
+      "mean_rel_err": 0.06862213689113747,
+      "p90_rel_err": 0.109729747772217,
+      "passes_10pct_gate": true
+    }
+  },
+  "simpy_time_s": 13.095862999995006,
+  "surrogate_time_s": 0.00788740000280086,
+  "speedup": 1660.352333512259,
+  "error_gate_passed": false,
+  "speedup_gate_passed": true,
+  "surrogate_enabled": false,
+  "decision_reason": "SURROGATE_ENABLED=False: max target median relative error 17.68% (limit <= 10%), overall median relative error 4.29%, speedup 1660.4x (limit >= 10x)."
+}
