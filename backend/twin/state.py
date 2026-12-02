@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
+from itertools import islice
 import threading
 
 from backend.config import (
@@ -23,9 +24,21 @@ from backend.config import (
     MINUTES_PER_HOUR,
     PRODUCTION_ASSETS,
     RING_BUFFER_LENGTH,
+    R_WINDOW_TICKS,
     WARM_START_TICKS,
 )
-from backend.schemas import AssetId, AssetState, TwinParameters, TwinSnapshot
+from backend.schemas import (
+    AssetId,
+    AssetState,
+    ResidualPoint,
+    SensorHealth,
+    TrustChip,
+    TwinParameters,
+    TwinSnapshot,
+)
+from backend.trust.chips import evaluate_r_chip
+from backend.trust.cusum import CusumMonitor, CusumStatus, ResidualHistoryTracker
+from backend.trust.drift import update_drift_state_on_tick
 from backend.twin.parameters import TwinTheta
 from backend.twin.plantsim import PlantSim
 from backend.twin.predict import AssetPrediction, TwinModel
@@ -86,6 +99,16 @@ class TwinState:
         self._drift_injected_tick: int | None = None
         self._peak_tariff_active = False
         self._sensor_fault_active = False
+
+        self._rollback_pred_backup: list[TickSample] | None = None
+        self._consecutive_non_pass_ticks: int = 0
+        self._drift_flag: bool = False
+        self._warn_streak_start_tick: int | None = None
+        self._auto_drift_onset_tick: int | None = None
+        self._cusum = CusumMonitor()
+        self._residual_history = ResidualHistoryTracker()
+        self._latest_r_chip: TrustChip | None = None
+        self._latest_sensor_health: SensorHealth | None = None
 
         self._predictor = TwinModel(
             theta=self._theta,
@@ -149,6 +172,93 @@ class TwinState:
         with self._lock:
             return self._previous_theta
 
+    @property
+    def last_telemetry_tick(self) -> int:
+        """Return tick index of the most recently ingested telemetry batch."""
+        with self._lock:
+            return self._last_telemetry_tick
+
+    @property
+    def drift_flag(self) -> bool:
+        """Return live trust drift flag (R Warn or Block for 30 consecutive ticks)."""
+        with self._lock:
+            return self._drift_flag
+
+    @property
+    def drift_active(self) -> bool:
+        """Return whether plant drift shock is marked active."""
+        with self._lock:
+            return self._drift_active
+
+    @property
+    def drift_injected_tick(self) -> int | None:
+        """Return explicitly marked drift injection tick, if set."""
+        with self._lock:
+            return self._drift_injected_tick
+
+    @property
+    def drift_change_tick(self) -> int | None:
+        """Return best-known start tick of drift change for Stage 2 lookback."""
+        with self._lock:
+            if self._drift_injected_tick is not None:
+                return self._drift_injected_tick
+            if self._drift_active or self._drift_flag:
+                return self._auto_drift_onset_tick
+            return None
+
+    @property
+    def consecutive_non_pass_ticks(self) -> int:
+        """Return consecutive count of ticks where live R has been Warn or Block."""
+        with self._lock:
+            return self._consecutive_non_pass_ticks
+
+    @property
+    def latest_r_chip(self) -> TrustChip | None:
+        """Return most recently evaluated residual health chip R."""
+        with self._lock:
+            return self._latest_r_chip.model_copy(deep=True) if self._latest_r_chip else None
+
+    @property
+    def latest_sensor_health(self) -> SensorHealth | None:
+        """Return most recently evaluated SensorHealth report."""
+        with self._lock:
+            return (
+                self._latest_sensor_health.model_copy(deep=True)
+                if self._latest_sensor_health
+                else None
+            )
+
+    @property
+    def cusum_status(self) -> CusumStatus:
+        """Return validation-only CUSUM tracker state on PRS1 temperature residuals."""
+        with self._lock:
+            return self._cusum.status
+
+    def get_cusum_history(self) -> list[CusumStatus]:
+        """Return recent validation-only CUSUM tracker history."""
+        with self._lock:
+            return self._cusum.get_history()
+
+    def record_event_marker(
+        self, marker: str, *, on_next_tick: bool | None = None
+    ) -> None:
+        """Record an event marker (inject_drift, sensor_fault, recalibrate, rollback)."""
+        with self._lock:
+            use_next = (
+                marker in {"inject_drift", "sensor_fault"}
+                if on_next_tick is None
+                else on_next_tick
+            )
+            if use_next:
+                self._residual_history.schedule_marker(marker)
+            else:
+                self._residual_history.attach_marker_latest(marker)
+
+    def get_r_history(self, limit: int | None = None) -> list[ResidualPoint]:
+        """Return up to R_HISTORY_LENGTH (300) trailing ResidualPoint entries."""
+        with self._lock:
+            return self._residual_history.get_history(limit=limit)
+
     def set_theta(self, new_theta: TwinTheta, *, save_previous: bool = True) -> None:
         """Update believed theta and propagate to the internal TwinModel."""
         with self._lock:
@@ -156,6 +266,87 @@ class TwinState:
                 self._previous_theta = self._theta
             self._theta = new_theta
             self._predictor.set_theta(new_theta)
+
+    def apply_recalibration(
+        self,
+        new_theta: TwinTheta,
+        *,
+        save_previous: bool = True,
+        mark_event: str | None = "recalibrate",
+    ) -> None:
+        """Apply calibrated theta, update PRS1 temp prediction bias, and mark r_history."""
+        with self._lock:
+            old_theta = self._theta
+            if save_previous:
+                self._previous_theta = old_theta
+                self._rollback_pred_backup = list(
+                    self._prediction_buffers[(ASSET_PRS1, "temperature")]
+                )
+
+            delta_bias = new_theta.temp_bias - old_theta.temp_bias
+            if abs(delta_bias) > 0.0:
+                shifted = [
+                    TickSample(
+                        tick=s.tick,
+                        value=(s.value + delta_bias) if s.value is not None else None,
+                    )
+                    for s in self._prediction_buffers[(ASSET_PRS1, "temperature")]
+                ]
+                buf = self._prediction_buffers[(ASSET_PRS1, "temperature")]
+                buf.clear()
+                buf.extend(shifted)
+
+            self._theta = new_theta
+            self._predictor.set_theta(new_theta)
+
+            r_chip, health, mean_errors = evaluate_r_chip(self)
+            self._latest_r_chip = r_chip
+            self._latest_sensor_health = health
+            self._consecutive_non_pass_ticks = 0
+            self._drift_flag = False
+            self._warn_streak_start_tick = None
+
+            if mark_event is not None:
+                self._residual_history.attach_marker_latest(
+                    mark_event,
+                    r_value=r_chip.score if r_chip.score is not None else 0.0,
+                    status="Pass" if r_chip.status == "n/a" else r_chip.status,
+                    tag_errors=mean_errors,
+                )
+
+    def rollback_theta(self, *, mark_event: str | None = "rollback") -> TwinTheta:
+        """Restore previous theta and PRS1 temp predictions bit-for-bit."""
+        with self._lock:
+            if self._previous_theta is None:
+                return self._theta
+            restored = self._previous_theta
+            self._theta = restored
+            self._predictor.set_theta(restored)
+
+            if self._rollback_pred_backup is not None:
+                buf = self._prediction_buffers[(ASSET_PRS1, "temperature")]
+                buf.clear()
+                buf.extend(self._rollback_pred_backup)
+
+            self._previous_theta = None
+            self._rollback_pred_backup = None
+
+            r_chip, health, mean_errors = evaluate_r_chip(self)
+            self._latest_r_chip = r_chip
+            self._latest_sensor_health = health
+            if r_chip.status in ("Warn", "Block"):
+                self._consecutive_non_pass_ticks = max(
+                    self._consecutive_non_pass_ticks, 1
+                )
+
+            if mark_event is not None:
+                self._residual_history.attach_marker_latest(
+                    mark_event,
+                    r_value=r_chip.score if r_chip.score is not None else 0.0,
+                    status="Pass" if r_chip.status == "n/a" else r_chip.status,
+                    tag_errors=mean_errors,
+                )
+            return restored
 
     def set_order(
         self,
@@ -203,6 +394,8 @@ class TwinState:
         with self._lock:
             if drift_active is not None:
                 self._drift_active = drift_active
+                if not drift_active and drift_injected_tick is None:
+                    self._auto_drift_onset_tick = None
             if drift_injected_tick is not None:
                 self._drift_injected_tick = drift_injected_tick
             if peak_tariff_active is not None:
@@ -256,6 +449,43 @@ class TwinState:
                         TickSample(tick=frame.tick, value=pred.power_kw)
                     )
 
+            r_chip, health, mean_errors = evaluate_r_chip(self)
+            self._latest_r_chip = r_chip
+            self._latest_sensor_health = health
+            r_status = "Pass" if r_chip.status == "n/a" else r_chip.status
+            if (tick_num + 1) >= R_WINDOW_TICKS:
+                (
+                    self._consecutive_non_pass_ticks,
+                    self._drift_flag,
+                    self._warn_streak_start_tick,
+                    self._auto_drift_onset_tick,
+                ) = update_drift_state_on_tick(
+                    r_status=r_status,
+                    tick=tick_num,
+                    consecutive_warn_block=self._consecutive_non_pass_ticks,
+                    current_drift_flag=self._drift_flag,
+                    warn_streak_start_tick=self._warn_streak_start_tick,
+                    auto_drift_onset_tick=self._auto_drift_onset_tick,
+                )
+
+            prs_frame = next((f for f in frames if f.asset_id == ASSET_PRS1), None)
+            if (
+                prs_frame is not None
+                and prs_frame.temperature is not None
+                and ASSET_PRS1 in preds
+            ):
+                self._cusum.update(
+                    tick_num,
+                    float(prs_frame.temperature) - float(preds[ASSET_PRS1].temperature),
+                )
+
+            self._residual_history.record(
+                tick=tick_num,
+                r_value=float(r_chip.score) if r_chip.score is not None else 0.0,
+                status=r_status,
+                tag_errors=mean_errors,
+            )
+
     def get_latest_frames(self) -> dict[AssetId, TelemetryFrame]:
         """Return a shallow copy of the latest frame per asset under lock."""
         with self._lock:
@@ -266,10 +496,28 @@ class TwinState:
         with self._lock:
             return list(self._ring_buffers[(asset_id, tag)])
 
+    def get_ring_buffer_tail(
+        self, asset_id: AssetId, tag: str, limit: int
+    ) -> list[TickSample]:
+        """Return up to the last `limit` samples from a ring buffer in O(limit)."""
+        with self._lock:
+            buf = self._ring_buffers[(asset_id, tag)]
+            start = max(0, len(buf) - limit)
+            return list(islice(buf, start, None))
+
     def get_prediction_buffer(self, asset_id: AssetId, tag: str) -> list[TickSample]:
         """Return a copy of the TwinModel prediction buffer for (asset_id, tag)."""
         with self._lock:
             return list(self._prediction_buffers[(asset_id, tag)])
+
+    def get_prediction_buffer_tail(
+        self, asset_id: AssetId, tag: str, limit: int
+    ) -> list[TickSample]:
+        """Return up to the last `limit` predictions from the buffer in O(limit)."""
+        with self._lock:
+            buf = self._prediction_buffers[(asset_id, tag)]
+            start = max(0, len(buf) - limit)
+            return list(islice(buf, start, None))
 
     def predict_ahead(self, n_steps: int = 30) -> list[dict[str, AssetPrediction]]:
         """Generate an n-step-ahead TwinModel prediction under lock without mutation."""
@@ -290,7 +538,10 @@ class TwinState:
                 if pred is not None:
                     # Use TwinModel's believed physical temperature (excluding sensor bias)
                     # and believed wear index so hidden PlantSim parameters never leak.
-                    temp_c = pred.temperature - self._theta.temp_bias
+                    applied_bias = (
+                        self._theta.temp_bias if asset_id == ASSET_PRS1 else 0.0
+                    )
+                    temp_c = pred.temperature - applied_bias
                     wear = pred.wear_index
                     vib = pred.vibration
                     power_kw = pred.power_kw

@@ -15,6 +15,7 @@ from backend.config import (
     ASSET_CNC1,
     ASSET_PRS1,
     BUFFER_CAPACITY_UNITS,
+    CALIBRATION_CLEAN_R_PASS_MIN_FRAC,
     INJECT_DRIFT_TEMP_BIAS_ADD_C,
     MINUTES_PER_DAY,
     PLANTSIM_SEED,
@@ -277,9 +278,21 @@ def test_twinmodel_uses_theta_and_never_reads_plantsim() -> None:
 
 
 @pytest.mark.calibration
-@pytest.mark.skip(
-    reason="Calibration target 8 requires Trust chip R (implemented in Prompt 4)."
-)
 def test_calibration_target_8_clean_24h_r_stays_pass() -> None:
     """Target 8: With hidden mismatch and no drift, R stays Pass >=95% over 24h."""
-    raise NotImplementedError
+    plant = PlantSim(seed=PLANTSIM_SEED)
+    state = TwinState(plant=plant, warm_start=True)
+
+    pass_ticks = 0
+    for _ in range(MINUTES_PER_DAY):
+        state.ingest_tick_frames(plant.step_tick())
+        chip = state.latest_r_chip
+        assert chip is not None
+        if chip.status == "Pass":
+            pass_ticks += 1
+
+    pass_frac = pass_ticks / float(MINUTES_PER_DAY)
+    assert pass_frac >= CALIBRATION_CLEAN_R_PASS_MIN_FRAC, (
+        f"Clean 24h R Pass fraction {pass_frac:.4f} < {CALIBRATION_CLEAN_R_PASS_MIN_FRAC:.2f}"
+    )
+    assert not state.drift_flag

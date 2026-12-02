@@ -241,8 +241,12 @@ E_K_NEIGHBORS: int = 5  # assumption
 E_DENSITY_P50_WEIGHT: float = 0.30  # assumption
 E_DENSITY_TAIL_BASE: float = 0.70  # assumption
 E_DENSITY_TAIL_WEIGHT: float = 0.30  # assumption
+ENVELOPE_SAMPLE_COUNT: int = 300  # assumption
+ENVELOPE_SEED: int = 42  # assumption
+ENVELOPE_PATH: str = "data/envelope.npz"  # assumption
 
 D_RELERR_SCALE: float = 0.15  # assumption
+OUTCOME_SPREAD_EPS: float = 1e-9  # assumption
 
 # Tag noise sigmas used by residual chip R and spike detection
 TAG_SIGMAS: dict[str, float] = {
@@ -258,6 +262,7 @@ TAG_PHYSICAL_RANGES: dict[str, tuple[float, float]] = {
     "power_kw": (0.0, 100.0),  # assumption
 }  # assumption
 
+SENSOR_HEALTH_WINDOW_TICKS: int = 30  # assumption
 SENSOR_SPIKE_SIGMA: float = 6.0  # assumption
 SENSOR_FAULT_SPIKE_SIGMAS: float = 10.0  # assumption
 SENSOR_STUCK_MIN_STD: float = 1e-6  # assumption
@@ -277,6 +282,11 @@ RECALIBRATION_STAGE1_TICKS: int = 120  # assumption
 RECALIBRATION_MIN_IMPROVEMENT: float = 0.20  # assumption
 RECALIBRATION_WEAR_MULT_BOUNDS: tuple[float, float] = (0.5, 2.0)  # assumption
 RECALIBRATION_TEMP_BIAS_BOUNDS: tuple[float, float] = (-8.0, 8.0)  # assumption
+STAGE2_BOUND_ATOL: float = 1e-3  # assumption
+STAGE2_MIN_SIGNAL_STD: float = 1e-6  # assumption
+
+CUSUM_SLACK_K_SIGMA: float = 2.0  # assumption
+CUSUM_THRESHOLD_H_SIGMA: float = 6.0  # assumption
 
 INJECT_DRIFT_WEAR_MULT_FACTOR: float = 1.4  # assumption
 INJECT_DRIFT_TEMP_BIAS_ADD_C: float = 4.0  # assumption

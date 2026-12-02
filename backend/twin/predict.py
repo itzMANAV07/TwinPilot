@@ -17,6 +17,7 @@ from backend.config import (
     DEFAULT_SPEED_MULTIPLIER,
     MINUTES_PER_HOUR,
     PRODUCTION_ASSETS,
+    TWIN_INIT_WEAR_MULTIPLIER,
     TWIN_PREDICT_HORIZON_TICKS,
     WEAR_MAX,
     WEAR_MIN,
@@ -137,7 +138,8 @@ class TwinModel:
                 wear=belief.wear,
             )
             belief.temp_c = step_thermal_lag_c(belief.temp_c, t_ss)
-            meas_temp_pred = belief.temp_c + theta.temp_bias
+            applied_bias = theta.temp_bias if asset_id == ASSET_PRS1 else 0.0
+            meas_temp_pred = belief.temp_c + applied_bias
             vib_pred = compute_vibration_mm_s(belief.wear, s_eff)
 
             preds[asset_id] = AssetPrediction(
@@ -159,12 +161,17 @@ class TwinModel:
                 if active_frac > 0.0:
                     s_nom = float(speeds_by_asset.get(ASSET_PRS1, DEFAULT_SPEED_MULTIPLIER))
                     s_wear = s_nom if s_nom > 0.0 else DEFAULT_SPEED_MULTIPLIER
+                    applied_wear_mult = (
+                        theta.wear_multiplier
+                        if asset_id == ASSET_PRS1
+                        else TWIN_INIT_WEAR_MULTIPLIER
+                    )
                     dw = (
                         compute_wear_rate_per_hour(
                             asset_id=asset_id,
                             temp_c=belief.temp_c,
                             speed=s_wear,
-                            wear_multiplier=theta.wear_multiplier,
+                            wear_multiplier=applied_wear_mult,
                         )
                         * active_frac
                     )
