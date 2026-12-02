@@ -1,0 +1,586 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ApiClientError,
+  WS_TELEMETRY_URL,
+  approveWorkOrder,
+  compileScenario,
+  fetchHealth,
+  fetchScenarioProgress,
+  fetchState,
+  recalibrateTwin,
+  rollbackTwin,
+  runScenario,
+  triggerShock,
+} from "./api/client";
+import { ActionControls } from "./components/ActionControls";
+import { BranchDiffDeck } from "./components/BranchDiffDeck";
+import { HeaderTrust } from "./components/HeaderTrust";
+import { LedgerTab } from "./components/LedgerTab";
+import { PlantMonitor } from "./components/PlantMonitor";
+import { ScenarioPlanner } from "./components/ScenarioPlanner";
+import { ValidationTab } from "./components/ValidationTab";
+import type {
+  AssetId,
+  BranchResult,
+  CompileResponse,
+  HealthResponse,
+  OverallTrustStatus,
+  ProgressResponse,
+  RecalibrateResponse,
+  ResidualPoint,
+  RollbackResponse,
+  RunResponse,
+  ScenarioSpec,
+  ShockResponse,
+  StateResponse,
+  TelemetryFrame,
+  TrustChip,
+  WorkOrder,
+  WsTelemetryMessage,
+} from "./types/api";
+import { SCENARIO_BOUNDS } from "./types/api";
+
+const INITIAL_SPEC: ScenarioSpec = {
+  scenario_id: "manual_001",
+  decision_type: "combined",
+  asset_id: "PRS1",
+  shift_hours: SCENARIO_BOUNDS.shift_hours.defaultValue,
+  speed_multiplier: SCENARIO_BOUNDS.speed_multiplier.defaultValue,
+  batch_offset_hours: SCENARIO_BOUNDS.batch_offset_hours.defaultValue,
+  order_quantity_delta_pct: SCENARIO_BOUNDS.order_quantity_delta_pct.defaultValue,
+  horizon_hours: SCENARIO_BOUNDS.horizon_hours.defaultValue,
+  source_text: "",
+};
+
+const DEFAULT_R_CHIPS: TrustChip[] = [
+  {
+    name: "R",
+    label: "Residual health",
+    status: "n/a",
+    score: null,
+    reason: "Waiting for /state",
+    active: false,
+  },
+  {
+    name: "E",
+    label: "Envelope coverage",
+    status: "n/a",
+    score: null,
+    reason: "Waiting for /state",
+    active: false,
+  },
+  {
+    name: "D",
+    label: "Surrogate agreement",
+    status: "n/a",
+    score: null,
+    reason: "D=n/a",
+    active: false,
+  },
+];
+
+function errText(err: unknown): string {
+  if (err instanceof ApiClientError) {
+    return `${err.code}: ${err.message}`;
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
+export const App: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<"cockpit" | "ledger" | "validation">(
+    "cockpit"
+  );
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [stateData, setStateData] = useState<StateResponse | null>(null);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [liveFrames, setLiveFrames] = useState<Partial<Record<AssetId, TelemetryFrame>>>({});
+  const [rHistory, setRHistory] = useState<ResidualPoint[]>([]);
+  const [globalError, setGlobalError] = useState<string | null>(null);
+
+  const [queryText, setQueryText] = useState("");
+  const [manualSpec, setManualSpec] = useState<ScenarioSpec>(INITIAL_SPEC);
+  const [compileResult, setCompileResult] = useState<CompileResponse | null>(null);
+  const [compiling, setCompiling] = useState(false);
+  const [compileError, setCompileError] = useState<string | null>(null);
+
+  const [runResponse, setRunResponse] = useState<RunResponse | null>(null);
+  const [progress, setProgress] = useState<ProgressResponse | null>(null);
+  const [running, setRunning] = useState(false);
+  const [runElapsedMs, setRunElapsedMs] = useState(0);
+  const [lastRunWallMs, setLastRunWallMs] = useState<number | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [selectedBranchId, setSelectedBranchId] = useState<string>("");
+
+  const [shockBusy, setShockBusy] = useState<string | null>(null);
+  const [shockResult, setShockResult] = useState<ShockResponse | null>(null);
+  const [shockError, setShockError] = useState<string | null>(null);
+
+  const [recalBusy, setRecalBusy] = useState(false);
+  const [recalResult, setRecalResult] = useState<RecalibrateResponse | null>(null);
+  const [recalError, setRecalError] = useState<string | null>(null);
+
+  const [rollbackBusy, setRollbackBusy] = useState(false);
+  const [rollbackResult, setRollbackResult] = useState<RollbackResponse | null>(null);
+  const [rollbackError, setRollbackError] = useState<string | null>(null);
+
+  const [approveBusy, setApproveBusy] = useState(false);
+  const [approvedOrder, setApprovedOrder] = useState<WorkOrder | null>(null);
+  const [approveError, setApproveError] = useState<string | null>(null);
+
+  const lastWsFlagsRef = useRef<{ drift: boolean; healthy: boolean; tick: number }>({
+    drift: false,
+    healthy: true,
+    tick: -1,
+  });
+
+  const syncHealthAndState = useCallback(async () => {
+    try {
+      const [h, st] = await Promise.all([fetchHealth(), fetchState()]);
+      setHealth(h);
+      setStateData(st);
+      setLiveFrames(st.latest_frames);
+      setRHistory(st.r_history);
+      setGlobalError(null);
+    } catch (err) {
+      setGlobalError(`API connection issue: ${errText(err)}`);
+    }
+  }, []);
+
+  useEffect(() => {
+    void syncHealthAndState();
+  }, [syncHealthAndState]);
+
+  // Fallback live polling when WebSocket cannot connect (e.g. uvicorn without websockets extra)
+  useEffect(() => {
+    if (wsConnected) return;
+    const pollId = window.setInterval(() => {
+      void syncHealthAndState();
+    }, 600);
+    return () => window.clearInterval(pollId);
+  }, [wsConnected, syncHealthAndState]);
+
+  useEffect(() => {
+    let closedByCleanup = false;
+    let reconnectTimer: number | null = null;
+    let ws: WebSocket | null = null;
+
+    const connect = () => {
+      if (closedByCleanup) return;
+      try {
+        ws = new WebSocket(WS_TELEMETRY_URL);
+      } catch {
+        setWsConnected(false);
+        return;
+      }
+
+      ws.onopen = () => {
+        if (!closedByCleanup) {
+          setWsConnected(true);
+        }
+      };
+
+      ws.onmessage = (event) => {
+        if (closedByCleanup) return;
+        try {
+          const msg = JSON.parse(String(event.data)) as WsTelemetryMessage;
+          setLiveFrames(msg.frames);
+          setHealth((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  tick: msg.tick,
+                  drift_flag: msg.drift_flag,
+                  sensor_healthy: msg.sensor_healthy,
+                }
+              : prev
+          );
+
+          const rChip = msg.r_chip;
+          if (rChip && rChip.score !== null) {
+            const point: ResidualPoint = {
+              tick: msg.frame_tick,
+              r_value: rChip.score,
+              status:
+                rChip.status === "n/a"
+                  ? "Pass"
+                  : (rChip.status as OverallTrustStatus),
+              event_marker: null,
+              tag_errors: {},
+            };
+            setRHistory((prev) => {
+              if (prev.length > 0 && prev[prev.length - 1].tick === point.tick) {
+                return prev;
+              }
+              const next = [...prev, point];
+              return next.length > 300 ? next.slice(next.length - 300) : next;
+            });
+          }
+
+          const last = lastWsFlagsRef.current;
+          const flagChanged =
+            last.tick >= 0 &&
+            (last.drift !== msg.drift_flag || last.healthy !== msg.sensor_healthy);
+          const periodicSync = msg.tick % 10 === 0;
+          lastWsFlagsRef.current = {
+            drift: msg.drift_flag,
+            healthy: msg.sensor_healthy,
+            tick: msg.tick,
+          };
+          if (flagChanged || periodicSync) {
+            void fetchState()
+              .then((st) => {
+                if (!closedByCleanup) {
+                  setStateData(st);
+                  setRHistory(st.r_history);
+                }
+              })
+              .catch(() => {
+                // Silent background refresh ignore; WS remains connected
+              });
+          }
+        } catch {
+          // Ignore malformed WS frame safely
+        }
+      };
+
+      ws.onclose = () => {
+        if (closedByCleanup) return;
+        setWsConnected(false);
+        reconnectTimer = window.setTimeout(connect, 1500);
+      };
+
+      ws.onerror = () => {
+        // Closed handler handles clean backoff reconnect without uncaught noise
+      };
+    };
+
+    connect();
+    return () => {
+      closedByCleanup = true;
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+      }
+      if (ws) {
+        ws.close();
+      }
+    };
+  }, []);
+
+  const executeRun = useCallback(
+    async (spec: ScenarioSpec) => {
+      setRunning(true);
+      setRunError(null);
+      setApprovedOrder(null);
+      setApproveError(null);
+      setProgress({
+        scenario_id: spec.scenario_id,
+        phase: "Phase A",
+        runs_done: 0,
+        runs_total: 660,
+        completed: false,
+        budget_exceeded: false,
+        partial_branches: [],
+      });
+
+      const started = performance.now();
+      setRunElapsedMs(0);
+      const timerId = window.setInterval(() => {
+        setRunElapsedMs(performance.now() - started);
+      }, 100);
+      const pollId = window.setInterval(() => {
+        void fetchScenarioProgress(spec.scenario_id)
+          .then((prog) => setProgress(prog))
+          .catch(() => {
+            // Progress may lag by 1 tick before first callback fires
+          });
+      }, 180);
+
+      try {
+        const res = await runScenario(spec);
+        setRunResponse(res);
+        setSelectedBranchId(res.recommended_plan.branch_id);
+        setLastRunWallMs(performance.now() - started);
+        await syncHealthAndState();
+      } catch (err) {
+        setRunError(errText(err));
+      } finally {
+        window.clearInterval(timerId);
+        window.clearInterval(pollId);
+        setRunning(false);
+      }
+    },
+    [syncHealthAndState]
+  );
+
+  const handleCompileOnly = async (): Promise<CompileResponse | null> => {
+    setCompiling(true);
+    setCompileError(null);
+    try {
+      const comp = await compileScenario(queryText);
+      setCompileResult(comp);
+      if (comp.scenario) {
+        setManualSpec(comp.scenario);
+      }
+      return comp;
+    } catch (err) {
+      setCompileError(errText(err));
+      return null;
+    } finally {
+      setCompiling(false);
+    }
+  };
+
+  const handleCompileAndRun = async () => {
+    const comp = await handleCompileOnly();
+    if (comp?.valid && comp.scenario) {
+      await executeRun(comp.scenario);
+    }
+  };
+
+  const handleRunManual = async () => {
+    const specToRun: ScenarioSpec = {
+      ...manualSpec,
+      scenario_id: `manual_${Date.now().toString(36)}`,
+    };
+    setManualSpec(specToRun);
+    await executeRun(specToRun);
+  };
+
+  const handleTriggerShock = async (
+    name: "rush_order" | "peak_tariff" | "inject_drift" | "sensor_fault",
+    faultOpts?: {
+      fault_type?: "stuck" | "dropout" | "spike";
+      clear?: boolean;
+    }
+  ) => {
+    setShockBusy(name);
+    setShockError(null);
+    setApprovedOrder(null);
+    try {
+      const res = await triggerShock(name, faultOpts);
+      setShockResult(res);
+      await syncHealthAndState();
+    } catch (err) {
+      setShockError(errText(err));
+    } finally {
+      setShockBusy(null);
+    }
+  };
+
+  const handleRecalibrate = async () => {
+    setRecalBusy(true);
+    setRecalError(null);
+    setRollbackResult(null);
+    try {
+      const res = await recalibrateTwin(true);
+      setRecalResult(res);
+      setRHistory(res.r_history);
+      await syncHealthAndState();
+    } catch (err) {
+      setRecalError(errText(err));
+      await syncHealthAndState();
+    } finally {
+      setRecalBusy(false);
+    }
+  };
+
+  const handleRollback = async () => {
+    setRollbackBusy(true);
+    setRollbackError(null);
+    try {
+      const res = await rollbackTwin();
+      setRollbackResult(res);
+      await syncHealthAndState();
+    } catch (err) {
+      setRollbackError(errText(err));
+    } finally {
+      setRollbackBusy(false);
+    }
+  };
+
+  const handleApprove = async (
+    operatorName: string,
+    acknowledgedWarnings: boolean
+  ) => {
+    if (!runResponse) return;
+    setApproveBusy(true);
+    setApproveError(null);
+    try {
+      const wo = await approveWorkOrder({
+        scenario_id: runResponse.scenario_id,
+        branch_id: selectedBranchId || runResponse.recommended_plan.branch_id,
+        operator: operatorName,
+        acknowledged_warnings: acknowledgedWarnings,
+        notes: "Approved from TwinPilot cockpit",
+      });
+      setApprovedOrder(wo);
+    } catch (err) {
+      setApproveError(errText(err));
+    } finally {
+      setApproveBusy(false);
+    }
+  };
+
+  const selectedBranch: BranchResult | null = runResponse
+    ? runResponse.branches.find((b) => b.branch_id === selectedBranchId) ??
+      runResponse.recommended_plan
+    : null;
+
+  const activeChips =
+    runResponse?.trust_summary.chips ?? stateData?.trust_chips ?? DEFAULT_R_CHIPS;
+  // Always surface live R and SensorHealth from /state when live drift or sensor fault is active
+  const mergedChips = activeChips.map((chip) => {
+    if (chip.name === "R" && stateData) {
+      const liveR = stateData.trust_chips.find((c) => c.name === "R");
+      return liveR ?? chip;
+    }
+    return chip;
+  });
+
+  const liveTrustStatus: OverallTrustStatus =
+    stateData?.trust_status ?? "Pass";
+  const displayOverallStatus: OverallTrustStatus = (() => {
+    const rank: Record<OverallTrustStatus, number> = {
+      Pass: 0,
+      Warn: 1,
+      Block: 2,
+    };
+    const runStatus = runResponse?.trust_summary.status ?? "Pass";
+    return rank[liveTrustStatus] >= rank[runStatus] ? liveTrustStatus : runStatus;
+  })();
+
+  const displayResultLabel =
+    displayOverallStatus === "Block"
+      ? "UNVERIFIED, advisory only"
+      : displayOverallStatus === "Warn"
+        ? "Caution"
+        : "Normal";
+
+  const displayPolicyReason =
+    liveTrustStatus === "Block"
+      ? stateData?.trust_policy_reason ?? ""
+      : runResponse?.trust_summary.policy_reason ??
+        stateData?.trust_policy_reason ??
+        "";
+
+  const compileMatchesRun =
+    !compileResult ||
+    (compileResult.scenario !== null &&
+      runResponse !== null &&
+      compileResult.scenario.scenario_id === runResponse.scenario_id);
+
+  const activeGateResult = compileMatchesRun
+    ? (selectedBranch?.gate_result ?? compileResult?.gate_precheck ?? null)
+    : (compileResult?.gate_precheck ?? null);
+
+  return (
+    <div className="app-shell">
+      <HeaderTrust
+        health={health}
+        wsConnected={wsConnected}
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        trustChips={mergedChips}
+        overallStatus={displayOverallStatus}
+        resultLabel={displayResultLabel}
+        heuristicIndex={
+          stateData?.trust_index ?? runResponse?.trust_summary.index ?? 0
+        }
+        heuristicLabel={
+          stateData?.trust_index_label ??
+          runResponse?.trust_summary.index_label ??
+          "heuristic, not calibrated"
+        }
+        policyReason={displayPolicyReason}
+        driftFlag={Boolean(stateData?.drift_flag ?? health?.drift_flag)}
+        consecutiveNonPassTicks={stateData?.consecutive_non_pass_ticks ?? 0}
+        sensorHealth={stateData?.sensor_health ?? null}
+        lastCompilePath={compileResult?.compile_path ?? null}
+        offlineCached={Boolean(runResponse?.offline_cached)}
+        onRefreshState={() => void syncHealthAndState()}
+      />
+
+      {globalError && (
+        <div className="error-box" role="alert">
+          {globalError}
+        </div>
+      )}
+
+      {activeTab === "cockpit" && (
+        <main className="cockpit-main-grid">
+          <div className="left-column">
+            <PlantMonitor
+              snapshot={stateData?.snapshot ?? null}
+              summary={stateData?.snapshot_summary ?? null}
+              frames={liveFrames}
+              rHistory={rHistory}
+            />
+          </div>
+
+          <div className="right-column">
+            <ScenarioPlanner
+              queryText={queryText}
+              onQueryTextChange={setQueryText}
+              manualSpec={manualSpec}
+              onManualSpecChange={setManualSpec}
+              compileResult={compileResult}
+              activeGateResult={activeGateResult}
+              gateSourceLabel={
+                compileMatchesRun && selectedBranch
+                  ? "Run Verdict"
+                  : "Compile Pre-check"
+              }
+              compiling={compiling}
+              running={running}
+              runElapsedMs={runElapsedMs}
+              lastRunWallMs={lastRunWallMs}
+              offlineCached={Boolean(runResponse?.offline_cached)}
+              compileError={compileError}
+              runError={runError}
+              onCompileOnly={() => void handleCompileOnly()}
+              onCompileAndRun={() => void handleCompileAndRun()}
+              onRunManual={() => void handleRunManual()}
+            />
+
+            <BranchDiffDeck
+              runResponse={runResponse}
+              progress={progress}
+              running={running}
+              selectedBranchId={selectedBranchId}
+              onSelectBranch={setSelectedBranchId}
+            />
+
+            <ActionControls
+              selectedBranch={selectedBranch}
+              liveTrustStatus={liveTrustStatus}
+              liveTrustReason={stateData?.trust_policy_reason ?? ""}
+              driftFlag={Boolean(stateData?.drift_flag)}
+              sensorHealthy={stateData?.sensor_health.healthy ?? true}
+              shockBusy={shockBusy}
+              shockResult={shockResult}
+              shockError={shockError}
+              recalBusy={recalBusy}
+              recalResult={recalResult}
+              recalError={recalError}
+              rollbackBusy={rollbackBusy}
+              rollbackResult={rollbackResult}
+              rollbackError={rollbackError}
+              approveBusy={approveBusy}
+              approvedOrder={approvedOrder}
+              approveError={approveError}
+              onTriggerShock={(name, opts) => void handleTriggerShock(name, opts)}
+              onRecalibrate={() => void handleRecalibrate()}
+              onRollback={() => void handleRollback()}
+              onApprove={(op, ack) => void handleApprove(op, ack)}
+            />
+          </div>
+        </main>
+      )}
+
+      {activeTab === "ledger" && <LedgerTab />}
+      {activeTab === "validation" && <ValidationTab />}
+    </div>
+  );
+};
+
+export default App;
