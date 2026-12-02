@@ -487,7 +487,61 @@ test.describe("WebSocket & Polling Transport Fallback", () => {
           (logs.consoleAll.map((c) => `  [${c.type}] ${c.text}`).join("\n") ||
             "  none")
       );
-      assertZeroPageErrors(logs, "WebSocket unavailable polling fallback");
+      // serverHarness deliberately disables websockets/wsproto in Test 15 so
+      // Uvicorn rejects /ws/telemetry with 404 to test HTTP polling fallback,
+      // causing Chromium to log one expected handshake-failure console error.
+      const unexpectedErrors = logs.consoleErrors.filter(
+        (msg) =>
+          !(
+            msg.includes("/ws/telemetry") &&
+            /WebSocket connection .* failed/i.test(msg)
+          )
+      );
+      expect(
+        unexpectedErrors,
+        `Unexpected console errors during [WebSocket unavailable polling fallback]:\n${unexpectedErrors.join("\n")}`
+      ).toEqual([]);
+      expect(
+        logs.pageErrors,
+        `Uncaught page errors during [WebSocket unavailable polling fallback]:\n${logs.pageErrors.join("\n")}`
+      ).toEqual([]);
+    } finally {
+      await servers.stop();
+    }
+  });
+
+  test("16. while WS is live, GET /state polling stays inactive over ~10 s and UI shows WS: LIVE", async ({
+    page,
+  }) => {
+    const servers = await startTwinPilotServers({
+      enableWebsockets: true,
+      warmStart: true,
+      tickRateHz: 5,
+    });
+    const logs = attachConsoleCollectors(page);
+    let stateGetCount = 0;
+
+    page.on("request", (req) => {
+      if (req.method() === "GET" && req.url().endsWith("/state")) {
+        stateGetCount += 1;
+      }
+    });
+
+    try {
+      await page.goto("/");
+      await expect(page.getByText("WS: LIVE")).toBeVisible({ timeout: 10_000 });
+      const startTick = await readCurrentTick(page);
+      // Let initial mount + ws.onopen state sync finish before measuring steady polling
+      await page.waitForTimeout(500);
+      const steadyStartCount = stateGetCount;
+
+      await page.waitForTimeout(10_000);
+      const endTick = await readCurrentTick(page);
+
+      expect(endTick).toBeGreaterThan(startTick + 10);
+      expect(stateGetCount - steadyStartCount).toBe(0);
+      await expect(page.getByText("WS: LIVE")).toBeVisible();
+      assertZeroPageErrors(logs, "Live WS non-polling steady window");
     } finally {
       await servers.stop();
     }

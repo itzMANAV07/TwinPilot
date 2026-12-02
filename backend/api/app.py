@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
+import importlib.util
 import logging
 import os
 from pathlib import Path
 import sqlite3
+import sys
 from typing import Any
 from uuid import uuid4
 
@@ -127,6 +129,18 @@ def _build_file_logger(log_file_path: Path) -> tuple[logging.Logger, logging.Han
     )
     logger.addHandler(handler)
     return logger, handler
+
+
+def _check_websocket_support() -> tuple[bool, str]:
+    """Detect whether websockets or wsproto is importable for Uvicorn WS transport."""
+    for pkg in ("websockets", "wsproto"):
+        if pkg in sys.modules:
+            if sys.modules[pkg] is not None:
+                return True, pkg
+            continue
+        if importlib.util.find_spec(pkg) is not None:
+            return True, pkg
+    return False, "none"
 
 
 @dataclass
@@ -528,6 +542,17 @@ def create_app(
         runtime.startup_ledger_verify = verify_res
         pool = create_pool(warm=True)
         prov_name, prov_model = runtime.resolve_provider_metadata()
+        ws_available, ws_backend = _check_websocket_support()
+        logger.info(
+            "WebSocket support available: %s (backend=%s)",
+            ws_available,
+            ws_backend,
+        )
+        logging.getLogger("uvicorn.error").info(
+            "WebSocket support available: %s (backend=%s)",
+            ws_available,
+            ws_backend,
+        )
         logger.info(
             "Startup complete | tick=%s | offline_mode=%s | provider=%s (%s) | "
             "surrogate_enabled=%s | pool_workers=%s | ledger_verified=%s | entries=%s | reason=%s",

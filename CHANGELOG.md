@@ -12,3 +12,17 @@
 ### Added (Approved Frozen Contract Amendment)
 - Added additive optional fields `sections: dict[str, Any]` and `limitations: list[str]` to `ValidationResults` in `backend/schemas.py` and re-exported `frontend/src/schemas.json`.
 - Updated `GET /validation/results` in `backend/api/app.py` to serve persisted measured sections from `data/validation_results.json` via `load_validation_results()` (falling back to dynamic `compute_validation_results()` if absent).
+
+## [Step 11b] - 2026-12-03
+
+### Test, Packaging & Repository Hygiene
+- Pinned `websockets==16.0` in `requirements.txt` (compatible with `uvicorn==0.55.0`) and added a startup log line in `backend/api/app.py` reporting WebSocket backend availability.
+- Updated frontend WebSocket handler in `frontend/src/App.tsx` to refresh `/state` only on `drift_flag`, `sensor_healthy`, or `r_chip.status` transitions rather than periodic 10-tick polling while WS is live.
+- Added Test 16 in `frontend/e2e/walkthrough.spec.ts` verifying `/ws/telemetry` opens and `GET /state` polling remains inactive over ~10s, plus the explicitly approved narrow `/ws/telemetry` handshake console allowance in Test 15 (`serverHarness` disables `websockets` intentionally for fallback testing).
+- Updated `.gitignore` for `debug.log`, `logs/`, `.agents/`, `skills-lock.json`, `test-results/`, `frontend/test-results/`, and `node_modules/`, keeping `data/llm_cache.json` tracked.
+
+### Surrogate Status (Unchanged)
+- `SURROGATE_ENABLED` remains `false` (gate threshold unchanged at `<= 10%` median relative error): in `data/surrogate_benchmark.json`, `breakdown_probability` measured `MAE = 0.0377` and `median_rel_err = 17.68%` (`298/300` rows non-near-zero > `0.05`, confirming real model error rather than a near-zero artefact), while `on_time_probability` (`MAE = 0.0366`, `median_rel_err = 2.37%`), `energy_cost_p50` (`MAE = 993.92`, `median_rel_err = 3.46%`), and `units_completed_p50` (`MAE = 13.50`, `median_rel_err = 1.82%`) passed.
+
+### Planned 3D Display Constants Architecture (Step 12 Prep — Not Implemented)
+- Planned `frontend/src/plant3d/displayConfig.ts` as a display-only mirror for static visual defaults (machine thermal ceiling, buffer capacity, pulse threshold), overridden automatically whenever a live `GateResult` rule threshold is present in API responses, paired with a Vitest check that reads `backend/config.py` read-only and fails on any mismatch.

@@ -1,6 +1,6 @@
 # TwinPilot Measured Validation Report
 
-> Generated deterministically by `scripts/run_validation.py` in `429.4s` (budget `600s`). All numbers are directly measured.
+> Generated deterministically by `scripts/run_validation.py` in `595.5s` (budget `600s`). All numbers are directly measured.
 
 ## Limitations & Scope (Plain Statement)
 
@@ -13,7 +13,7 @@
 ## 1. Verification Suite
 
 - **Method:** Executed pytest -m verification via JUnit XML runner (no calibration tests included).
-- **Result:** `63/63` verification tests passed (`failed=0`, `skipped=0`)
+- **Result:** `69/69` verification tests passed (`failed=0`, `skipped=0`)
 
 ## 2. Monte Carlo Convergence (Same CRN Seeds)
 
@@ -67,8 +67,8 @@
 
 ## 5. End-to-End Latency (Compile + Run)
 
-- **Cold Pool (`n=2`):** P50 `6757.75 ms`, P95 `6778.48 ms`
-- **Warm Pool (`n=8`):** P50 `5744.49 ms`, P95 `5873.26 ms` (Budget `8000.0 ms`, within budget: `True`)
+- **Cold Pool (`n=2`):** P50 `8181.72 ms`, P95 `9152.38 ms`
+- **Warm Pool (`n=8`):** P50 `5728.96 ms`, P95 `5885.33 ms` (Budget `8000.0 ms`, within budget: `True`)
 - **Surrogate:** {'enabled': False, 'status': 'not measured (SURROGATE_ENABLED=False per held-out benchmark gate > 10% breakdown rel err)'}
 
 ## 6. NL Accuracy & 7. Safety / Number Guard

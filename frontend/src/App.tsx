@@ -132,9 +132,15 @@ export const App: React.FC = () => {
   const [virtualBusy, setVirtualBusy] = useState(false);
   const [virtualError, setVirtualError] = useState<string | null>(null);
 
-  const lastWsFlagsRef = useRef<{ drift: boolean; healthy: boolean; tick: number }>({
+  const lastWsFlagsRef = useRef<{
+    drift: boolean;
+    healthy: boolean;
+    rStatus: string;
+    tick: number;
+  }>({
     drift: false,
     healthy: true,
+    rStatus: "",
     tick: -1,
   });
 
@@ -227,16 +233,26 @@ export const App: React.FC = () => {
           }
 
           const last = lastWsFlagsRef.current;
+          const nextRStatus = rChip ? String(rChip.status) : last.rStatus;
           const flagChanged =
             last.tick >= 0 &&
             (last.drift !== msg.drift_flag || last.healthy !== msg.sensor_healthy);
-          const periodicSync = msg.tick % 10 === 0;
+          const rStatusChanged =
+            last.tick >= 0 &&
+            last.rStatus !== "" &&
+            nextRStatus !== "" &&
+            last.rStatus !== nextRStatus &&
+            (nextRStatus === "Warn" ||
+              nextRStatus === "Block" ||
+              last.rStatus === "Warn" ||
+              last.rStatus === "Block");
           lastWsFlagsRef.current = {
             drift: msg.drift_flag,
             healthy: msg.sensor_healthy,
+            rStatus: nextRStatus,
             tick: msg.tick,
           };
-          if (flagChanged || periodicSync) {
+          if (flagChanged || rStatusChanged) {
             void fetchState()
               .then((st) => {
                 if (!closedByCleanup) {
