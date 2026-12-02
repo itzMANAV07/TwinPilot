@@ -444,3 +444,18 @@ STEADY_STATE_TEMP_TOL_C: float = 0.3  # assumption
 ENERGY_BALANCE_TOL: float = 0.01  # assumption
 SENSITIVITY_DELTA_FRAC: float = 0.20  # assumption
 SENSITIVITY_N_RUNS: int = 50  # assumption
+
+# ---------------------------------------------------------------------------
+# FastAPI service, WAL ledger, work orders, and telemetry adapter (Step 7)
+# ---------------------------------------------------------------------------
+API_TITLE: str = "TwinPilot API"  # assumption
+API_VERSION: str = "0.1.0"  # assumption
+API_CORS_ORIGINS: tuple[str, ...] = ("http://localhost:5173",)  # assumption
+LEDGER_DB_PATH: str = "data/ledger.db"  # assumption
+WORK_ORDERS_DIR: str = "data/work_orders"  # assumption
+LEDGER_GENESIS_HASH: str = "0" * 64  # assumption
+DEMO_TELEMETRY_SLEEP_FLOOR_S: float = 0.01  # assumption
+ENV_ENABLE_HTTP_TELEMETRY: str = "ENABLE_HTTP_TELEMETRY"  # assumption
+ENV_OFFLINE_MODE: str = "OFFLINE_MODE"  # assumption
+SENSOR_FAULT_DEFAULT_TYPE: str = "dropout"  # assumption
+

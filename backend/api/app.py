@@ -1,0 +1,919 @@
+"""FastAPI application exposing TwinPilot live twin, planner, trust, and ledger."""
+
+from __future__ import annotations
+
+import asyncio
+from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass, field
+import os
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from backend.api.ledger import (
+    TAMPER_EVIDENT_NOTE,
+    LedgerStore,
+    utc_now_iso,
+)
+from backend.api.models import (
+    CompileRequest,
+    HttpTelemetryPayload,
+    RecalibrateRequest,
+    ShockRequest,
+)
+from backend.api.validation import compute_validation_results
+from backend.config import (
+    API_CORS_ORIGINS,
+    API_TITLE,
+    API_VERSION,
+    ASSET_PRS1,
+    DEFAULT_HORIZON_HOURS,
+    DEFAULT_MASTER_SEED,
+    DEFAULT_ORDER_QTY,
+    DEMO_TELEMETRY_SLEEP_FLOOR_S,
+    DEMO_TIME_WARP,
+    ENV_ENABLE_HTTP_TELEMETRY,
+    ENV_OFFLINE_MODE,
+    LEDGER_DB_PATH,
+    N_RUNS_FINAL,
+    N_RUNS_SCREENING,
+    PCT_SCALE,
+    PLANNER_BUDGET_S,
+    PLANTSIM_SEED,
+    RUSH_ORDER_DELTA_PCT,
+    R_HISTORY_LENGTH,
+    WORK_ORDERS_DIR,
+)
+from backend.llm.compiler import compile_scenario
+from backend.llm.explainer import explain_run_response
+from backend.llm.providers import (
+    MockProvider,
+    ResponseCache,
+    get_llm_provider,
+    load_dotenv_map,
+)
+from backend.plans.runner import run_scenario
+from backend.schemas import (
+    AssetId,
+    ApproveRequest,
+    BranchResult,
+    CompileResponse,
+    GateResult,
+    ProgressResponse,
+    RunRequest,
+    RunResponse,
+    ScenarioSpec,
+    ShockName,
+    TrustChip,
+    TrustResult,
+    ValidationResults,
+    WorkOrder,
+)
+from backend.sim import montecarlo
+from backend.sim.montecarlo import create_pool, shutdown_pool
+from backend.trust.drift import recalibrate, rollback
+from backend.trust.envelope import ValidatedEnvelope, get_default_envelope
+from backend.trust.overall import assemble_trust_result, evaluate_trust
+from backend.twin.plantsim import PlantSim
+from backend.twin.state import TwinState
+from backend.twin.telemetry import TelemetryFrame
+
+_VALID_SHOCK_NAMES: set[str] = {s.value for s in ShockName}
+_TRUST_RANK: dict[str, int] = {"Pass": 0, "Warn": 1, "Block": 2}
+
+
+class ApiDomainError(Exception):
+    """Structured domain/API exception rendered cleanly as {code, message} JSON."""
+
+    def __init__(self, status_code: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+
+
+@dataclass
+class TwinPilotRuntime:
+    """In-process runtime container initialized and cleaned up by FastAPI lifespan."""
+
+    plant: PlantSim
+    twin_state: TwinState
+    ledger: LedgerStore
+    envelope: ValidatedEnvelope
+    work_orders_dir: Path
+    tick_rate_hz: float
+    offline_override: bool | None = None
+    http_telemetry_override: bool | None = None
+    env_path: str | Path = ".env"
+    runs_by_id: dict[str, RunResponse] = field(default_factory=dict)
+    progress_by_id: dict[str, ProgressResponse] = field(default_factory=dict)
+    active_scenario: ScenarioSpec | None = None
+    validation_cache: ValidationResults | None = None
+    ws_queues: set[asyncio.Queue[dict[str, Any]]] = field(default_factory=set)
+    tick_task: asyncio.Task[None] | None = None
+
+    def is_offline_mode(self) -> bool:
+        """Return whether offline mode is forced via override, env, or .env."""
+        if self.offline_override is not None:
+            return self.offline_override
+        env_val = os.environ.get(ENV_OFFLINE_MODE)
+        if env_val is not None:
+            return env_val.strip().lower() == "true"
+        dot = load_dotenv_map(self.env_path)
+        return dot.get(ENV_OFFLINE_MODE, "false").strip().lower() == "true"
+
+    def is_http_telemetry_enabled(self) -> bool:
+        """Return whether optional ESP32 HTTP telemetry adapter is enabled."""
+        if self.http_telemetry_override is not None:
+            return self.http_telemetry_override
+        env_val = os.environ.get(ENV_ENABLE_HTTP_TELEMETRY)
+        if env_val is not None:
+            return env_val.strip().lower() == "true"
+        dot = load_dotenv_map(self.env_path)
+        return dot.get(ENV_ENABLE_HTTP_TELEMETRY, "false").strip().lower() == "true"
+
+
+def _default_state_scenario(runtime: TwinPilotRuntime) -> ScenarioSpec:
+    """Return active ScenarioSpec or a clean baseline ScenarioSpec for E chip evaluation."""
+    if runtime.active_scenario is not None:
+        return runtime.active_scenario
+    return ScenarioSpec(
+        scenario_id="live_state",
+        decision_type="speed_change",
+        asset_id=ASSET_PRS1,
+        horizon_hours=DEFAULT_HORIZON_HOURS,
+    )
+
+
+def _frame_to_dict(frame: TelemetryFrame) -> dict[str, Any]:
+    """Serialize TelemetryFrame dataclass cleanly for JSON/WebSocket responses."""
+    return {
+        "tick": frame.tick,
+        "asset_id": frame.asset_id,
+        "rpm_multiplier": frame.rpm_multiplier,
+        "temperature": frame.temperature,
+        "vibration": frame.vibration,
+        "power_kw": frame.power_kw,
+        "wear_index": frame.wear_index,
+        "queue_length": frame.queue_length,
+        "tariff_tier": frame.tariff_tier,
+        "ambient_temp_c": frame.ambient_temp_c,
+    }
+
+
+def _broadcast_tick(runtime: TwinPilotRuntime, frames: list[TelemetryFrame]) -> None:
+    """Push latest telemetry tick payload to all connected WebSocket clients."""
+    if not runtime.ws_queues or not frames:
+        return
+    r_chip = runtime.twin_state.latest_r_chip
+    health = runtime.twin_state.latest_sensor_health
+    payload: dict[str, Any] = {
+        "tick": runtime.twin_state.tick,
+        "frame_tick": frames[0].tick,
+        "tariff_tier": frames[0].tariff_tier,
+        "ambient_temp_c": frames[0].ambient_temp_c,
+        "drift_flag": runtime.twin_state.drift_flag,
+        "sensor_healthy": health.healthy if health is not None else True,
+        "r_chip": r_chip.model_dump(mode="json") if r_chip is not None else None,
+        "frames": {f.asset_id: _frame_to_dict(f) for f in frames},
+    }
+    for queue in list(runtime.ws_queues):
+        if queue.full():
+            with suppress(asyncio.QueueEmpty):
+                queue.get_nowait()
+        with suppress(asyncio.QueueFull):
+            queue.put_nowait(payload)
+
+
+def _advance_single_tick(
+    runtime: TwinPilotRuntime,
+    *,
+    prs1_override: tuple[float, float] | None = None,
+) -> list[TelemetryFrame]:
+    """Step PlantSim by 1 tick, apply optional PRS1 temp/vib override, and ingest."""
+    frames = runtime.plant.step_tick()
+    if prs1_override is not None:
+        temp_c, vib_mm_s = prs1_override
+        updated: list[TelemetryFrame] = []
+        for frame in frames:
+            if frame.asset_id == ASSET_PRS1:
+                updated.append(
+                    TelemetryFrame(
+                        tick=frame.tick,
+                        asset_id=frame.asset_id,
+                        rpm_multiplier=frame.rpm_multiplier,
+                        temperature=float(temp_c),
+                        vibration=float(vib_mm_s),
+                        power_kw=frame.power_kw,
+                        wear_index=frame.wear_index,
+                        queue_length=frame.queue_length,
+                        tariff_tier=frame.tariff_tier,
+                        ambient_temp_c=frame.ambient_temp_c,
+                    )
+                )
+            else:
+                updated.append(frame)
+        frames = updated
+    runtime.twin_state.ingest_tick_frames(frames)
+    _broadcast_tick(runtime, frames)
+    return frames
+
+
+async def _telemetry_loop(runtime: TwinPilotRuntime) -> None:
+    """Background async ticker stepping PlantSim and TwinState at DEMO_TIME_WARP."""
+    period_s = (
+        max(DEMO_TELEMETRY_SLEEP_FLOOR_S, 1.0 / runtime.tick_rate_hz)
+        if runtime.tick_rate_hz > 0.0
+        else 0.0
+    )
+    try:
+        while True:
+            _advance_single_tick(runtime)
+            if period_s > 0.0:
+                await asyncio.sleep(period_s)
+            else:
+                await asyncio.sleep(0.05)
+    except asyncio.CancelledError:
+        return
+
+
+def _pick_stricter_trust(branch: BranchResult, live_trust: TrustResult) -> TrustResult:
+    """Combine branch-time trust (including E/D) with live R/sensor_health gates cleanly."""
+    if _TRUST_RANK[live_trust.status] >= _TRUST_RANK[branch.trust_result.status]:
+        # Preserve D chip metadata from branch when surrogate was evaluated at run time
+        branch_d = next((c for c in branch.trust_result.chips if c.name == "D"), None)
+        if branch_d is not None and branch_d.active:
+            chips: list[TrustChip] = [
+                branch_d if c.name == "D" else c for c in live_trust.chips
+            ]
+            combined_gates = (
+                branch.gate_result
+                if not branch.gate_result.passed and live_trust.gates.passed
+                else live_trust.gates
+            )
+            return assemble_trust_result(
+                gates=combined_gates,
+                chips=chips,
+                sensor_health=live_trust.sensor_health,
+                sim_result=branch.sim_result,
+            )
+        return live_trust
+    return branch.trust_result
+
+
+def _serialize_snapshot_summary(snap: Any) -> dict[str, Any]:
+    """Extract concise UI-ready summary fields from a TwinSnapshot."""
+    prs = snap.assets[ASSET_PRS1]
+    cnc = snap.assets["CNC1"]
+    return {
+        "snapshot_id": snap.snapshot_id,
+        "tick": snap.tick,
+        "clock_minutes": snap.clock_minutes,
+        "ambient_temp_c": snap.ambient_temp_c,
+        "order_quantity": snap.order_quantity,
+        "order_due_tick": snap.order_due_tick,
+        "maintenance_start_tick": snap.maintenance_start_tick,
+        "batch_start_tick": snap.batch_start_tick,
+        "chiller_on": snap.chiller_on,
+        "drift_active": snap.drift_active,
+        "peak_tariff_active": snap.peak_tariff_active,
+        "sensor_fault_active": snap.sensor_fault_active,
+        "prs1_temp_c": prs.temp_c,
+        "prs1_wear": prs.wear,
+        "prs1_vib_mm_s": prs.vibration_mm_s,
+        "cnc1_temp_c": cnc.temp_c,
+        "twin_params": snap.twin_params.model_dump(mode="json"),
+    }
+
+
+def _run_scenario_sync(
+    runtime: TwinPilotRuntime,
+    req: RunRequest,
+    *,
+    offline: bool,
+) -> RunResponse:
+    """Synchronous Monte Carlo scenario run + grounded explanation executed off-loop."""
+    snap = runtime.twin_state.snapshot()
+    sid = req.scenario.scenario_id
+    n_runs_final = req.n_runs if req.n_runs is not None else N_RUNS_FINAL
+
+    def _on_progress(
+        phase: str,
+        runs_done: int,
+        runs_total: int,
+        partial_branches: list[BranchResult],
+    ) -> None:
+        runtime.progress_by_id[sid] = ProgressResponse(
+            scenario_id=sid,
+            phase=phase,
+            runs_done=int(runs_done),
+            runs_total=max(1, int(runs_total)),
+            completed=False,
+            budget_exceeded=False,
+            partial_branches=list(partial_branches),
+        )
+
+    run_res = run_scenario(
+        snap,
+        req.scenario,
+        base_seed=DEFAULT_MASTER_SEED,
+        progress_cb=_on_progress,
+        state=runtime.twin_state,
+        budget_s=PLANNER_BUDGET_S,
+        use_pool=True,
+        n_runs_final=n_runs_final,
+        n_runs_screening=N_RUNS_SCREENING,
+    )
+    provider = (
+        MockProvider(model="mock-offline", cache=ResponseCache())
+        if offline
+        else get_llm_provider(env_path=runtime.env_path)
+    )
+    explained = explain_run_response(run_res, provider=provider)
+    if offline:
+        explained = explained.model_copy(update={"offline_cached": True})
+    return explained
+
+
+def create_app(
+    *,
+    ledger_db_path: str | Path = LEDGER_DB_PATH,
+    work_orders_dir: str | Path = WORK_ORDERS_DIR,
+    tick_rate_hz: float = float(DEMO_TIME_WARP),
+    warm_start: bool = True,
+    offline_mode: bool | None = None,
+    enable_http_telemetry: bool | None = None,
+    env_path: str | Path = ".env",
+    plant_seed: int = PLANTSIM_SEED,
+    start_background_ticker: bool = True,
+) -> FastAPI:
+    """Build configured FastAPI application with persistent process pool & WAL ledger."""
+    plant = PlantSim(seed=plant_seed)
+    twin_state = TwinState(plant=plant, warm_start=warm_start)
+    ledger = LedgerStore(db_path=ledger_db_path)
+    envelope = get_default_envelope()
+    runtime = TwinPilotRuntime(
+        plant=plant,
+        twin_state=twin_state,
+        ledger=ledger,
+        envelope=envelope,
+        work_orders_dir=Path(work_orders_dir),
+        tick_rate_hz=float(tick_rate_hz),
+        offline_override=offline_mode,
+        http_telemetry_override=enable_http_telemetry,
+        env_path=env_path,
+    )
+
+    @asynccontextmanager
+    async def lifespan(fastapi_app: FastAPI):
+        runtime.work_orders_dir.mkdir(parents=True, exist_ok=True)
+        await runtime.ledger.start()
+        create_pool(warm=True)
+        if start_background_ticker:
+            runtime.tick_task = asyncio.create_task(_telemetry_loop(runtime))
+        try:
+            yield
+        finally:
+            if runtime.tick_task is not None:
+                runtime.tick_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await runtime.tick_task
+                runtime.tick_task = None
+            await runtime.ledger.stop()
+            shutdown_pool()
+
+    app = FastAPI(title=API_TITLE, version=API_VERSION, lifespan=lifespan)
+    app.state.runtime = runtime
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(API_CORS_ORIGINS),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.exception_handler(ApiDomainError)
+    async def _handle_domain_error(
+        _request: Request, exc: ApiDomainError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"code": exc.code, "message": exc.message},
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def _handle_validation_error(
+        _request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        first = exc.errors()[0] if exc.errors() else {}
+        loc = ".".join(str(p) for p in first.get("loc", ()))
+        msg = first.get("msg", "Invalid request input.")
+        detail = f"{loc}: {msg}" if loc else str(msg)
+        return JSONResponse(
+            status_code=422,
+            content={"code": "INVALID_INPUT", "message": detail},
+        )
+
+    @app.exception_handler(HTTPException)
+    async def _handle_http_error(
+        _request: Request, exc: HTTPException
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"code": f"HTTP_{exc.status_code}", "message": str(exc.detail)},
+        )
+
+    @app.exception_handler(Exception)
+    async def _handle_unexpected_error(
+        _request: Request, _exc: Exception
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=500,
+            content={"code": "INTERNAL_ERROR", "message": "Internal server error."},
+        )
+
+    @app.get("/health")
+    async def get_health() -> dict[str, Any]:
+        """Return service liveness, pool state, ledger WAL status, and runtime flags."""
+        pool = montecarlo._POOL
+        health = runtime.twin_state.latest_sensor_health
+        return {
+            "status": "ok",
+            "tick": runtime.twin_state.tick,
+            "pool_active": pool is not None,
+            "pool_workers": getattr(pool, "_max_workers", 0) if pool is not None else 0,
+            "ledger_journal_mode": runtime.ledger.journal_mode,
+            "offline_mode": runtime.is_offline_mode(),
+            "http_telemetry_enabled": runtime.is_http_telemetry_enabled(),
+            "drift_flag": runtime.twin_state.drift_flag,
+            "sensor_healthy": health.healthy if health is not None else True,
+            "security_note": TAMPER_EVIDENT_NOTE,
+        }
+
+    @app.get("/state")
+    async def get_state() -> dict[str, Any]:
+        """Return live TwinSnapshot summary, trust chips, drift/sensor status, and r_history."""
+        snap = runtime.twin_state.snapshot()
+        scenario = _default_state_scenario(runtime)
+        trust = evaluate_trust(
+            runtime.twin_state,
+            scenario,
+            envelope=runtime.envelope,
+        )
+        latest_frames = {
+            asset_id: _frame_to_dict(frame)
+            for asset_id, frame in runtime.twin_state.get_latest_frames().items()
+        }
+        r_history = [
+            pt.model_dump(mode="json")
+            for pt in runtime.twin_state.get_r_history(limit=R_HISTORY_LENGTH)
+        ]
+        return {
+            "tick": snap.tick,
+            "snapshot_summary": _serialize_snapshot_summary(snap),
+            "snapshot": snap.model_dump(mode="json"),
+            "latest_frames": latest_frames,
+            "trust_chips": [c.model_dump(mode="json") for c in trust.chips],
+            "trust_status": trust.status,
+            "trust_result_label": trust.result_label,
+            "trust_index": trust.index,
+            "trust_index_label": trust.index_label,
+            "trust_policy_decision": trust.policy_decision.value,
+            "trust_policy_reason": trust.policy_reason,
+            "drift_flag": runtime.twin_state.drift_flag,
+            "consecutive_non_pass_ticks": runtime.twin_state.consecutive_non_pass_ticks,
+            "sensor_health": trust.sensor_health.model_dump(mode="json"),
+            "r_history": r_history,
+            "active_scenario_id": (
+                runtime.active_scenario.scenario_id
+                if runtime.active_scenario is not None
+                else None
+            ),
+        }
+
+    @app.websocket("/ws/telemetry")
+    async def ws_telemetry(websocket: WebSocket) -> None:
+        """Stream live per-tick telemetry frames and R trust state over WebSocket."""
+        await websocket.accept()
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=32)
+        runtime.ws_queues.add(queue)
+        try:
+            initial_frames = list(runtime.twin_state.get_latest_frames().values())
+            if initial_frames:
+                r_chip = runtime.twin_state.latest_r_chip
+                health = runtime.twin_state.latest_sensor_health
+                await websocket.send_json(
+                    {
+                        "tick": runtime.twin_state.tick,
+                        "frame_tick": initial_frames[0].tick,
+                        "tariff_tier": initial_frames[0].tariff_tier,
+                        "ambient_temp_c": initial_frames[0].ambient_temp_c,
+                        "drift_flag": runtime.twin_state.drift_flag,
+                        "sensor_healthy": health.healthy if health is not None else True,
+                        "r_chip": (
+                            r_chip.model_dump(mode="json") if r_chip is not None else None
+                        ),
+                        "frames": {f.asset_id: _frame_to_dict(f) for f in initial_frames},
+                    }
+                )
+            while True:
+                msg = await queue.get()
+                await websocket.send_json(msg)
+        except WebSocketDisconnect:
+            pass
+        finally:
+            runtime.ws_queues.discard(queue)
+
+    @app.post("/scenario/compile", response_model=CompileResponse)
+    async def post_scenario_compile(req: CompileRequest) -> CompileResponse:
+        """Compile natural language request into ScenarioSpec with rule/form fallback."""
+        offline = runtime.is_offline_mode()
+        provider = (
+            MockProvider(model="mock-offline", cache=ResponseCache())
+            if offline
+            else get_llm_provider(env_path=runtime.env_path)
+        )
+        comp = await asyncio.to_thread(compile_scenario, req.text, provider=provider)
+        if comp.valid and comp.scenario is not None:
+            runtime.active_scenario = comp.scenario
+
+        await runtime.ledger.log_event(
+            "compile",
+            {
+                "text": req.text,
+                "spec": comp.scenario.model_dump(mode="json") if comp.scenario else None,
+                "path": comp.compile_path,
+                "valid": comp.valid,
+                "clamped": comp.clamped,
+                "offline_mode": offline,
+            },
+        )
+        return comp
+
+    @app.post("/scenario/run", response_model=RunResponse)
+    async def post_scenario_run(req: RunRequest) -> RunResponse:
+        """Run Phase A + Phase B scenario comparison off-loop using persistent pool."""
+        sid = req.scenario.scenario_id
+        offline = runtime.is_offline_mode()
+        n_runs_final = req.n_runs if req.n_runs is not None else N_RUNS_FINAL
+        est_total = (
+            2 * n_runs_final
+            + 18 * N_RUNS_SCREENING
+            + 4 * n_runs_final
+        )
+        runtime.active_scenario = req.scenario
+        runtime.progress_by_id[sid] = ProgressResponse(
+            scenario_id=sid,
+            phase="Phase A",
+            runs_done=0,
+            runs_total=est_total,
+            completed=False,
+            budget_exceeded=False,
+            partial_branches=[],
+        )
+
+        explained = await asyncio.to_thread(
+            _run_scenario_sync, runtime, req, offline=offline
+        )
+        runtime.runs_by_id[sid] = explained
+        runtime.progress_by_id[sid] = ProgressResponse(
+            scenario_id=sid,
+            phase="Complete",
+            runs_done=est_total,
+            runs_total=est_total,
+            completed=True,
+            budget_exceeded=explained.budget_exceeded,
+            partial_branches=list(explained.branches),
+        )
+
+        await runtime.ledger.log_event(
+            "run",
+            {
+                "scenario_id": explained.scenario_id,
+                "snapshot_tick": explained.snapshot_tick,
+                "branch_ids": [b.branch_id for b in explained.branches],
+                "model_path": "SimPy+ProcessPool",
+                "explanation_source": explained.explanation_source,
+                "offline_mode": offline,
+                "budget_exceeded": explained.budget_exceeded,
+                "trust": explained.trust_summary.model_dump(mode="json"),
+            },
+        )
+        return explained
+
+    @app.get("/scenario/progress/{scenario_id}", response_model=ProgressResponse)
+    async def get_scenario_progress(scenario_id: str) -> ProgressResponse:
+        """Return live Phase A/B progress and partial results for scenario_id."""
+        progress = runtime.progress_by_id.get(scenario_id)
+        if progress is None:
+            raise ApiDomainError(
+                404,
+                "SCENARIO_NOT_FOUND",
+                f"No run progress found for scenario_id={scenario_id!r}.",
+            )
+        return progress
+
+    @app.post("/shock/{name}")
+    async def post_shock(
+        name: str, req: ShockRequest | None = None
+    ) -> dict[str, Any]:
+        """Inject rush_order, peak_tariff, inject_drift, or sensor_fault shock."""
+        if name not in _VALID_SHOCK_NAMES:
+            raise ApiDomainError(
+                400,
+                "INVALID_SHOCK",
+                f"Unknown shock {name!r}; expected one of {sorted(_VALID_SHOCK_NAMES)}.",
+            )
+        shock_req = req if req is not None else ShockRequest()
+        details: dict[str, Any] = {"shock_name": name}
+
+        if name == ShockName.RUSH_ORDER.value:
+            new_qty = round(
+                DEFAULT_ORDER_QTY * (1.0 + RUSH_ORDER_DELTA_PCT / PCT_SCALE)
+            )
+            runtime.twin_state.set_order(order_quantity=new_qty)
+            details.update(
+                {"order_quantity": new_qty, "delta_pct": RUSH_ORDER_DELTA_PCT}
+            )
+        elif name == ShockName.PEAK_TARIFF.value:
+            runtime.twin_state.set_flags(peak_tariff_active=True)
+            details.update({"peak_tariff_active": True})
+        elif name == ShockName.INJECT_DRIFT.value:
+            inject_tick = runtime.twin_state.tick
+            runtime.plant.inject_drift()
+            runtime.twin_state.set_flags(
+                drift_active=True, drift_injected_tick=inject_tick
+            )
+            runtime.twin_state.record_event_marker("inject_drift")
+            details.update({"drift_injected_tick": inject_tick})
+        elif name == ShockName.SENSOR_FAULT.value:
+            if shock_req.clear:
+                runtime.plant.clear_sensor_fault()
+                runtime.twin_state.set_flags(sensor_fault_active=False)
+                _advance_single_tick(runtime)
+                details.update({"cleared": True})
+            else:
+                runtime.plant.inject_sensor_fault(
+                    shock_req.fault_type,
+                    asset_id=shock_req.asset_id,
+                    tag=shock_req.tag,
+                )
+                runtime.twin_state.set_flags(sensor_fault_active=True)
+                runtime.twin_state.record_event_marker("sensor_fault")
+                # Emit one immediate faulty frame so live /state and /recalibrate react without lag
+                _advance_single_tick(runtime)
+                details.update(
+                    {
+                        "fault_type": shock_req.fault_type,
+                        "asset_id": shock_req.asset_id,
+                        "tag": shock_req.tag,
+                    }
+                )
+
+        snap = runtime.twin_state.snapshot()
+        await runtime.ledger.log_event(
+            "shock",
+            {
+                "shock_name": name,
+                "tick": snap.tick,
+                "details": details,
+            },
+        )
+        return {
+            "status": "applied",
+            "shock": name,
+            "tick": snap.tick,
+            "details": details,
+            "snapshot_summary": _serialize_snapshot_summary(snap),
+        }
+
+    @app.post("/twin/recalibrate")
+    async def post_twin_recalibrate(
+        req: RecalibrateRequest | None = None,
+    ) -> dict[str, Any]:
+        """Run two-stage bounded recalibration, refusing on sensor fault or no improvement."""
+        body = req if req is not None else RecalibrateRequest()
+        result = await asyncio.to_thread(
+            recalibrate, runtime.twin_state, fit_wear=body.fit_wear
+        )
+        if result.accepted:
+            runtime.twin_state.set_flags(drift_active=False)
+
+        payload = {
+            "accepted": result.accepted,
+            "stage1_status": result.stage1_status,
+            "stage2_status": result.stage2_status,
+            "reason": result.reason,
+            "previous_theta": {
+                "wear_multiplier": result.previous_theta.wear_multiplier,
+                "temp_bias_c": result.previous_theta.temp_bias,
+                "cycle_time_factor": result.previous_theta.cycle_factor,
+            },
+            "new_theta": {
+                "wear_multiplier": result.new_theta.wear_multiplier,
+                "temp_bias_c": result.new_theta.temp_bias,
+                "cycle_time_factor": result.new_theta.cycle_factor,
+            },
+            "fitted_temp_bias_c": result.fitted_temp_bias_c,
+            "fitted_wear_multiplier": result.fitted_wear_multiplier,
+            "temp_residual_before": result.temp_residual_before,
+            "temp_residual_after": result.temp_residual_after,
+            "residual_improvement_pct": result.residual_improvement_pct,
+            "post_drift_ticks": result.post_drift_ticks,
+            "at_bound": result.at_bound,
+            "sensor_healthy": result.sensor_health.healthy,
+        }
+        await runtime.ledger.log_event("recalibrate", payload)
+
+        if not result.accepted:
+            code = (
+                "SENSOR_FAULT_REFUSED"
+                if result.stage1_status == "refused_sensor_fault"
+                else "RECALIBRATION_REFUSED"
+            )
+            raise ApiDomainError(409, code, result.reason)
+
+        return {
+            **payload,
+            "drift_flag": runtime.twin_state.drift_flag,
+            "r_history": [
+                p.model_dump(mode="json")
+                for p in runtime.twin_state.get_r_history(limit=R_HISTORY_LENGTH)
+            ],
+        }
+
+    @app.post("/twin/rollback")
+    async def post_twin_rollback() -> dict[str, Any]:
+        """Restore TwinState.theta back to its pre-recalibration parameters."""
+        res = rollback(runtime.twin_state)
+        payload = {
+            "rolled_back": res.rolled_back,
+            "reason": res.reason,
+            "restored_theta": {
+                "wear_multiplier": res.restored_theta.wear_multiplier,
+                "temp_bias_c": res.restored_theta.temp_bias,
+                "cycle_time_factor": res.restored_theta.cycle_factor,
+            },
+            "replaced_theta": {
+                "wear_multiplier": res.replaced_theta.wear_multiplier,
+                "temp_bias_c": res.replaced_theta.temp_bias,
+                "cycle_time_factor": res.replaced_theta.cycle_factor,
+            },
+        }
+        await runtime.ledger.log_event("rollback", payload)
+        if not res.rolled_back:
+            raise ApiDomainError(409, "NO_PREVIOUS_THETA", res.reason)
+        return payload
+
+    @app.post("/approve", response_model=WorkOrder)
+    async def post_approve(req: ApproveRequest) -> WorkOrder:
+        """Enforce backend safety gate and trust policy before issuing WorkOrder."""
+        run_res = runtime.runs_by_id.get(req.scenario_id)
+        if run_res is None:
+            raise ApiDomainError(
+                404,
+                "SCENARIO_NOT_FOUND",
+                f"Scenario run {req.scenario_id!r} not found; run POST /scenario/run first.",
+            )
+        branch = next(
+            (b for b in run_res.branches if b.branch_id == req.branch_id), None
+        )
+        if branch is None:
+            raise ApiDomainError(
+                404,
+                "BRANCH_NOT_FOUND",
+                f"Branch {req.branch_id!r} not found in scenario {req.scenario_id!r}.",
+            )
+
+        if not branch.gate_result.passed:
+            violations = "; ".join(branch.gate_result.violations) or "blocking safety rule failed"
+            cf_hint = (
+                f" Closest gate-passing counterfactual: {run_res.counterfactual.summary}"
+                if run_res.counterfactual and run_res.counterfactual.available
+                else ""
+            )
+            raise ApiDomainError(
+                409,
+                "SAFETY_GATE_BLOCKED",
+                f"Approval refused: safety gate blocked ({violations}).{cf_hint}",
+            )
+
+        live_trust = evaluate_trust(
+            runtime.twin_state,
+            branch.scenario,
+            branch.sim_result,
+            envelope=runtime.envelope,
+        )
+        effective_trust = _pick_stricter_trust(branch, live_trust)
+
+        if effective_trust.status == "Block":
+            raise ApiDomainError(
+                409,
+                "TRUST_BLOCKED",
+                f"Approval refused by trust policy (Block): {effective_trust.policy_reason}",
+            )
+        if effective_trust.status == "Warn" and not req.acknowledged_warnings:
+            raise ApiDomainError(
+                409,
+                "WARNINGS_NOT_ACKNOWLEDGED",
+                (
+                    "Approval requires acknowledged_warnings=true because trust status is Warn. "
+                    f"{effective_trust.policy_reason}"
+                ),
+            )
+
+        now_iso = utc_now_iso()
+        wo_id = f"wo_{uuid4().hex[:12]}"
+        base_wo_payload: dict[str, Any] = {
+            "work_order_id": wo_id,
+            "scenario": branch.scenario.model_dump(mode="json"),
+            "branch_id": branch.branch_id,
+            "branch_label": branch.label,
+            "snapshot_tick": run_res.snapshot_tick,
+            "kpi_summary": branch.sim_result.kpis.model_dump(mode="json"),
+            "gate_result": branch.gate_result.model_dump(mode="json"),
+            "trust_snapshot": effective_trust.model_dump(mode="json"),
+            "acknowledged_warnings": bool(req.acknowledged_warnings),
+            "operator": req.operator,
+            "timestamp": now_iso,
+        }
+        record = await runtime.ledger.log_event(
+            "approve", base_wo_payload, timestamp=now_iso
+        )
+        work_order = WorkOrder(
+            **base_wo_payload,
+            prev_hash=record.prev_hash,
+            hash=record.hash,
+        )
+        runtime.work_orders_dir.mkdir(parents=True, exist_ok=True)
+        wo_path = runtime.work_orders_dir / f"{work_order.work_order_id}.json"
+        wo_path.write_text(work_order.model_dump_json(indent=2), encoding="utf-8")
+        return work_order
+
+    @app.get("/ledger")
+    async def get_ledger(
+        event_type: str | None = None, limit: int | None = None
+    ) -> dict[str, Any]:
+        """Return entries from the tamper-evident hash-chained SQLite ledger."""
+        records = runtime.ledger.list_entries(event_type=event_type, limit=limit)
+        return {
+            "entries": [rec.to_api_dict() for rec in records],
+            "count": len(records),
+            "security_note": TAMPER_EVIDENT_NOTE,
+        }
+
+    @app.get("/ledger/verify")
+    async def get_ledger_verify() -> dict[str, Any]:
+        """Verify entire SHA-256 ledger chain and return first broken entry if tampered."""
+        return runtime.ledger.verify_chain().to_api_dict()
+
+    @app.get("/validation/results", response_model=ValidationResults)
+    async def get_validation_results() -> ValidationResults:
+        """Return measured verification and calibration validation summary."""
+        if runtime.validation_cache is None:
+            runtime.validation_cache = await asyncio.to_thread(
+                compute_validation_results, current_tick=runtime.twin_state.tick
+            )
+        return runtime.validation_cache
+
+    @app.post("/telemetry")
+    async def post_http_telemetry(payload: HttpTelemetryPayload) -> dict[str, Any]:
+        """Optional ESP32 HTTP telemetry adapter (gated by ENABLE_HTTP_TELEMETRY)."""
+        if not runtime.is_http_telemetry_enabled():
+            raise ApiDomainError(
+                403,
+                "HTTP_TELEMETRY_DISABLED",
+                (
+                    "HTTP telemetry ingestion is disabled. Set "
+                    f"{ENV_ENABLE_HTTP_TELEMETRY}=true to enable."
+                ),
+            )
+        if payload.asset_id != ASSET_PRS1:
+            raise ApiDomainError(
+                422,
+                "INVALID_TELEMETRY_ASSET",
+                "Optional HTTP telemetry adapter accepts only PRS1 temperature and vibration tags.",
+            )
+        frames = _advance_single_tick(
+            runtime,
+            prs1_override=(payload.temperature, payload.vibration),
+        )
+        prs_frame = next((f for f in frames if f.asset_id == ASSET_PRS1), None)
+        return {
+            "accepted": True,
+            "tick": runtime.twin_state.tick,
+            "asset_id": ASSET_PRS1,
+            "overridden_tags": ["temperature", "vibration"],
+            "frame": _frame_to_dict(prs_frame) if prs_frame is not None else None,
+        }
+
+    return app
+
+
+app = create_app()
