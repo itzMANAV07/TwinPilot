@@ -26,3 +26,9 @@
 
 ### Planned 3D Display Constants Architecture (Step 12 Prep — Not Implemented)
 - Planned `frontend/src/plant3d/displayConfig.ts` as a display-only mirror for static visual defaults (machine thermal ceiling, buffer capacity, pulse threshold), overridden automatically whenever a live `GateResult` rule threshold is present in API responses, paired with a Vitest check that reads `backend/config.py` read-only and fails on any mismatch.
+
+## [Step 12] - 2026-12-03
+
+### Known Issues
+- **Golden fallback selection (`backend/api/golden.py`):** `resolve_golden_scenario_key` checks `snapshot.peak_tariff_active` before the rush-order parameters (`order_quantity`, `shift_hours`, `speed_multiplier`), so a timed-out `OFFLINE_MODE` run when both `rush_order` and `peak_tariff` shocks are active returns the `peak_tariff` golden cache (`data/golden/peak_tariff.json`, where `operator_plan.gate_result.passed = true`) instead of `rush_order`.
+- **Wall-clock budget sensitivity (`tests/test_api.py`, `tests/test_ml.py`, `tests/test_plans.py`):** Three `pytest` tests (`test_rush_order_e2e_approve_enforcement_and_tamper_detection`, `test_post_optimize_endpoint_within_budget_and_ledger_logged`, and `test_calibration_rush_order_branches_gate_and_pareto`) fail when the host runs roughly 3x slower than normal because they assert or rely on execution finishing inside `PLANNER_BUDGET_S` (`8.0 s`) wall-clock time.

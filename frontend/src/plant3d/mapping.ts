@@ -1,0 +1,168 @@
+/**
+ * Pure, framework-free visual mapping helpers for the optional 3D plant view.
+ * No React or Three.js imports allowed here; every domain limit/capacity is
+ * passed explicitly by the caller.
+ */
+
+const COOL_BLUE_RGB: readonly [number, number, number] = [37, 99, 235]; // #2563eb
+const NOMINAL_AMBER_RGB: readonly [number, number, number] = [245, 158, 11]; // #f59e0b
+const HOT_RED_RGB: readonly [number, number, number] = [220, 38, 38]; // #dc2626
+const FAULT_SLATE_HEX = "#64748b";
+
+const TRUST_RING_COLORS: Record<string, string> = {
+  pass: "#16a34a",
+  warn: "#d97706",
+  block: "#dc2626",
+};
+
+const VERDICT_COLORS: Record<string, string> = {
+  pass: "#16a34a",
+  green: "#16a34a",
+  warning: "#d97706",
+  warn: "#d97706",
+  amber: "#d97706",
+  blocked: "#dc2626",
+  block: "#dc2626",
+  red: "#dc2626",
+};
+
+const TARIFF_TIER_COLORS: Record<string, string> = {
+  off_peak: "#16a34a",
+  "off-peak": "#16a34a",
+  mid: "#d97706",
+  peak: "#dc2626",
+};
+
+function clamp01(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  if (value <= 0) return 0;
+  if (value >= 1) return 1;
+  return value;
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const toByteHex = (channel: number) =>
+    Math.round(Math.min(255, Math.max(0, channel)))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${toByteHex(r)}${toByteHex(g)}${toByteHex(b)}`;
+}
+
+function lerpRgb(
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  t: number
+): string {
+  const clamped = clamp01(t);
+  return rgbToHex(
+    a[0] + (b[0] - a[0]) * clamped,
+    a[1] + (b[1] - a[1]) * clamped,
+    a[2] + (b[2] - a[2]) * clamped
+  );
+}
+
+/**
+ * Map a temperature reading against `limit` from cool blue (cold) to hot red (at/above limit).
+ */
+export function tempToColor(
+  temp: number | null | undefined,
+  limit: number
+): string {
+  if (temp === null || temp === undefined || !Number.isFinite(temp)) {
+    return FAULT_SLATE_HEX;
+  }
+  if (!Number.isFinite(limit) || limit <= 0) {
+    return rgbToHex(...HOT_RED_RGB);
+  }
+  const coldFloor = limit * 0.25;
+  const span = limit - coldFloor;
+  const ratio = span > 0 ? clamp01((temp - coldFloor) / span) : 1;
+  if (ratio <= 0.5) {
+    return lerpRgb(COOL_BLUE_RGB, NOMINAL_AMBER_RGB, ratio * 2);
+  }
+  return lerpRgb(NOMINAL_AMBER_RGB, HOT_RED_RGB, (ratio - 0.5) * 2);
+}
+
+/**
+ * Map a buffer/queue length to an integer box count capped at `maxBoxes`.
+ */
+export function queueToUnitCount(
+  queue: number,
+  capacity: number,
+  maxBoxes: number
+): number {
+  if (
+    !Number.isFinite(queue) ||
+    !Number.isFinite(capacity) ||
+    !Number.isFinite(maxBoxes) ||
+    capacity <= 0 ||
+    maxBoxes <= 0 ||
+    queue <= 0
+  ) {
+    return 0;
+  }
+  const capBoxes = Math.max(0, Math.floor(maxBoxes));
+  const ratio = clamp01(queue / capacity);
+  return Math.round(ratio * capBoxes);
+}
+
+/**
+ * Map overall trust status (`Pass`, `Warn`, `Block`) to a floor ring hex colour.
+ */
+export function trustToRingColor(status: string): string {
+  return TRUST_RING_COLORS[status.trim().toLowerCase()] ?? FAULT_SLATE_HEX;
+}
+
+/**
+ * Map gate verdict (`pass`/`green`, `warning`/`amber`, `blocked`/`red`) to hex.
+ */
+export function verdictToColor(verdict: string): string {
+  return VERDICT_COLORS[verdict.trim().toLowerCase()] ?? FAULT_SLATE_HEX;
+}
+
+/**
+ * Map electricity tariff tier (`off_peak`, `mid`, `peak`) to a floor strip hex colour.
+ */
+export function tariffTierToColor(tier: string): string {
+  return TARIFF_TIER_COLORS[tier.trim().toLowerCase()] ?? FAULT_SLATE_HEX;
+}
+
+/**
+ * Scale wear index into `[0, 1]` for indicator bar height.
+ */
+export function wearToBarHeight(
+  wear: number,
+  wearMin = 0,
+  wearMax = 1
+): number {
+  if (
+    !Number.isFinite(wear) ||
+    !Number.isFinite(wearMin) ||
+    !Number.isFinite(wearMax) ||
+    wearMax <= wearMin
+  ) {
+    return 0;
+  }
+  return clamp01((wear - wearMin) / (wearMax - wearMin));
+}
+
+/**
+ * Return true when `bufferLevel / capacity >= threshold`.
+ */
+export function shouldPulse(
+  bufferLevel: number,
+  capacity: number,
+  threshold: number
+): boolean {
+  if (
+    !Number.isFinite(bufferLevel) ||
+    !Number.isFinite(capacity) ||
+    !Number.isFinite(threshold) ||
+    capacity <= 0 ||
+    bufferLevel < 0 ||
+    threshold < 0
+  ) {
+    return false;
+  }
+  return bufferLevel / capacity >= threshold - 1e-12;
+}

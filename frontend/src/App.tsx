@@ -591,6 +591,13 @@ export const App: React.FC = () => {
               summary={stateData?.snapshot_summary ?? null}
               frames={liveFrames}
               rHistory={rHistory}
+              overallTrustStatus={displayOverallStatus}
+              trustPolicyReason={displayPolicyReason}
+              sensorHealth={stateData?.sensor_health ?? null}
+              activeGateResult={activeGateResult}
+              runResponse={runResponse}
+              progress={progress}
+              running={running}
             />
           </div>
 
