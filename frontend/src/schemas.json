@@ -5932,6 +5932,18 @@
           },
           "title": "Notes",
           "type": "array"
+        },
+        "sections": {
+          "additionalProperties": true,
+          "title": "Sections",
+          "type": "object"
+        },
+        "limitations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Limitations",
+          "type": "array"
         }
       },
       "required": [

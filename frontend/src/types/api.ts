@@ -299,6 +299,13 @@ export interface ValidationCheckItem {
   note: string;
 }
 
+export interface ValidationSectionPayload {
+  method: string;
+  n: number;
+  seed: number;
+  measured: Record<string, unknown>;
+}
+
 export interface ValidationResults {
   generated_at_tick: number;
   checks: ValidationCheckItem[];
@@ -309,6 +316,8 @@ export interface ValidationResults {
   number_guard_valid_pass_rate: number | null;
   number_guard_invalid_reject_rate: number | null;
   notes: string[];
+  sections?: Record<string, ValidationSectionPayload>;
+  limitations?: string[];
 }
 
 export interface TelemetryFrame {

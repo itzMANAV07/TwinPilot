@@ -26,7 +26,7 @@ from backend.api.models import (
     RecalibrateRequest,
     ShockRequest,
 )
-from backend.api.validation import compute_validation_results
+from backend.api.validation import compute_validation_results, load_validation_results
 from backend.config import (
     API_CORS_ORIGINS,
     API_TITLE,
@@ -920,11 +920,15 @@ def create_app(
 
     @app.get("/validation/results", response_model=ValidationResults)
     async def get_validation_results() -> ValidationResults:
-        """Return measured verification and calibration validation summary."""
+        """Serve measured validation results from data/validation_results.json or compute dynamically."""
         if runtime.validation_cache is None:
-            runtime.validation_cache = await asyncio.to_thread(
-                compute_validation_results, current_tick=runtime.twin_state.tick
-            )
+            persisted = load_validation_results()
+            if persisted is not None:
+                runtime.validation_cache = persisted
+            else:
+                runtime.validation_cache = await asyncio.to_thread(
+                    compute_validation_results, current_tick=runtime.twin_state.tick
+                )
         return runtime.validation_cache
 
     @app.post("/telemetry")

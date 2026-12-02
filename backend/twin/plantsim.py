@@ -161,10 +161,25 @@ class PlantSim:
         """Toggle the plant chiller state."""
         self._chiller_on = chiller_on
 
-    def inject_drift(self) -> None:
-        """Inject press drift per SPEC 3.7: wear multiplier x1.4, temp bias +4 C."""
-        self._true_wear_mult[ASSET_PRS1] *= INJECT_DRIFT_WEAR_MULT_FACTOR
-        self._true_temp_bias_c[ASSET_PRS1] += INJECT_DRIFT_TEMP_BIAS_ADD_C
+    def inject_drift(
+        self,
+        *,
+        temp_bias_add_c: float | None = None,
+        wear_mult_factor: float | None = None,
+    ) -> None:
+        """Inject press drift per SPEC 3.7 (default wear multiplier x1.4, temp bias +4 C)."""
+        bias_delta = (
+            INJECT_DRIFT_TEMP_BIAS_ADD_C
+            if temp_bias_add_c is None
+            else float(temp_bias_add_c)
+        )
+        wear_factor = (
+            INJECT_DRIFT_WEAR_MULT_FACTOR
+            if wear_mult_factor is None
+            else float(wear_mult_factor)
+        )
+        self._true_wear_mult[ASSET_PRS1] *= wear_factor
+        self._true_temp_bias_c[ASSET_PRS1] += bias_delta
         self._drift_injected = True
         if self._drift_tick is None:
             self._drift_tick = self._tick

@@ -35,6 +35,7 @@ from backend.config import (
     TEMP_GATE_BLOCK_SPEED,
     TEMP_GATE_PASS_SPEED,
     TEMP_LIMIT_C,
+    VALIDATION_RESULTS_PATH,
     WEAR_EA_OVER_R_K,
 )
 from backend.llm.numberguard import check_explanation_numbers
@@ -63,6 +64,20 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 def _resolve_repo_path(rel_or_abs: str) -> Path:
     path = Path(rel_or_abs)
     return path if path.is_absolute() else PROJECT_ROOT / path
+
+
+def load_validation_results(
+    path: str | Path = VALIDATION_RESULTS_PATH,
+) -> ValidationResults | None:
+    """Load persisted validation JSON and validate strictly against ValidationResults."""
+    resolved = path if isinstance(path, Path) and path.is_absolute() else _resolve_repo_path(str(path))
+    if not resolved.exists():
+        return None
+    try:
+        raw = json.loads(resolved.read_text(encoding="utf-8"))
+        return ValidationResults.model_validate(raw)
+    except Exception:
+        return None
 
 
 def compute_validation_results(*, current_tick: int = 0) -> ValidationResults:

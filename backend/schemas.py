@@ -7,7 +7,7 @@ approval and a line in CHANGELOG.md.
 from __future__ import annotations
 
 from enum import Enum
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -482,6 +482,8 @@ class ValidationResults(BaseModel):
     number_guard_valid_pass_rate: float | None = None
     number_guard_invalid_reject_rate: float | None = None
     notes: list[str] = Field(default_factory=list)
+    sections: dict[str, Any] = Field(default_factory=dict)
+    limitations: list[str] = Field(default_factory=list)
 
 
 class OptimizeRequest(BaseModel):

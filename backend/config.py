@@ -490,4 +490,29 @@ OPTUNA_OPTIMIZE_SEED: int = 42  # assumption
 OPTUNA_INFEASIBLE_PENALTY: float = 1.0e6  # assumption
 SURROGATE_BREAKDOWN_SCREEN_MARGIN: float = 0.04  # assumption
 
+# ---------------------------------------------------------------------------
+# End-to-end validation harness & measured reporting (Step 10)
+# ---------------------------------------------------------------------------
+VALIDATION_RESULTS_PATH: str = "data/validation_results.json"  # assumption
+VALIDATION_DOCS_PATH: str = "docs/VALIDATION.md"  # assumption
+VALIDATION_CONVERGENCE_COUNTS: tuple[int, ...] = (50, 100, 250, 500)  # assumption
+VALIDATION_CONVERGENCE_SCENARIOS_COUNT: int = 5  # assumption
+VALIDATION_CONVERGENCE_STABILITY_TOL: float = 0.08  # assumption
+VALIDATION_FIDELITY_SCENARIOS_COUNT: int = 30  # assumption
+VALIDATION_FIDELITY_EVAL_RUNS: int = 50  # assumption
+VALIDATION_RELIABILITY_BINS: int = 5  # assumption
+VALIDATION_NOMINAL_INTERVAL_PCT: float = 80.0  # assumption
+VALIDATION_LATENCY_COLD_REPEATS: int = 2  # assumption
+VALIDATION_LATENCY_WARM_REPEATS: int = 8  # assumption
+VALIDATION_ABLATION_SCENARIOS_COUNT: int = 20  # assumption
+VALIDATION_ABLATION_EVAL_RUNS: int = 100  # assumption
+VALIDATION_DRIFT_MAGNITUDES_C: tuple[float, ...] = (0.0, 0.5, 1.0, 2.0, 4.0)  # assumption
+VALIDATION_ERROR_THRESHOLD_FRAC: float = 0.15  # assumption
+VALIDATION_DRIFT_MONITOR_TICKS: int = 2880  # assumption
+VALIDATION_MAX_BUDGET_S: float = 600.0  # assumption
+VALIDATION_FIDELITY_SEED_OFFSET: int = 10000  # assumption
+VALIDATION_PLANT_MC_SEED_OFFSET: int = 20000  # assumption
+VALIDATION_ABLATION_SEED_OFFSET: int = 30000  # assumption
+
+
 

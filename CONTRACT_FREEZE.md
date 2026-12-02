@@ -33,7 +33,7 @@ This document records the **frozen backend API and schema contract** at the end 
 | `POST` | `/approve` | Enforce safety gate & trust before issue | `ApproveRequest` | Enforces blocking gate rules (`409 SAFETY_GATE_BLOCKED`), trust `Block` (`409 TRUST_BLOCKED`), and `Warn` ack (`409 WARNINGS_NOT_ACKNOWLEDGED`); writes `data/work_orders/{work_order_id}.json`, logs `"approve"`, returns `WorkOrder` |
 | `GET` | `/ledger` | List audit ledger entries | Optional `event_type`, `limit` | `entries` (`entry_id`, `timestamp`, `event_type`, `payload`, `prev_hash`, `hash`), `count`, `security_note` |
 | `GET` | `/ledger/verify` | Verify SHA-256 chain integrity | — | Recomputes full chain from genesis; returns `verified`, `valid`, `checked_entries`, `total_entries`, `first_broken_entry_id`, `reason`, `head_hash`, `security_note` |
-| `GET` | `/validation/results` | Runtime verification & calibration | — | `ValidationResults` (dynamically measured verification/calibration checks, interval coverage, MAE, envelope & number-guard rates) |
+| `GET` | `/validation/results` | Runtime verification & calibration | — | `ValidationResults` (serves measured sections/checks from `data/validation_results.json`, falling back to dynamic checks, interval coverage, MAE, envelope & number-guard rates) |
 | `POST` | `/telemetry` | Optional ESP32 HTTP telemetry adapter | `HttpTelemetryPayload` | Disabled by default (`403 HTTP_TELEMETRY_DISABLED` unless `ENABLE_HTTP_TELEMETRY=true`). Replaces ONLY `PRS1` `temperature` & `vibration` (`422 INVALID_TELEMETRY_ASSET` otherwise). |
 
 ### Telemetry Adapter Status

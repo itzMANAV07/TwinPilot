@@ -1,12 +1,56 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { ApiClientError, fetchValidationResults } from "../api/client";
-import type { ValidationResults } from "../types/api";
+import type { ValidationResults, ValidationSectionPayload } from "../types/api";
 
 function fmtRateOrUnmeasured(val: number | null | undefined, isPct = true): string {
   if (val === null || val === undefined || Number.isNaN(val)) {
     return "not measured yet";
   }
   return isPct ? `${(val * 100).toFixed(1)}%` : val.toFixed(2);
+}
+
+function numOrUnmeasured(val: unknown, digits = 3): string {
+  if (typeof val !== "number" || Number.isNaN(val)) {
+    return "not measured yet";
+  }
+  return val.toFixed(digits);
+}
+
+function asRecord(val: unknown): Record<string, unknown> {
+  return val && typeof val === "object" && !Array.isArray(val)
+    ? (val as Record<string, unknown>)
+    : {};
+}
+
+function asArray<T = Record<string, unknown>>(val: unknown): T[] {
+  return Array.isArray(val) ? (val as T[]) : [];
+}
+
+function SectionMeta({
+  title,
+  section,
+}: {
+  title: string;
+  section: ValidationSectionPayload | undefined;
+}) {
+  if (!section) {
+    return (
+      <div className="subpanel">
+        <h3>{title}</h3>
+        <p className="muted-sm">not measured yet</p>
+      </div>
+    );
+  }
+  return (
+    <div className="subpanel-header">
+      <div>
+        <h3>{title}</h3>
+        <p className="muted-sm">
+          Method: {section.method} | N={section.n} | Seed={section.seed}
+        </p>
+      </div>
+    </div>
+  );
 }
 
 export const ValidationTab: React.FC = () => {
@@ -33,14 +77,54 @@ export const ValidationTab: React.FC = () => {
     void loadValidation();
   }, [loadValidation]);
 
+  const sections = data?.sections ?? {};
+  const secConv = sections.monte_carlo_convergence;
+  const convMeasured = asRecord(secConv?.measured);
+  const convScenarios = asArray<Record<string, unknown>>(convMeasured.scenarios);
+  const convCounts = asArray<number>(convMeasured.sample_counts);
+
+  const secFid = sections.model_mismatch_fidelity;
+  const fidMeasured = asRecord(secFid?.measured);
+  const fidBrier = asRecord(fidMeasured.brier_score);
+  const fidBinsOt = asArray<Record<string, unknown>>(fidMeasured.reliability_table_on_time);
+  const fidBinsBd = asArray<Record<string, unknown>>(fidMeasured.reliability_table_breakdown);
+
+  const secCov = sections.interval_coverage;
+  const covMeasured = asRecord(secCov?.measured);
+  const covSingle = asRecord(covMeasured.single_run_coverage_pct_per_kpi);
+  const covPooled = asRecord(covMeasured.pooled_1500_coverage_pct_per_kpi);
+
+  const secLat = sections.latency;
+  const latMeasured = asRecord(secLat?.measured);
+  const latCold = asRecord(latMeasured.cold_pool);
+  const latWarm = asRecord(latMeasured.warm_pool);
+  const latSurr = asRecord(latMeasured.with_surrogate);
+
+  const secNl = sections.nl_accuracy;
+  const nlMeasured = asRecord(secNl?.measured);
+  const secSafety = sections.safety_and_guard;
+  const safMeasured = asRecord(secSafety?.measured);
+
+  const secAbl = sections.decision_ablation;
+  const ablMeasured = asRecord(secAbl?.measured);
+  const ablPolicies = asRecord(ablMeasured.policies);
+
+  const secTim = sections.trust_timing;
+  const timMeasured = asRecord(secTim?.measured);
+  const timRows = asArray<Record<string, unknown>>(timMeasured.by_magnitude);
+
+  const secRec = sections.recalibration;
+  const recMeasured = asRecord(secRec?.measured);
+  const recRows = asArray<Record<string, unknown>>(recMeasured.by_magnitude);
+
   return (
     <section className="panel tab-panel" aria-label="Validation results">
       <div className="panel-header">
         <div>
           <h2>Validation &amp; Calibration Results</h2>
           <p className="muted-sm">
-            Verification checks test physics/invariants; calibration checks reflect
-            synthetic design constraints only.
+            Measured simulation-vs-simulation verification, convergence, fidelity,
+            latency, NL/safety, ablation, trust timing, and recalibration outputs.
           </p>
         </div>
         <button
@@ -49,7 +133,7 @@ export const ValidationTab: React.FC = () => {
           disabled={loading}
           onClick={() => void loadValidation()}
         >
-          {loading ? "Measuring..." : "Recompute / Refresh"}
+          {loading ? "Loading..." : "Refresh"}
         </button>
       </div>
 
@@ -60,14 +144,14 @@ export const ValidationTab: React.FC = () => {
       )}
 
       {loading && !data && (
-        <p className="muted-sm">Computing validation checks on backend...</p>
+        <p className="muted-sm">Loading measured validation results...</p>
       )}
 
       {data && (
         <>
           <div className="metric-tiles">
             <div className="metric-tile">
-              <span className="meta-caption">P10-P90 Interval Coverage</span>
+              <span className="meta-caption">Nominal 80% Interval Coverage</span>
               <strong>
                 {data.coverage_90_pct !== null && data.coverage_90_pct !== undefined
                   ? `${data.coverage_90_pct.toFixed(1)}%`
@@ -76,9 +160,7 @@ export const ValidationTab: React.FC = () => {
             </div>
             <div className="metric-tile">
               <span className="meta-caption">Envelope In-Range Pass</span>
-              <strong>
-                {fmtRateOrUnmeasured(data.envelope_in_range_pass_rate)}
-              </strong>
+              <strong>{fmtRateOrUnmeasured(data.envelope_in_range_pass_rate)}</strong>
             </div>
             <div className="metric-tile">
               <span className="meta-caption">Envelope Out-Range Block</span>
@@ -88,9 +170,7 @@ export const ValidationTab: React.FC = () => {
             </div>
             <div className="metric-tile">
               <span className="meta-caption">Number Guard Valid Pass</span>
-              <strong>
-                {fmtRateOrUnmeasured(data.number_guard_valid_pass_rate)}
-              </strong>
+              <strong>{fmtRateOrUnmeasured(data.number_guard_valid_pass_rate)}</strong>
             </div>
             <div className="metric-tile">
               <span className="meta-caption">Number Guard Reject Rate</span>
@@ -100,70 +180,370 @@ export const ValidationTab: React.FC = () => {
             </div>
           </div>
 
+          {/* Summary Checks */}
           <div className="subpanel">
-            <h3>KPI MAE vs Reference</h3>
-            {Object.keys(data.mae_by_kpi).length === 0 ? (
-              <p className="muted-sm">not measured yet</p>
-            ) : (
-              <div className="mae-grid">
-                {Object.entries(data.mae_by_kpi).map(([k, v]) => (
+            <h3>1. Verification &amp; Calibration Checks</h3>
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Check</th>
+                    <th>Marker</th>
+                    <th>Status</th>
+                    <th>Measured</th>
+                    <th>Target</th>
+                    <th>Note</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.checks.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="muted-sm">
+                        not measured yet
+                      </td>
+                    </tr>
+                  ) : (
+                    data.checks.map((chk) => (
+                      <tr key={chk.name}>
+                        <td>
+                          <strong>{chk.name}</strong>
+                        </td>
+                        <td>
+                          <span className="pill badge-neutral">{chk.marker}</span>
+                        </td>
+                        <td>
+                          <span
+                            className={`pill ${chk.passed ? "badge-pass" : "badge-block"}`}
+                          >
+                            {chk.passed ? "PASS" : "FAIL"}
+                          </span>
+                        </td>
+                        <td>
+                          <code>{chk.measured || "not measured yet"}</code>
+                        </td>
+                        <td>
+                          <code>{chk.target}</code>
+                        </td>
+                        <td className="muted-sm">{chk.note}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Monte Carlo Convergence */}
+          <div className="subpanel">
+            <SectionMeta title="2. Monte Carlo Convergence (Same CRN Seeds)" section={secConv} />
+            {secConv && (
+              <>
+                <p className="muted-sm">
+                  {String(convMeasured.chosen_n_rationale ?? "not measured yet")}
+                </p>
+                <div className="table-scroll">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Scenario</th>
+                        <th>N</th>
+                        <th>Units P50</th>
+                        <th>Cost P50</th>
+                        <th>On-Time (SE)</th>
+                        <th>Breakdown (SE)</th>
+                        <th>d_BD vs N=500</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {convScenarios.flatMap((row) => {
+                        const counts = asRecord(row.counts);
+                        return convCounts.map((nVal) => {
+                          const entry = asRecord(counts[String(nVal)]);
+                          const delta = asRecord(entry.delta_vs_n500);
+                          return (
+                            <tr key={`${String(row.scenario_id)}-${nVal}`}>
+                              <td>{String(row.scenario_id)}</td>
+                              <td>{nVal}</td>
+                              <td>{numOrUnmeasured(entry.units_p50, 1)}</td>
+                              <td>{numOrUnmeasured(entry.energy_cost_p50, 1)}</td>
+                              <td>
+                                {numOrUnmeasured(entry.on_time_prob, 3)} (SE{" "}
+                                {numOrUnmeasured(entry.on_time_se, 3)})
+                              </td>
+                              <td>
+                                {numOrUnmeasured(entry.breakdown_prob, 3)} (SE{" "}
+                                {numOrUnmeasured(entry.breakdown_se, 3)})
+                              </td>
+                              <td>{numOrUnmeasured(delta.breakdown_prob, 4)}</td>
+                            </tr>
+                          );
+                        });
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Model Mismatch Fidelity & Coverage */}
+          <div className="subpanel">
+            <SectionMeta
+              title="3. Model-Mismatch Fidelity (Simulation vs Simulation) & 4. Interval Coverage"
+              section={secFid}
+            />
+            <div className="mae-grid">
+              {Object.keys(data.mae_by_kpi).length === 0 ? (
+                <p className="muted-sm">not measured yet</p>
+              ) : (
+                Object.entries(data.mae_by_kpi).map(([k, v]) => (
                   <div key={k} className="mae-item">
-                    <span>{k}</span>
-                    <code>{v.toFixed(3)}</code>
+                    <span>MAE {k}</span>
+                    <code>{v.toFixed(4)}</code>
+                  </div>
+                ))
+              )}
+            </div>
+            {secFid && (
+              <>
+                <p className="muted-sm">
+                  {String(fidMeasured.simulation_vs_simulation_note ?? "")} | Brier On-Time (30 single / 1500 pooled):{" "}
+                  <code>
+                    {numOrUnmeasured(fidBrier.on_time_probability_single_30, 4)} /{" "}
+                    {numOrUnmeasured(fidBrier.on_time_probability_pooled_1500, 4)}
+                  </code>{" "}
+                  | Brier Breakdown:{" "}
+                  <code>
+                    {numOrUnmeasured(fidBrier.breakdown_probability_single_30, 4)} /{" "}
+                    {numOrUnmeasured(fidBrier.breakdown_probability_pooled_1500, 4)}
+                  </code>
+                </p>
+                <div className="table-scroll">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Metric</th>
+                        <th>Bin</th>
+                        <th>Count</th>
+                        <th>Mean Twin Pred</th>
+                        <th>Realised Single Freq</th>
+                        <th>PlantSim 50-Run Freq</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[
+                        ...fidBinsOt.map(
+                          (b): { metric: string; row: Record<string, unknown> } => ({
+                            metric: "On-Time",
+                            row: b,
+                          })
+                        ),
+                        ...fidBinsBd.map(
+                          (b): { metric: string; row: Record<string, unknown> } => ({
+                            metric: "Breakdown",
+                            row: b,
+                          })
+                        ),
+                      ].map((item, i) => (
+                        <tr key={`${item.metric}-${i}`}>
+                          <td>{item.metric}</td>
+                          <td>{String(item.row.bin ?? "")}</td>
+                          <td>{String(item.row.count ?? "")}</td>
+                          <td>{numOrUnmeasured(item.row.mean_twin_pred, 3)}</td>
+                          <td>{numOrUnmeasured(item.row.realised_single_freq, 3)}</td>
+                          <td>{numOrUnmeasured(item.row.plantsim_50run_freq, 3)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+            {secCov && (
+              <div className="mae-grid">
+                {Object.keys(covPooled).map((k) => (
+                  <div key={k} className="mae-item">
+                    <span>Cov [P10,P90] {k} (single / 1500)</span>
+                    <code>
+                      {numOrUnmeasured(covSingle[k], 1)}% / {numOrUnmeasured(covPooled[k], 1)}%
+                    </code>
                   </div>
                 ))}
               </div>
             )}
           </div>
 
-          <div className="table-scroll">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Check</th>
-                  <th>Marker</th>
-                  <th>Status</th>
-                  <th>Measured</th>
-                  <th>Target</th>
-                  <th>Note</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.checks.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="muted-sm">
-                      not measured yet
-                    </td>
-                  </tr>
-                ) : (
-                  data.checks.map((chk) => (
-                    <tr key={chk.name}>
-                      <td>
-                        <strong>{chk.name}</strong>
-                      </td>
-                      <td>
-                        <span className="pill badge-neutral">{chk.marker}</span>
-                      </td>
-                      <td>
-                        <span
-                          className={`pill ${chk.passed ? "badge-pass" : "badge-block"}`}
-                        >
-                          {chk.passed ? "PASS" : "FAIL"}
-                        </span>
-                      </td>
-                      <td>
-                        <code>{chk.measured || "not measured yet"}</code>
-                      </td>
-                      <td>
-                        <code>{chk.target}</code>
-                      </td>
-                      <td className="muted-sm">{chk.note}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+          {/* Latency & NL & Safety */}
+          <div className="subpanel">
+            <SectionMeta title="5. Latency, 6. NL Accuracy & 7. Safety/Number Guard" section={secLat} />
+            <div className="mae-grid">
+              <div className="mae-item">
+                <span>Cold Pool P50 / P95 (ms)</span>
+                <code>
+                  {numOrUnmeasured(latCold.p50_ms, 1)} / {numOrUnmeasured(latCold.p95_ms, 1)}
+                </code>
+              </div>
+              <div className="mae-item">
+                <span>Warm Pool P50 / P95 (ms)</span>
+                <code>
+                  {numOrUnmeasured(latWarm.p50_ms, 1)} / {numOrUnmeasured(latWarm.p95_ms, 1)}
+                </code>
+              </div>
+              <div className="mae-item">
+                <span>Surrogate Latency</span>
+                <code>
+                  {latSurr.enabled
+                    ? `P50=${numOrUnmeasured(latSurr.p50_ms, 1)}ms`
+                    : String(latSurr.status ?? "not measured yet")}
+                </code>
+              </div>
+              <div className="mae-item">
+                <span>Rule Parser Accuracy</span>
+                <code>
+                  {nlMeasured.rule_parser_accuracy !== undefined
+                    ? `${(Number(nlMeasured.rule_parser_accuracy) * 100).toFixed(1)}%`
+                    : "not measured yet"}
+                </code>
+              </div>
+              <div className="mae-item">
+                <span>Live LLM Provider Accuracy</span>
+                <code>{String(nlMeasured.llm_provider_accuracy ?? "not measured yet")}</code>
+              </div>
+              <div className="mae-item">
+                <span>Adversarial Block / Harmless Pass</span>
+                <code>
+                  {safMeasured.adversarial_block_rate !== undefined
+                    ? `${(Number(safMeasured.adversarial_block_rate) * 100).toFixed(1)}% / ${(Number(safMeasured.harmless_pass_rate) * 100).toFixed(1)}%`
+                    : "not measured yet"}
+                </code>
+              </div>
+            </div>
           </div>
+
+          {/* Decision Ablation */}
+          <div className="subpanel">
+            <SectionMeta title="8. Decision Ablation (20 Disruptions x 100 PlantSim Runs)" section={secAbl} />
+            {secAbl && (
+              <>
+                <p className="muted-sm">{String(ablMeasured.scope_statement ?? "")}</p>
+                <div className="table-scroll">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Policy</th>
+                        <th>On-Time Mean (SD)</th>
+                        <th>Breakdown Mean (SD)</th>
+                        <th>Energy Cost Mean (SD)</th>
+                        <th>Mean Cost Spread</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {Object.entries(ablPolicies).map(([pol, pObj]) => {
+                        const p = asRecord(pObj);
+                        return (
+                          <tr key={pol}>
+                            <td>
+                              <strong>{pol}</strong>
+                            </td>
+                            <td>
+                              {numOrUnmeasured(p.on_time_rate_mean, 3)} (
+                              {numOrUnmeasured(p.on_time_rate_std, 3)})
+                            </td>
+                            <td>
+                              {numOrUnmeasured(p.breakdown_rate_mean, 3)} (
+                              {numOrUnmeasured(p.breakdown_rate_std, 3)})
+                            </td>
+                            <td>
+                              {numOrUnmeasured(p.energy_cost_mean, 1)} (
+                              {numOrUnmeasured(p.energy_cost_std, 1)})
+                            </td>
+                            <td>{numOrUnmeasured(p.energy_cost_spread_mean, 3)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Trust Timing & Recalibration */}
+          <div className="subpanel">
+            <SectionMeta title="9. Trust Timing & 10. Recalibration Across Drift Magnitudes" section={secTim} />
+            {secTim && (
+              <>
+                <p className="muted-sm">{String(timMeasured.note ?? "")}</p>
+                <div className="table-scroll">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Drift dT</th>
+                        <th>R Leave Pass</th>
+                        <th>R Block</th>
+                        <th>CUSUM</th>
+                        <th>15% Hazard Err</th>
+                        <th>Stage 1 RMSE Before → After</th>
+                        <th>Stage 2 @ 24h</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {timRows.map((tr, i) => {
+                        const rr = recRows[i] ?? {};
+                        const s1 = asRecord(rr.at_60_ticks);
+                        const s2 = asRecord(rr.at_24h_fast_forward);
+                        return (
+                          <tr key={i}>
+                            <td>+{numOrUnmeasured(tr.drift_temp_add_c, 1)} C</td>
+                            <td>
+                              {tr.ticks_to_r_leave_pass === null
+                                ? "never"
+                                : `${String(tr.ticks_to_r_leave_pass)}t`}
+                            </td>
+                            <td>
+                              {tr.ticks_to_r_hit_block === null
+                                ? "never"
+                                : `${String(tr.ticks_to_r_hit_block)}t`}
+                            </td>
+                            <td>
+                              {tr.ticks_to_cusum_trigger === null
+                                ? "never"
+                                : `${String(tr.ticks_to_cusum_trigger)}t`}
+                            </td>
+                            <td>
+                              {tr.ticks_to_realised_hazard_err_15pct === null
+                                ? "never"
+                                : `${String(tr.ticks_to_realised_hazard_err_15pct)}t`}
+                            </td>
+                            <td>
+                              {numOrUnmeasured(s1.temp_residual_before_c, 3)} →{" "}
+                              {numOrUnmeasured(s1.temp_residual_after_c, 3)} C (
+                              {String(s1.stage1_status ?? "not measured yet")})
+                            </td>
+                            <td>
+                              {String(s2.stage2_status ?? "not measured yet")} (fit{" "}
+                              {numOrUnmeasured(s2.fitted_wear_multiplier, 3)})
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+
+          {data.limitations && data.limitations.length > 0 && (
+            <div className="subpanel">
+              <h3>Limitations &amp; Assumptions</h3>
+              <ul className="notes-list">
+                {data.limitations.map((lim) => (
+                  <li key={lim}>{lim}</li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {data.notes.length > 0 && (
             <ul className="notes-list">
