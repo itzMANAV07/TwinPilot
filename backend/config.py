@@ -252,7 +252,12 @@ TAG_PHYSICAL_RANGES: dict[str, tuple[float, float]] = {
 }  # assumption
 
 SENSOR_SPIKE_SIGMA: float = 6.0  # assumption
+SENSOR_FAULT_SPIKE_SIGMAS: float = 10.0  # assumption
 SENSOR_STUCK_MIN_STD: float = 1e-6  # assumption
+POWER_MEAS_NOISE_REL: float = 0.02  # assumption
+PLANTSIM_SEED: int = 101  # assumption
+WATCH_TELEMETRY_DEFAULT_TICKS: int = 20  # assumption
+TWIN_PREDICT_HORIZON_TICKS: int = 30  # assumption
 
 STALE_TICKS: int = 10  # assumption
 RING_BUFFER_LENGTH: int = 1440  # assumption

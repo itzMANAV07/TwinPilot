@@ -196,6 +196,106 @@ def get_tariff_rate_per_kwh(clock_min: int) -> float:
     return TARIFF_BANDS[0].rate_per_kwh
 
 
+def _require_cycle_time(asset_id: str) -> float:
+    """Return configured cycle time (min/unit) for a production asset."""
+    cycle = ASSET_TABLE[asset_id].cycle_time_min
+    if cycle is None or cycle <= 0.0:
+        raise ValueError(f"Asset {asset_id} has no valid cycle_time_min.")
+    return cycle
+
+
+@dataclass
+class CellFlowState:
+    """Discrete 1-minute buffer flow state shared by PlantSim and TwinModel lookahead."""
+
+    buf_cnc_prs: int = 4
+    buf_prs_cnv: int = 0
+    cnc_prog: float = 0.0
+    prs_prog: float = 0.0
+    cnv_prog: float = 0.0
+    prs_has_part: bool = True
+    cnv_has_part: bool = False
+
+    def clone(self) -> CellFlowState:
+        """Return an independent copy of the buffer flow state."""
+        return CellFlowState(
+            buf_cnc_prs=self.buf_cnc_prs,
+            buf_prs_cnv=self.buf_prs_cnv,
+            cnc_prog=self.cnc_prog,
+            prs_prog=self.prs_prog,
+            cnv_prog=self.cnv_prog,
+            prs_has_part=self.prs_has_part,
+            cnv_has_part=self.cnv_has_part,
+        )
+
+
+def step_cell_flow(
+    flow: CellFlowState, speed: float, cycle_factor: float
+) -> dict[str, float]:
+    """Advance discrete buffer/unit progress by 1 tick and return active asset speeds."""
+    cnc_rate = speed / (_require_cycle_time(ASSET_CNC1) * cycle_factor)
+    prs_rate = speed / (_require_cycle_time(ASSET_PRS1) * cycle_factor)
+    cnv_rate = speed / (_require_cycle_time(ASSET_CNV1) * cycle_factor)
+
+    # 1. CNC1: processes unit and deposits into buf_cnc_prs when space exists.
+    if flow.cnc_prog < 1.0:
+        cnc_s = speed
+        flow.cnc_prog += cnc_rate
+    else:
+        cnc_s = 0.0
+    if flow.cnc_prog >= 1.0 and flow.buf_cnc_prs < BUFFER_CAPACITY_UNITS:
+        flow.buf_cnc_prs += 1
+        flow.cnc_prog -= 1.0
+        if cnc_s == 0.0:
+            cnc_s = speed
+
+    # 2. PRS1: pulls from buf_cnc_prs, processes, deposits into buf_prs_cnv.
+    if not flow.prs_has_part and flow.buf_cnc_prs > 0:
+        flow.buf_cnc_prs -= 1
+        flow.prs_has_part = True
+        flow.prs_prog = 0.0
+    if flow.prs_has_part:
+        if flow.prs_prog < 1.0:
+            prs_s = speed
+            flow.prs_prog += prs_rate
+        else:
+            prs_s = 0.0
+        if flow.prs_prog >= 1.0 and flow.buf_prs_cnv < BUFFER_CAPACITY_UNITS:
+            flow.buf_prs_cnv += 1
+            if flow.buf_cnc_prs > 0:
+                flow.buf_cnc_prs -= 1
+                flow.prs_prog -= 1.0
+            else:
+                flow.prs_has_part = False
+                flow.prs_prog = 0.0
+    else:
+        prs_s = 0.0
+
+    # 3. CNV1: pulls from buf_prs_cnv, processes, exits cell.
+    if not flow.cnv_has_part and flow.buf_prs_cnv > 0:
+        flow.buf_prs_cnv -= 1
+        flow.cnv_has_part = True
+        flow.cnv_prog = 0.0
+    if flow.cnv_has_part:
+        cnv_s = speed
+        flow.cnv_prog += cnv_rate
+        if flow.cnv_prog >= 1.0:
+            if flow.buf_prs_cnv > 0:
+                flow.buf_prs_cnv -= 1
+                flow.cnv_prog -= 1.0
+            else:
+                flow.cnv_has_part = False
+                flow.cnv_prog = 0.0
+    else:
+        cnv_s = 0.0
+
+    return {
+        ASSET_CNC1: cnc_s,
+        ASSET_PRS1: prs_s,
+        ASSET_CNV1: cnv_s,
+    }
+
+
 def _build_tariff_schedule(start_clock_min: int, horizon_ticks: int) -> np.ndarray:
     """Precompute per-tick tariff rate array for fast energy cost accumulation."""
     hours = (
