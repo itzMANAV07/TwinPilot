@@ -1,4 +1,4 @@
-import React from "react";
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   CartesianGrid,
   Line,
@@ -9,19 +9,60 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import type { Plant3DProps } from "../plant3d/Plant3D";
+import { Plant3DBoundary } from "../plant3d/Plant3DBoundary";
+import { useFpsGuard } from "../plant3d/useFpsGuard";
+import { isNo3dRequested, isWebGLAvailable } from "../plant3d/webgl";
 import type {
   AssetId,
+  GateResult,
+  OverallTrustStatus,
+  ProgressResponse,
   ResidualPoint,
+  RunResponse,
+  SensorHealth,
   SnapshotSummary,
   TelemetryFrame,
   TwinSnapshot,
 } from "../types/api";
+
+const ENABLE_3D_BUILD = import.meta.env.VITE_ENABLE_3D !== "false";
+
+let lazyChunkErrorHandler: ((reason: string) => void) | null = null;
+
+const LazyPlant3D = ENABLE_3D_BUILD
+  ? React.lazy(() =>
+      import("../plant3d/Plant3D")
+        .then((mod) => {
+          if (!mod || typeof mod.default !== "function") {
+            throw new Error("3D module missing default component.");
+          }
+          return mod;
+        })
+        .catch((err: unknown) => {
+          const reason =
+            err instanceof Error && err.message
+              ? err.message
+              : "Failed to load 3D view chunk.";
+          lazyChunkErrorHandler?.(reason);
+          const ChunkErrorNoop: React.FC<Plant3DProps> = () => null;
+          return { default: ChunkErrorNoop };
+        })
+    )
+  : null;
 
 interface PlantMonitorProps {
   snapshot: TwinSnapshot | null;
   summary: SnapshotSummary | null;
   frames: Partial<Record<AssetId, TelemetryFrame>>;
   rHistory: ResidualPoint[];
+  overallTrustStatus?: OverallTrustStatus;
+  trustPolicyReason?: string;
+  sensorHealth?: SensorHealth | null;
+  activeGateResult?: GateResult | null;
+  runResponse?: RunResponse | null;
+  progress?: ProgressResponse | null;
+  running?: boolean;
 }
 
 function fmtNum(val: number | null | undefined, digits = 1): string {
@@ -71,7 +112,57 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = ({
   summary,
   frames,
   rHistory,
+  overallTrustStatus = "Pass",
+  trustPolicyReason = "",
+  sensorHealth = null,
+  activeGateResult = null,
+  runResponse = null,
+  progress = null,
+  running = false,
 }) => {
+  const [no3d] = useState<boolean>(() =>
+    ENABLE_3D_BUILD ? isNo3dRequested() : true
+  );
+  const [webglAvailable] = useState<boolean>(() =>
+    ENABLE_3D_BUILD && !isNo3dRequested() ? isWebGLAvailable() : false
+  );
+  const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
+  const [chunkFailed, setChunkFailed] = useState(false);
+  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
+
+  const handle3DFallback = useCallback((reason: string, markChunkFailed = false) => {
+    if (markChunkFailed) {
+      setChunkFailed(true);
+    }
+    setViewMode("2d");
+    setFallbackNotice(`Switched back to 2D: ${reason}`);
+  }, []);
+
+  const chunkErrorRef = useRef(handle3DFallback);
+  chunkErrorRef.current = handle3DFallback;
+
+  useEffect(() => {
+    lazyChunkErrorHandler = (reason: string) => {
+      chunkErrorRef.current(reason, true);
+    };
+    return () => {
+      lazyChunkErrorHandler = null;
+    };
+  }, []);
+
+  useFpsGuard({
+    active: ENABLE_3D_BUILD && !no3d && viewMode === "3d",
+    minFps: 20,
+    sustainedMs: 3000,
+    onLowFps: (fps) => {
+      handle3DFallback(
+        `3D frame rate stayed below 20 FPS (${fps.toFixed(1)} FPS for 3s).`
+      );
+    },
+  });
+
+  const show3DToggle = ENABLE_3D_BUILD && !no3d;
+
   const cnc = frames.CNC1;
   const prs = frames.PRS1;
   const cnv = frames.CNV1;
@@ -150,11 +241,66 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = ({
     <section className="panel plant-panel" aria-label="Live plant telemetry">
       <div className="panel-header">
         <h2>Live Cell Telemetry (Read-Only)</h2>
-        <span className="muted-sm">
-          Order: {summary?.order_quantity ?? snapshot?.order_quantity ?? "--"} units
-          {" · "}Amb: {fmtNum(ambientC, 1)} °C
-        </span>
+        <div className="inline-badges">
+          <span className="muted-sm">
+            Order: {summary?.order_quantity ?? snapshot?.order_quantity ?? "--"} units
+            {" · "}Amb: {fmtNum(ambientC, 1)} °C
+          </span>
+          {show3DToggle && (
+            <div className="tab-nav" role="group" aria-label="Plant view mode">
+              <button
+                type="button"
+                className={`tab-btn ${viewMode === "2d" ? "active" : ""}`}
+                style={{ padding: "2px 10px", fontSize: "0.75rem" }}
+                onClick={() => setViewMode("2d")}
+              >
+                2D
+              </button>
+              <button
+                type="button"
+                className={`tab-btn ${viewMode === "3d" ? "active" : ""}`}
+                style={{ padding: "2px 10px", fontSize: "0.75rem" }}
+                disabled={!webglAvailable || chunkFailed}
+                title={
+                  !webglAvailable
+                    ? "WebGL unavailable in this browser"
+                    : "Switch to optional 3D cell visualization"
+                }
+                onClick={() => {
+                  setFallbackNotice(null);
+                  setViewMode("3d");
+                }}
+              >
+                3D
+              </button>
+            </div>
+          )}
+        </div>
       </div>
+
+      {show3DToggle && !webglAvailable && (
+        <p className="muted-sm" role="status" data-testid="webgl-unavailable-notice">
+          3D view unavailable: WebGL context could not be initialized (staying in 2D).
+        </p>
+      )}
+
+      {fallbackNotice && (
+        <div
+          className="pill badge-warn"
+          role="status"
+          data-testid="plant3d-fallback-notice"
+          style={{ justifyContent: "space-between", width: "100%", borderRadius: "6px" }}
+        >
+          <span>{fallbackNotice}</span>
+          <button
+            type="button"
+            className="btn-ghost btn-xs"
+            onClick={() => setFallbackNotice(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <div className="tariff-strip" role="status" aria-label="Tariff band indicator">
         <span className="tariff-label">Tariff Tier:</span>
@@ -175,6 +321,25 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = ({
       </div>
 
       <div className="svg-wrap">
+        {show3DToggle && viewMode === "3d" && LazyPlant3D ? (
+          <Plant3DBoundary onError={(reason) => handle3DFallback(reason)}>
+            <Suspense fallback={<p className="muted-sm">Loading 3D view...</p>}>
+              <LazyPlant3D
+                snapshot={snapshot}
+                summary={summary}
+                frames={frames}
+                overallTrustStatus={overallTrustStatus}
+                trustPolicyReason={trustPolicyReason}
+                sensorHealth={sensorHealth}
+                activeGateResult={activeGateResult}
+                runResponse={runResponse}
+                progress={progress}
+                running={running}
+                hidden={viewMode !== "3d"}
+              />
+            </Suspense>
+          </Plant3DBoundary>
+        ) : (
         <svg
           viewBox="0 0 640 250"
           className="plant-svg"
@@ -297,6 +462,7 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = ({
             </text>
           </g>
         </svg>
+        )}
       </div>
 
       <div className="r-history-panel">
