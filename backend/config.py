@@ -319,6 +319,8 @@ PLANNER_HEADLINE_BRANCHES: int = 2  # assumption
 MAX_VERIFIED_FINALISTS: int = 4  # assumption
 STRETCH_OPTIMIZE_FINALISTS: int = 3  # assumption
 ON_TIME_TIE_BAND: float = 0.03  # assumption
+TIE_BREAK_COST_DECIMALS: int = 6  # assumption
+SNAPSHOT_CLEAN_R_SCORE: float = 0.86  # assumption
 PLANNER_BUDGET_S: float = 8.0  # assumption
 SQLITE_BUSY_TIMEOUT_MS: int = 5000  # assumption
 MIN_REPAIR_TICKS: int = 1  # assumption
@@ -343,26 +345,30 @@ DEGRADATION_LADDER: tuple[DegradationStep, ...] = (
 CANDIDATE_GRID_SIZE_FULL: int = 18  # assumption
 CANDIDATE_GRID_SIZE_REDUCED: int = 12  # assumption
 
-# First 12 entries double as the reduced grid in ladder step 4; all 18 form the full grid.
+CANDIDATE_SHIFT_HOURS: tuple[float, ...] = (0.0, 12.0, 36.0)  # assumption
+CANDIDATE_SPEED_MULTIPLIERS: tuple[float, ...] = (0.9, 1.0, 1.15)  # assumption
+CANDIDATE_BATCH_OFFSETS_HOURS: tuple[float, ...] = (0.0, 6.0)  # assumption
+
+# Structured 3 x 3 x 2 = 18 candidate grid; first 12 entries cover {0, 12} x {0.9, 1.0, 1.15} x {0, 6}.
 CANDIDATE_GRID: tuple[CandidatePoint, ...] = (
-    CandidatePoint("c_01", shift_hours=0.0, speed_multiplier=1.00, batch_offset_hours=0.0),  # assumption
-    CandidatePoint("c_02", shift_hours=0.0, speed_multiplier=1.00, batch_offset_hours=4.0),  # assumption
-    CandidatePoint("c_03", shift_hours=0.0, speed_multiplier=1.10, batch_offset_hours=4.0),  # assumption
-    CandidatePoint("c_04", shift_hours=0.0, speed_multiplier=1.15, batch_offset_hours=4.0),  # assumption
-    CandidatePoint("c_05", shift_hours=12.0, speed_multiplier=1.00, batch_offset_hours=4.0),  # assumption
-    CandidatePoint("c_06", shift_hours=12.0, speed_multiplier=1.10, batch_offset_hours=4.0),  # assumption
-    CandidatePoint("c_07", shift_hours=24.0, speed_multiplier=1.00, batch_offset_hours=4.0),  # assumption
-    CandidatePoint("c_08", shift_hours=24.0, speed_multiplier=1.10, batch_offset_hours=4.0),  # assumption
-    CandidatePoint("c_09", shift_hours=24.0, speed_multiplier=1.15, batch_offset_hours=4.0),  # assumption
-    CandidatePoint("c_10", shift_hours=36.0, speed_multiplier=1.10, batch_offset_hours=4.0),  # assumption
-    CandidatePoint("c_11", shift_hours=36.0, speed_multiplier=1.15, batch_offset_hours=0.0),  # assumption
-    CandidatePoint("c_12", shift_hours=-6.0, speed_multiplier=1.00, batch_offset_hours=4.0),  # assumption
-    CandidatePoint("c_13", shift_hours=0.0, speed_multiplier=0.90, batch_offset_hours=4.0),  # assumption
-    CandidatePoint("c_14", shift_hours=12.0, speed_multiplier=1.15, batch_offset_hours=4.0),  # assumption
-    CandidatePoint("c_15", shift_hours=24.0, speed_multiplier=1.08, batch_offset_hours=8.0),  # assumption
-    CandidatePoint("c_16", shift_hours=36.0, speed_multiplier=1.15, batch_offset_hours=4.0),  # assumption
-    CandidatePoint("c_17", shift_hours=-6.0, speed_multiplier=1.10, batch_offset_hours=4.0),  # assumption
-    CandidatePoint("c_18", shift_hours=18.0, speed_multiplier=1.05, batch_offset_hours=12.0),  # assumption
+    CandidatePoint("c_01", shift_hours=0.0, speed_multiplier=0.90, batch_offset_hours=0.0),  # assumption
+    CandidatePoint("c_02", shift_hours=0.0, speed_multiplier=0.90, batch_offset_hours=6.0),  # assumption
+    CandidatePoint("c_03", shift_hours=0.0, speed_multiplier=1.00, batch_offset_hours=0.0),  # assumption
+    CandidatePoint("c_04", shift_hours=0.0, speed_multiplier=1.00, batch_offset_hours=6.0),  # assumption
+    CandidatePoint("c_05", shift_hours=0.0, speed_multiplier=1.15, batch_offset_hours=0.0),  # assumption
+    CandidatePoint("c_06", shift_hours=0.0, speed_multiplier=1.15, batch_offset_hours=6.0),  # assumption
+    CandidatePoint("c_07", shift_hours=12.0, speed_multiplier=0.90, batch_offset_hours=0.0),  # assumption
+    CandidatePoint("c_08", shift_hours=12.0, speed_multiplier=0.90, batch_offset_hours=6.0),  # assumption
+    CandidatePoint("c_09", shift_hours=12.0, speed_multiplier=1.00, batch_offset_hours=0.0),  # assumption
+    CandidatePoint("c_10", shift_hours=12.0, speed_multiplier=1.00, batch_offset_hours=6.0),  # assumption
+    CandidatePoint("c_11", shift_hours=12.0, speed_multiplier=1.15, batch_offset_hours=0.0),  # assumption
+    CandidatePoint("c_12", shift_hours=12.0, speed_multiplier=1.15, batch_offset_hours=6.0),  # assumption
+    CandidatePoint("c_13", shift_hours=36.0, speed_multiplier=0.90, batch_offset_hours=0.0),  # assumption
+    CandidatePoint("c_14", shift_hours=36.0, speed_multiplier=0.90, batch_offset_hours=6.0),  # assumption
+    CandidatePoint("c_15", shift_hours=36.0, speed_multiplier=1.00, batch_offset_hours=0.0),  # assumption
+    CandidatePoint("c_16", shift_hours=36.0, speed_multiplier=1.00, batch_offset_hours=6.0),  # assumption
+    CandidatePoint("c_17", shift_hours=36.0, speed_multiplier=1.15, batch_offset_hours=0.0),  # assumption
+    CandidatePoint("c_18", shift_hours=36.0, speed_multiplier=1.15, batch_offset_hours=6.0),  # assumption
 )  # assumption
 
 # ---------------------------------------------------------------------------
