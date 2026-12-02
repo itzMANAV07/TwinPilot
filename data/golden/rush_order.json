@@ -1,0 +1,2991 @@
+{
+  "alternatives": [
+    {
+      "branch_id": "alt_max_throughput",
+      "gate_result": {
+        "borderline_rules": [
+          "breakdown_risk",
+          "sla_on_time"
+        ],
+        "passed": true,
+        "rules_checked": [
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Plan speed multiplier must remain inside validated bounds.",
+            "message": "PASS: speed_multiplier=1.15 within [0.80, 1.30].",
+            "passed": true,
+            "rule_id": "speed_in_range",
+            "threshold": 1.3,
+            "value": 1.15
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Deterministic P90 steady-state PRS1 temperature must not exceed limit.",
+            "message": "PASS: deterministic PRS1 steady-state temp=87.86 C <= 90.0 C.",
+            "passed": true,
+            "rule_id": "prs1_steady_state_temp",
+            "threshold": 90.0,
+            "value": 87.86299
+          },
+          {
+            "blocking": true,
+            "borderline": true,
+            "description": "Horizon breakdown probability point estimate must not exceed 0.15.",
+            "message": "PASS (BORDERLINE): breakdown_prob=0.140 <= 0.15, Wilson CI [0.070, 0.262] straddles 0.15.",
+            "passed": true,
+            "rule_id": "breakdown_risk",
+            "threshold": 0.15,
+            "value": 0.14
+          },
+          {
+            "blocking": false,
+            "borderline": true,
+            "description": "SLA warning if on-time probability falls below 0.70 (non-blocking).",
+            "message": "WARN (SLA amber): on_time_prob=0.820 in [0.70, 0.90).",
+            "passed": true,
+            "rule_id": "sla_on_time",
+            "threshold": 0.7,
+            "value": 0.82
+          }
+        ],
+        "status": "amber",
+        "violations": []
+      },
+      "is_in_envelope": true,
+      "is_recommended": true,
+      "label": "Max Throughput",
+      "scenario": {
+        "asset_id": "PRS1",
+        "batch_offset_hours": 0.0,
+        "decision_type": "combined",
+        "horizon_hours": 72.0,
+        "order_quantity_delta_pct": 0.0,
+        "scenario_id": "golden_rush_order__alt_max_throughput",
+        "shift_hours": 0.0,
+        "source_text": "Grid c_05: shift=0.0h, speed=1.15x, batch=0.0h",
+        "speed_multiplier": 1.15
+      },
+      "sim_result": {
+        "consistency_errors": [],
+        "consistency_passed": true,
+        "horizon_hours": 72.0,
+        "kpis": {
+          "breakdown_probability": {
+            "value": 0.14,
+            "wilson_high": 0.2618645719852809,
+            "wilson_low": 0.06950745262022862
+          },
+          "energy_cost": {
+            "p10": 21292.696914687862,
+            "p50": 21363.296379972016,
+            "p90": 21687.330439823676
+          },
+          "energy_kwh": {
+            "p10": 2758.4428726809415,
+            "p50": 2770.351018458899,
+            "p90": 2778.3089039269644
+          },
+          "on_time_probability": {
+            "value": 0.82,
+            "wilson_high": 0.902299172675462,
+            "wilson_low": 0.6920368054529739
+          },
+          "units_completed": {
+            "p10": 608.6,
+            "p50": 650.0,
+            "p90": 650.0
+          },
+          "unplanned_downtime_hours": {
+            "p10": 0.0,
+            "p50": 0.0,
+            "p90": 7.755000000000002
+          }
+        },
+        "n_runs": 50,
+        "path_used": "simpy",
+        "scenario_id": "golden_rush_order__alt_max_throughput",
+        "seed_set_id": "seed_42_n50",
+        "snapshot_tick": 1440,
+        "wall_time_ms": 2079.450050001469
+      },
+      "trust_result": {
+        "chips": [
+          {
+            "active": true,
+            "label": "Residual health",
+            "name": "R",
+            "reason": "R=0.82 >= 0.70 (Pass; worst CNC1_temp_c |mean_err_30|=0.63 vs 5*sigma=3.50)",
+            "score": 0.8201259499827622,
+            "status": "Pass"
+          },
+          {
+            "active": true,
+            "label": "Envelope coverage",
+            "name": "E",
+            "reason": "E=0.91 >= 0.70 (Pass; E_range=0.99, E_density=0.91, dbar=0.422, d95=0.492)",
+            "score": 0.9112808702705908,
+            "status": "Pass"
+          },
+          {
+            "active": false,
+            "label": "Surrogate agreement",
+            "name": "D",
+            "reason": "D=n/a (no surrogate used; active threshold >= 0.70)",
+            "score": null,
+            "status": "n/a"
+          }
+        ],
+        "gates": {
+          "borderline_rules": [],
+          "passed": true,
+          "rules_checked": [
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Pydantic schema validation for ScenarioSpec, TwinSnapshot, and SimResult.",
+              "message": "Schema checks passed.",
+              "passed": true,
+              "rule_id": "schema_valid",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Physical units, finite bounds, buffer limits, and quantile consistency.",
+              "message": "All units valid.",
+              "passed": true,
+              "rule_id": "units_valid",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "All decision and snapshot inputs within validated config.py bounds.",
+              "message": "All parameters within validated ranges.",
+              "passed": true,
+              "rule_id": "parameter_ranges",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "No negative time or energy and completed units <= started units.",
+              "message": "Simulator consistency checks passed.",
+              "passed": true,
+              "rule_id": "sim_consistency",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Latest telemetry frame must be within STALE_TICKS=10 ticks.",
+              "message": "Telemetry fresh (stale_ticks=1 <= 10).",
+              "passed": true,
+              "rule_id": "telemetry_freshness",
+              "threshold": 10.0,
+              "value": 1.0
+            }
+          ],
+          "status": "green",
+          "violations": []
+        },
+        "index": 85.91923443918317,
+        "index_label": "heuristic index, not calibrated",
+        "outcome_spread": {
+          "energy_cost": 0.018472501533320536,
+          "energy_kwh": 0.007170943722891128,
+          "units_completed": 0.06369230769230766,
+          "unplanned_downtime_hours": 0.0
+        },
+        "policy_decision": "allow",
+        "policy_reason": "All hard gates and active trust chips passed; approval allowed if safety gate passes.",
+        "result_label": "Normal",
+        "sensor_health": {
+          "checked_at_tick": 1440,
+          "fault_tags": [],
+          "healthy": true,
+          "is_stale": false,
+          "missing_frames": false,
+          "out_of_range": false,
+          "reasons": [
+            "PRS1_temp_c: Pass (healthy over 30 ticks)",
+            "CNC1_temp_c: Pass (healthy over 30 ticks)",
+            "PRS1_vib_mm_s: Pass (healthy over 30 ticks)",
+            "PRS1_power_kw: Pass (healthy over 30 ticks)"
+          ],
+          "spike_detected": false,
+          "stale_ticks": 1,
+          "stuck": false
+        },
+        "status": "Pass"
+      }
+    },
+    {
+      "branch_id": "alt_min_energy",
+      "gate_result": {
+        "borderline_rules": [
+          "breakdown_risk"
+        ],
+        "passed": true,
+        "rules_checked": [
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Plan speed multiplier must remain inside validated bounds.",
+            "message": "PASS: speed_multiplier=0.90 within [0.80, 1.30].",
+            "passed": true,
+            "rule_id": "speed_in_range",
+            "threshold": 1.3,
+            "value": 0.9
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Deterministic P90 steady-state PRS1 temperature must not exceed limit.",
+            "message": "PASS: deterministic PRS1 steady-state temp=75.28 C <= 90.0 C.",
+            "passed": true,
+            "rule_id": "prs1_steady_state_temp",
+            "threshold": 90.0,
+            "value": 75.27843999999999
+          },
+          {
+            "blocking": true,
+            "borderline": true,
+            "description": "Horizon breakdown probability point estimate must not exceed 0.15.",
+            "message": "PASS (BORDERLINE): breakdown_prob=0.080 <= 0.15, Wilson CI [0.032, 0.188] straddles 0.15.",
+            "passed": true,
+            "rule_id": "breakdown_risk",
+            "threshold": 0.15,
+            "value": 0.08
+          },
+          {
+            "blocking": false,
+            "borderline": false,
+            "description": "SLA warning if on-time probability falls below 0.70 (non-blocking).",
+            "message": "WARN (SLA red, non-blocking): on_time_prob=0.000 < 0.70.",
+            "passed": false,
+            "rule_id": "sla_on_time",
+            "threshold": 0.7,
+            "value": 0.0
+          }
+        ],
+        "status": "amber",
+        "violations": []
+      },
+      "is_in_envelope": true,
+      "is_recommended": false,
+      "label": "Min Energy",
+      "scenario": {
+        "asset_id": "PRS1",
+        "batch_offset_hours": 0.0,
+        "decision_type": "combined",
+        "horizon_hours": 72.0,
+        "order_quantity_delta_pct": 0.0,
+        "scenario_id": "golden_rush_order__alt_min_energy",
+        "shift_hours": 0.0,
+        "source_text": "Grid c_01: shift=0.0h, speed=0.9x, batch=0.0h",
+        "speed_multiplier": 0.9
+      },
+      "sim_result": {
+        "consistency_errors": [],
+        "consistency_passed": true,
+        "horizon_hours": 72.0,
+        "kpis": {
+          "breakdown_probability": {
+            "value": 0.08,
+            "wilson_high": 0.18838502545063704,
+            "wilson_low": 0.031549003255790686
+          },
+          "energy_cost": {
+            "p10": 19273.64399914257,
+            "p50": 20247.086047139688,
+            "p90": 20301.250090745252
+          },
+          "energy_kwh": {
+            "p10": 2475.135047626634,
+            "p50": 2616.577622163645,
+            "p90": 2623.27076425502
+          },
+          "on_time_probability": {
+            "value": 0.0,
+            "wilson_high": 0.07135003417431873,
+            "wilson_low": 0.0
+          },
+          "units_completed": {
+            "p10": 514.9,
+            "p50": 536.0,
+            "p90": 539.0
+          },
+          "unplanned_downtime_hours": {
+            "p10": 0.0,
+            "p50": 0.0,
+            "p90": 5.775000000000006
+          }
+        },
+        "n_runs": 50,
+        "path_used": "simpy",
+        "scenario_id": "golden_rush_order__alt_min_energy",
+        "seed_set_id": "seed_42_n50",
+        "snapshot_tick": 1440,
+        "wall_time_ms": 2079.450050001469
+      },
+      "trust_result": {
+        "chips": [
+          {
+            "active": true,
+            "label": "Residual health",
+            "name": "R",
+            "reason": "R=0.82 >= 0.70 (Pass; worst CNC1_temp_c |mean_err_30|=0.63 vs 5*sigma=3.50)",
+            "score": 0.8201259499827622,
+            "status": "Pass"
+          },
+          {
+            "active": true,
+            "label": "Envelope coverage",
+            "name": "E",
+            "reason": "E=0.99 >= 0.70 (Pass; E_range=0.99, E_density=1.00, dbar=0.383, d95=0.492)",
+            "score": 0.986987026068666,
+            "status": "Pass"
+          },
+          {
+            "active": false,
+            "label": "Surrogate agreement",
+            "name": "D",
+            "reason": "D=n/a (no surrogate used; active threshold >= 0.70)",
+            "score": null,
+            "status": "n/a"
+          }
+        ],
+        "gates": {
+          "borderline_rules": [],
+          "passed": true,
+          "rules_checked": [
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Pydantic schema validation for ScenarioSpec, TwinSnapshot, and SimResult.",
+              "message": "Schema checks passed.",
+              "passed": true,
+              "rule_id": "schema_valid",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Physical units, finite bounds, buffer limits, and quantile consistency.",
+              "message": "All units valid.",
+              "passed": true,
+              "rule_id": "units_valid",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "All decision and snapshot inputs within validated config.py bounds.",
+              "message": "All parameters within validated ranges.",
+              "passed": true,
+              "rule_id": "parameter_ranges",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "No negative time or energy and completed units <= started units.",
+              "message": "Simulator consistency checks passed.",
+              "passed": true,
+              "rule_id": "sim_consistency",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Latest telemetry frame must be within STALE_TICKS=10 ticks.",
+              "message": "Telemetry fresh (stale_ticks=1 <= 10).",
+              "passed": true,
+              "rule_id": "telemetry_freshness",
+              "threshold": 10.0,
+              "value": 1.0
+            }
+          ],
+          "status": "green",
+          "violations": []
+        },
+        "index": 89.1637839733864,
+        "index_label": "heuristic index, not calibrated",
+        "outcome_spread": {
+          "energy_cost": 0.05075328317419058,
+          "energy_kwh": 0.05661430235189919,
+          "units_completed": 0.04496268656716422,
+          "unplanned_downtime_hours": 0.0
+        },
+        "policy_decision": "allow",
+        "policy_reason": "All hard gates and active trust chips passed; approval allowed if safety gate passes.",
+        "result_label": "Normal",
+        "sensor_health": {
+          "checked_at_tick": 1440,
+          "fault_tags": [],
+          "healthy": true,
+          "is_stale": false,
+          "missing_frames": false,
+          "out_of_range": false,
+          "reasons": [
+            "PRS1_temp_c: Pass (healthy over 30 ticks)",
+            "CNC1_temp_c: Pass (healthy over 30 ticks)",
+            "PRS1_vib_mm_s: Pass (healthy over 30 ticks)",
+            "PRS1_power_kw: Pass (healthy over 30 ticks)"
+          ],
+          "spike_detected": false,
+          "stale_ticks": 1,
+          "stuck": false
+        },
+        "status": "Pass"
+      }
+    },
+    {
+      "branch_id": "alt_balanced_safe",
+      "gate_result": {
+        "borderline_rules": [
+          "breakdown_risk"
+        ],
+        "passed": true,
+        "rules_checked": [
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Plan speed multiplier must remain inside validated bounds.",
+            "message": "PASS: speed_multiplier=0.90 within [0.80, 1.30].",
+            "passed": true,
+            "rule_id": "speed_in_range",
+            "threshold": 1.3,
+            "value": 0.9
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Deterministic P90 steady-state PRS1 temperature must not exceed limit.",
+            "message": "PASS: deterministic PRS1 steady-state temp=75.28 C <= 90.0 C.",
+            "passed": true,
+            "rule_id": "prs1_steady_state_temp",
+            "threshold": 90.0,
+            "value": 75.27843999999999
+          },
+          {
+            "blocking": true,
+            "borderline": true,
+            "description": "Horizon breakdown probability point estimate must not exceed 0.15.",
+            "message": "PASS (BORDERLINE): breakdown_prob=0.080 <= 0.15, Wilson CI [0.032, 0.188] straddles 0.15.",
+            "passed": true,
+            "rule_id": "breakdown_risk",
+            "threshold": 0.15,
+            "value": 0.08
+          },
+          {
+            "blocking": false,
+            "borderline": false,
+            "description": "SLA warning if on-time probability falls below 0.70 (non-blocking).",
+            "message": "WARN (SLA red, non-blocking): on_time_prob=0.000 < 0.70.",
+            "passed": false,
+            "rule_id": "sla_on_time",
+            "threshold": 0.7,
+            "value": 0.0
+          }
+        ],
+        "status": "amber",
+        "violations": []
+      },
+      "is_in_envelope": true,
+      "is_recommended": false,
+      "label": "Balanced Safe",
+      "scenario": {
+        "asset_id": "PRS1",
+        "batch_offset_hours": 0.0,
+        "decision_type": "combined",
+        "horizon_hours": 72.0,
+        "order_quantity_delta_pct": 0.0,
+        "scenario_id": "golden_rush_order__alt_balanced_safe",
+        "shift_hours": 0.0,
+        "source_text": "Grid c_01: shift=0.0h, speed=0.9x, batch=0.0h",
+        "speed_multiplier": 0.9
+      },
+      "sim_result": {
+        "consistency_errors": [],
+        "consistency_passed": true,
+        "horizon_hours": 72.0,
+        "kpis": {
+          "breakdown_probability": {
+            "value": 0.08,
+            "wilson_high": 0.18838502545063704,
+            "wilson_low": 0.031549003255790686
+          },
+          "energy_cost": {
+            "p10": 19273.64399914257,
+            "p50": 20247.086047139688,
+            "p90": 20301.250090745252
+          },
+          "energy_kwh": {
+            "p10": 2475.135047626634,
+            "p50": 2616.577622163645,
+            "p90": 2623.27076425502
+          },
+          "on_time_probability": {
+            "value": 0.0,
+            "wilson_high": 0.07135003417431873,
+            "wilson_low": 0.0
+          },
+          "units_completed": {
+            "p10": 514.9,
+            "p50": 536.0,
+            "p90": 539.0
+          },
+          "unplanned_downtime_hours": {
+            "p10": 0.0,
+            "p50": 0.0,
+            "p90": 5.775000000000006
+          }
+        },
+        "n_runs": 50,
+        "path_used": "simpy",
+        "scenario_id": "golden_rush_order__alt_balanced_safe",
+        "seed_set_id": "seed_42_n50",
+        "snapshot_tick": 1440,
+        "wall_time_ms": 2079.450050001469
+      },
+      "trust_result": {
+        "chips": [
+          {
+            "active": true,
+            "label": "Residual health",
+            "name": "R",
+            "reason": "R=0.82 >= 0.70 (Pass; worst CNC1_temp_c |mean_err_30|=0.63 vs 5*sigma=3.50)",
+            "score": 0.8201259499827622,
+            "status": "Pass"
+          },
+          {
+            "active": true,
+            "label": "Envelope coverage",
+            "name": "E",
+            "reason": "E=0.99 >= 0.70 (Pass; E_range=0.99, E_density=1.00, dbar=0.383, d95=0.492)",
+            "score": 0.986987026068666,
+            "status": "Pass"
+          },
+          {
+            "active": false,
+            "label": "Surrogate agreement",
+            "name": "D",
+            "reason": "D=n/a (no surrogate used; active threshold >= 0.70)",
+            "score": null,
+            "status": "n/a"
+          }
+        ],
+        "gates": {
+          "borderline_rules": [],
+          "passed": true,
+          "rules_checked": [
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Pydantic schema validation for ScenarioSpec, TwinSnapshot, and SimResult.",
+              "message": "Schema checks passed.",
+              "passed": true,
+              "rule_id": "schema_valid",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Physical units, finite bounds, buffer limits, and quantile consistency.",
+              "message": "All units valid.",
+              "passed": true,
+              "rule_id": "units_valid",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "All decision and snapshot inputs within validated config.py bounds.",
+              "message": "All parameters within validated ranges.",
+              "passed": true,
+              "rule_id": "parameter_ranges",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "No negative time or energy and completed units <= started units.",
+              "message": "Simulator consistency checks passed.",
+              "passed": true,
+              "rule_id": "sim_consistency",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Latest telemetry frame must be within STALE_TICKS=10 ticks.",
+              "message": "Telemetry fresh (stale_ticks=1 <= 10).",
+              "passed": true,
+              "rule_id": "telemetry_freshness",
+              "threshold": 10.0,
+              "value": 1.0
+            }
+          ],
+          "status": "green",
+          "violations": []
+        },
+        "index": 89.1637839733864,
+        "index_label": "heuristic index, not calibrated",
+        "outcome_spread": {
+          "energy_cost": 0.05075328317419058,
+          "energy_kwh": 0.05661430235189919,
+          "units_completed": 0.04496268656716422,
+          "unplanned_downtime_hours": 0.0
+        },
+        "policy_decision": "allow",
+        "policy_reason": "All hard gates and active trust chips passed; approval allowed if safety gate passes.",
+        "result_label": "Normal",
+        "sensor_health": {
+          "checked_at_tick": 1440,
+          "fault_tags": [],
+          "healthy": true,
+          "is_stale": false,
+          "missing_frames": false,
+          "out_of_range": false,
+          "reasons": [
+            "PRS1_temp_c: Pass (healthy over 30 ticks)",
+            "CNC1_temp_c: Pass (healthy over 30 ticks)",
+            "PRS1_vib_mm_s: Pass (healthy over 30 ticks)",
+            "PRS1_power_kw: Pass (healthy over 30 ticks)"
+          ],
+          "spike_detected": false,
+          "stale_ticks": 1,
+          "stuck": false
+        },
+        "status": "Pass"
+      }
+    }
+  ],
+  "baseline": {
+    "branch_id": "baseline",
+    "gate_result": {
+      "borderline_rules": [
+        "breakdown_risk"
+      ],
+      "passed": true,
+      "rules_checked": [
+        {
+          "blocking": true,
+          "borderline": false,
+          "description": "Plan speed multiplier must remain inside validated bounds.",
+          "message": "PASS: speed_multiplier=1.00 within [0.80, 1.30].",
+          "passed": true,
+          "rule_id": "speed_in_range",
+          "threshold": 1.3,
+          "value": 1.0
+        },
+        {
+          "blocking": true,
+          "borderline": false,
+          "description": "Deterministic P90 steady-state PRS1 temperature must not exceed limit.",
+          "message": "PASS: deterministic PRS1 steady-state temp=80.14 C <= 90.0 C.",
+          "passed": true,
+          "rule_id": "prs1_steady_state_temp",
+          "threshold": 90.0,
+          "value": 80.14
+        },
+        {
+          "blocking": true,
+          "borderline": true,
+          "description": "Horizon breakdown probability point estimate must not exceed 0.15.",
+          "message": "PASS (BORDERLINE): breakdown_prob=0.100 <= 0.15, Wilson CI [0.043, 0.214] straddles 0.15.",
+          "passed": true,
+          "rule_id": "breakdown_risk",
+          "threshold": 0.15,
+          "value": 0.1
+        },
+        {
+          "blocking": false,
+          "borderline": false,
+          "description": "SLA warning if on-time probability falls below 0.70 (non-blocking).",
+          "message": "WARN (SLA red, non-blocking): on_time_prob=0.000 < 0.70.",
+          "passed": false,
+          "rule_id": "sla_on_time",
+          "threshold": 0.7,
+          "value": 0.0
+        }
+      ],
+      "status": "amber",
+      "violations": []
+    },
+    "is_in_envelope": true,
+    "is_recommended": false,
+    "label": "Baseline",
+    "scenario": {
+      "asset_id": "PRS1",
+      "batch_offset_hours": 0.0,
+      "decision_type": "speed_change",
+      "horizon_hours": 72.0,
+      "order_quantity_delta_pct": 0.0,
+      "scenario_id": "golden_rush_order__baseline",
+      "shift_hours": 0.0,
+      "source_text": "Baseline reference for golden_rush_order",
+      "speed_multiplier": 1.0
+    },
+    "sim_result": {
+      "consistency_errors": [],
+      "consistency_passed": true,
+      "horizon_hours": 72.0,
+      "kpis": {
+        "breakdown_probability": {
+          "value": 0.1,
+          "wilson_high": 0.2136049033478839,
+          "wilson_low": 0.04347512399157111
+        },
+        "energy_cost": {
+          "p10": 20943.427241611924,
+          "p50": 21215.735279000124,
+          "p90": 21247.683379062702
+        },
+        "energy_kwh": {
+          "p10": 2665.091905667244,
+          "p50": 2679.5413346797077,
+          "p90": 2687.4178243973893
+        },
+        "on_time_probability": {
+          "value": 0.0,
+          "wilson_high": 0.07135003417431873,
+          "wilson_low": 0.0
+        },
+        "units_completed": {
+          "p10": 550.7,
+          "p50": 595.5,
+          "p90": 598.1
+        },
+        "unplanned_downtime_hours": {
+          "p10": 0.0,
+          "p50": 0.0,
+          "p90": 7.755000000000002
+        }
+      },
+      "n_runs": 50,
+      "path_used": "simpy",
+      "scenario_id": "golden_rush_order__baseline",
+      "seed_set_id": "seed_42_n50",
+      "snapshot_tick": 1440,
+      "wall_time_ms": 2048.302399998647
+    },
+    "trust_result": {
+      "chips": [
+        {
+          "active": true,
+          "label": "Residual health",
+          "name": "R",
+          "reason": "R=0.82 >= 0.70 (Pass; worst CNC1_temp_c |mean_err_30|=0.63 vs 5*sigma=3.50)",
+          "score": 0.8201259499827622,
+          "status": "Pass"
+        },
+        {
+          "active": true,
+          "label": "Envelope coverage",
+          "name": "E",
+          "reason": "E=0.97 >= 0.70 (Pass; E_range=0.99, E_density=0.97, dbar=0.401, d95=0.492)",
+          "score": 0.9742943085482753,
+          "status": "Pass"
+        },
+        {
+          "active": false,
+          "label": "Surrogate agreement",
+          "name": "D",
+          "reason": "D=n/a (no surrogate used; active threshold >= 0.70)",
+          "score": null,
+          "status": "n/a"
+        }
+      ],
+      "gates": {
+        "borderline_rules": [],
+        "passed": true,
+        "rules_checked": [
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Pydantic schema validation for ScenarioSpec, TwinSnapshot, and SimResult.",
+            "message": "Schema checks passed.",
+            "passed": true,
+            "rule_id": "schema_valid",
+            "threshold": null,
+            "value": null
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Physical units, finite bounds, buffer limits, and quantile consistency.",
+            "message": "All units valid.",
+            "passed": true,
+            "rule_id": "units_valid",
+            "threshold": null,
+            "value": null
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "All decision and snapshot inputs within validated config.py bounds.",
+            "message": "All parameters within validated ranges.",
+            "passed": true,
+            "rule_id": "parameter_ranges",
+            "threshold": null,
+            "value": null
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "No negative time or energy and completed units <= started units.",
+            "message": "Simulator consistency checks passed.",
+            "passed": true,
+            "rule_id": "sim_consistency",
+            "threshold": null,
+            "value": null
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Latest telemetry frame must be within STALE_TICKS=10 ticks.",
+            "message": "Telemetry fresh (stale_ticks=1 <= 10).",
+            "passed": true,
+            "rule_id": "telemetry_freshness",
+            "threshold": 10.0,
+            "value": 1.0
+          }
+        ],
+        "status": "green",
+        "violations": []
+      },
+      "index": 88.61981036536966,
+      "index_label": "heuristic index, not calibrated",
+      "outcome_spread": {
+        "energy_cost": 0.014341060229571167,
+        "energy_kwh": 0.008331992659039816,
+        "units_completed": 0.07959697732997477,
+        "unplanned_downtime_hours": 0.0
+      },
+      "policy_decision": "allow",
+      "policy_reason": "All hard gates and active trust chips passed; approval allowed if safety gate passes.",
+      "result_label": "Normal",
+      "sensor_health": {
+        "checked_at_tick": 1440,
+        "fault_tags": [],
+        "healthy": true,
+        "is_stale": false,
+        "missing_frames": false,
+        "out_of_range": false,
+        "reasons": [
+          "PRS1_temp_c: Pass (healthy over 30 ticks)",
+          "CNC1_temp_c: Pass (healthy over 30 ticks)",
+          "PRS1_vib_mm_s: Pass (healthy over 30 ticks)",
+          "PRS1_power_kw: Pass (healthy over 30 ticks)"
+        ],
+        "spike_detected": false,
+        "stale_ticks": 1,
+        "stuck": false
+      },
+      "status": "Pass"
+    }
+  },
+  "branches": [
+    {
+      "branch_id": "baseline",
+      "gate_result": {
+        "borderline_rules": [
+          "breakdown_risk"
+        ],
+        "passed": true,
+        "rules_checked": [
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Plan speed multiplier must remain inside validated bounds.",
+            "message": "PASS: speed_multiplier=1.00 within [0.80, 1.30].",
+            "passed": true,
+            "rule_id": "speed_in_range",
+            "threshold": 1.3,
+            "value": 1.0
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Deterministic P90 steady-state PRS1 temperature must not exceed limit.",
+            "message": "PASS: deterministic PRS1 steady-state temp=80.14 C <= 90.0 C.",
+            "passed": true,
+            "rule_id": "prs1_steady_state_temp",
+            "threshold": 90.0,
+            "value": 80.14
+          },
+          {
+            "blocking": true,
+            "borderline": true,
+            "description": "Horizon breakdown probability point estimate must not exceed 0.15.",
+            "message": "PASS (BORDERLINE): breakdown_prob=0.100 <= 0.15, Wilson CI [0.043, 0.214] straddles 0.15.",
+            "passed": true,
+            "rule_id": "breakdown_risk",
+            "threshold": 0.15,
+            "value": 0.1
+          },
+          {
+            "blocking": false,
+            "borderline": false,
+            "description": "SLA warning if on-time probability falls below 0.70 (non-blocking).",
+            "message": "WARN (SLA red, non-blocking): on_time_prob=0.000 < 0.70.",
+            "passed": false,
+            "rule_id": "sla_on_time",
+            "threshold": 0.7,
+            "value": 0.0
+          }
+        ],
+        "status": "amber",
+        "violations": []
+      },
+      "is_in_envelope": true,
+      "is_recommended": false,
+      "label": "Baseline",
+      "scenario": {
+        "asset_id": "PRS1",
+        "batch_offset_hours": 0.0,
+        "decision_type": "speed_change",
+        "horizon_hours": 72.0,
+        "order_quantity_delta_pct": 0.0,
+        "scenario_id": "golden_rush_order__baseline",
+        "shift_hours": 0.0,
+        "source_text": "Baseline reference for golden_rush_order",
+        "speed_multiplier": 1.0
+      },
+      "sim_result": {
+        "consistency_errors": [],
+        "consistency_passed": true,
+        "horizon_hours": 72.0,
+        "kpis": {
+          "breakdown_probability": {
+            "value": 0.1,
+            "wilson_high": 0.2136049033478839,
+            "wilson_low": 0.04347512399157111
+          },
+          "energy_cost": {
+            "p10": 20943.427241611924,
+            "p50": 21215.735279000124,
+            "p90": 21247.683379062702
+          },
+          "energy_kwh": {
+            "p10": 2665.091905667244,
+            "p50": 2679.5413346797077,
+            "p90": 2687.4178243973893
+          },
+          "on_time_probability": {
+            "value": 0.0,
+            "wilson_high": 0.07135003417431873,
+            "wilson_low": 0.0
+          },
+          "units_completed": {
+            "p10": 550.7,
+            "p50": 595.5,
+            "p90": 598.1
+          },
+          "unplanned_downtime_hours": {
+            "p10": 0.0,
+            "p50": 0.0,
+            "p90": 7.755000000000002
+          }
+        },
+        "n_runs": 50,
+        "path_used": "simpy",
+        "scenario_id": "golden_rush_order__baseline",
+        "seed_set_id": "seed_42_n50",
+        "snapshot_tick": 1440,
+        "wall_time_ms": 2048.302399998647
+      },
+      "trust_result": {
+        "chips": [
+          {
+            "active": true,
+            "label": "Residual health",
+            "name": "R",
+            "reason": "R=0.82 >= 0.70 (Pass; worst CNC1_temp_c |mean_err_30|=0.63 vs 5*sigma=3.50)",
+            "score": 0.8201259499827622,
+            "status": "Pass"
+          },
+          {
+            "active": true,
+            "label": "Envelope coverage",
+            "name": "E",
+            "reason": "E=0.97 >= 0.70 (Pass; E_range=0.99, E_density=0.97, dbar=0.401, d95=0.492)",
+            "score": 0.9742943085482753,
+            "status": "Pass"
+          },
+          {
+            "active": false,
+            "label": "Surrogate agreement",
+            "name": "D",
+            "reason": "D=n/a (no surrogate used; active threshold >= 0.70)",
+            "score": null,
+            "status": "n/a"
+          }
+        ],
+        "gates": {
+          "borderline_rules": [],
+          "passed": true,
+          "rules_checked": [
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Pydantic schema validation for ScenarioSpec, TwinSnapshot, and SimResult.",
+              "message": "Schema checks passed.",
+              "passed": true,
+              "rule_id": "schema_valid",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Physical units, finite bounds, buffer limits, and quantile consistency.",
+              "message": "All units valid.",
+              "passed": true,
+              "rule_id": "units_valid",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "All decision and snapshot inputs within validated config.py bounds.",
+              "message": "All parameters within validated ranges.",
+              "passed": true,
+              "rule_id": "parameter_ranges",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "No negative time or energy and completed units <= started units.",
+              "message": "Simulator consistency checks passed.",
+              "passed": true,
+              "rule_id": "sim_consistency",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Latest telemetry frame must be within STALE_TICKS=10 ticks.",
+              "message": "Telemetry fresh (stale_ticks=1 <= 10).",
+              "passed": true,
+              "rule_id": "telemetry_freshness",
+              "threshold": 10.0,
+              "value": 1.0
+            }
+          ],
+          "status": "green",
+          "violations": []
+        },
+        "index": 88.61981036536966,
+        "index_label": "heuristic index, not calibrated",
+        "outcome_spread": {
+          "energy_cost": 0.014341060229571167,
+          "energy_kwh": 0.008331992659039816,
+          "units_completed": 0.07959697732997477,
+          "unplanned_downtime_hours": 0.0
+        },
+        "policy_decision": "allow",
+        "policy_reason": "All hard gates and active trust chips passed; approval allowed if safety gate passes.",
+        "result_label": "Normal",
+        "sensor_health": {
+          "checked_at_tick": 1440,
+          "fault_tags": [],
+          "healthy": true,
+          "is_stale": false,
+          "missing_frames": false,
+          "out_of_range": false,
+          "reasons": [
+            "PRS1_temp_c: Pass (healthy over 30 ticks)",
+            "CNC1_temp_c: Pass (healthy over 30 ticks)",
+            "PRS1_vib_mm_s: Pass (healthy over 30 ticks)",
+            "PRS1_power_kw: Pass (healthy over 30 ticks)"
+          ],
+          "spike_detected": false,
+          "stale_ticks": 1,
+          "stuck": false
+        },
+        "status": "Pass"
+      }
+    },
+    {
+      "branch_id": "operator",
+      "gate_result": {
+        "borderline_rules": [
+          "sla_on_time"
+        ],
+        "passed": false,
+        "rules_checked": [
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Plan speed multiplier must remain inside validated bounds.",
+            "message": "PASS: speed_multiplier=1.15 within [0.80, 1.30].",
+            "passed": true,
+            "rule_id": "speed_in_range",
+            "threshold": 1.3,
+            "value": 1.15
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Deterministic P90 steady-state PRS1 temperature must not exceed limit.",
+            "message": "PASS: deterministic PRS1 steady-state temp=87.86 C <= 90.0 C.",
+            "passed": true,
+            "rule_id": "prs1_steady_state_temp",
+            "threshold": 90.0,
+            "value": 87.86299
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Horizon breakdown probability point estimate must not exceed 0.15.",
+            "message": "BLOCK: breakdown_prob=0.520 > 0.15 limit (CI [0.385, 0.652]).",
+            "passed": false,
+            "rule_id": "breakdown_risk",
+            "threshold": 0.15,
+            "value": 0.52
+          },
+          {
+            "blocking": false,
+            "borderline": true,
+            "description": "SLA warning if on-time probability falls below 0.70 (non-blocking).",
+            "message": "WARN (SLA amber): on_time_prob=0.720 in [0.70, 0.90).",
+            "passed": true,
+            "rule_id": "sla_on_time",
+            "threshold": 0.7,
+            "value": 0.72
+          }
+        ],
+        "status": "red",
+        "violations": [
+          "breakdown_risk: BLOCK: breakdown_prob=0.520 > 0.15 limit (CI [0.385, 0.652])."
+        ]
+      },
+      "is_in_envelope": true,
+      "is_recommended": false,
+      "label": "Operator",
+      "scenario": {
+        "asset_id": "PRS1",
+        "batch_offset_hours": 0.0,
+        "decision_type": "combined",
+        "horizon_hours": 72.0,
+        "order_quantity_delta_pct": 0.0,
+        "scenario_id": "golden_rush_order",
+        "shift_hours": 36.0,
+        "source_text": "delay press maintenance 36 hours and run 15 percent faster",
+        "speed_multiplier": 1.15
+      },
+      "sim_result": {
+        "consistency_errors": [],
+        "consistency_passed": true,
+        "horizon_hours": 72.0,
+        "kpis": {
+          "breakdown_probability": {
+            "value": 0.52,
+            "wilson_high": 0.6520308760449429,
+            "wilson_low": 0.38511512258808445
+          },
+          "energy_cost": {
+            "p10": 21168.998760078823,
+            "p50": 21414.16925668216,
+            "p90": 21970.39980583474
+          },
+          "energy_kwh": {
+            "p10": 2734.493854248823,
+            "p50": 2762.712499717581,
+            "p90": 2778.68488340366
+          },
+          "on_time_probability": {
+            "value": 0.72,
+            "wilson_high": 0.8252598564231963,
+            "wilson_low": 0.5833461285401034
+          },
+          "units_completed": {
+            "p10": 578.5,
+            "p50": 650.0,
+            "p90": 650.0
+          },
+          "unplanned_downtime_hours": {
+            "p10": 0.0,
+            "p50": 4.591666666666667,
+            "p90": 13.608333333333334
+          }
+        },
+        "n_runs": 50,
+        "path_used": "simpy",
+        "scenario_id": "golden_rush_order",
+        "seed_set_id": "seed_42_n50",
+        "snapshot_tick": 1440,
+        "wall_time_ms": 2048.302399998647
+      },
+      "trust_result": {
+        "chips": [
+          {
+            "active": true,
+            "label": "Residual health",
+            "name": "R",
+            "reason": "R=0.82 >= 0.70 (Pass; worst CNC1_temp_c |mean_err_30|=0.63 vs 5*sigma=3.50)",
+            "score": 0.8201259499827622,
+            "status": "Pass"
+          },
+          {
+            "active": true,
+            "label": "Envelope coverage",
+            "name": "E",
+            "reason": "E=0.74 >= 0.70 (Pass; E_range=0.99, E_density=0.74, dbar=0.478, d95=0.492)",
+            "score": 0.7424482408876509,
+            "status": "Pass"
+          },
+          {
+            "active": false,
+            "label": "Surrogate agreement",
+            "name": "D",
+            "reason": "D=n/a (no surrogate used; active threshold >= 0.70)",
+            "score": null,
+            "status": "n/a"
+          }
+        ],
+        "gates": {
+          "borderline_rules": [],
+          "passed": true,
+          "rules_checked": [
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Pydantic schema validation for ScenarioSpec, TwinSnapshot, and SimResult.",
+              "message": "Schema checks passed.",
+              "passed": true,
+              "rule_id": "schema_valid",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Physical units, finite bounds, buffer limits, and quantile consistency.",
+              "message": "All units valid.",
+              "passed": true,
+              "rule_id": "units_valid",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "All decision and snapshot inputs within validated config.py bounds.",
+              "message": "All parameters within validated ranges.",
+              "passed": true,
+              "rule_id": "parameter_ranges",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "No negative time or energy and completed units <= started units.",
+              "message": "Simulator consistency checks passed.",
+              "passed": true,
+              "rule_id": "sim_consistency",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Latest telemetry frame must be within STALE_TICKS=10 ticks.",
+              "message": "Telemetry fresh (stale_ticks=1 <= 10).",
+              "passed": true,
+              "rule_id": "telemetry_freshness",
+              "threshold": 10.0,
+              "value": 1.0
+            }
+          ],
+          "status": "green",
+          "violations": []
+        },
+        "index": 78.68355032277145,
+        "index_label": "heuristic index, not calibrated",
+        "outcome_spread": {
+          "energy_cost": 0.03742386810106322,
+          "energy_kwh": 0.015995522212084837,
+          "units_completed": 0.11,
+          "unplanned_downtime_hours": 2.9637023593466427
+        },
+        "policy_decision": "allow",
+        "policy_reason": "All hard gates and active trust chips passed; approval allowed if safety gate passes.",
+        "result_label": "Normal",
+        "sensor_health": {
+          "checked_at_tick": 1440,
+          "fault_tags": [],
+          "healthy": true,
+          "is_stale": false,
+          "missing_frames": false,
+          "out_of_range": false,
+          "reasons": [
+            "PRS1_temp_c: Pass (healthy over 30 ticks)",
+            "CNC1_temp_c: Pass (healthy over 30 ticks)",
+            "PRS1_vib_mm_s: Pass (healthy over 30 ticks)",
+            "PRS1_power_kw: Pass (healthy over 30 ticks)"
+          ],
+          "spike_detected": false,
+          "stale_ticks": 1,
+          "stuck": false
+        },
+        "status": "Pass"
+      }
+    },
+    {
+      "branch_id": "recommended",
+      "gate_result": {
+        "borderline_rules": [
+          "breakdown_risk",
+          "sla_on_time"
+        ],
+        "passed": true,
+        "rules_checked": [
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Plan speed multiplier must remain inside validated bounds.",
+            "message": "PASS: speed_multiplier=1.15 within [0.80, 1.30].",
+            "passed": true,
+            "rule_id": "speed_in_range",
+            "threshold": 1.3,
+            "value": 1.15
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Deterministic P90 steady-state PRS1 temperature must not exceed limit.",
+            "message": "PASS: deterministic PRS1 steady-state temp=87.86 C <= 90.0 C.",
+            "passed": true,
+            "rule_id": "prs1_steady_state_temp",
+            "threshold": 90.0,
+            "value": 87.86299
+          },
+          {
+            "blocking": true,
+            "borderline": true,
+            "description": "Horizon breakdown probability point estimate must not exceed 0.15.",
+            "message": "PASS (BORDERLINE): breakdown_prob=0.140 <= 0.15, Wilson CI [0.070, 0.262] straddles 0.15.",
+            "passed": true,
+            "rule_id": "breakdown_risk",
+            "threshold": 0.15,
+            "value": 0.14
+          },
+          {
+            "blocking": false,
+            "borderline": true,
+            "description": "SLA warning if on-time probability falls below 0.70 (non-blocking).",
+            "message": "WARN (SLA amber): on_time_prob=0.820 in [0.70, 0.90).",
+            "passed": true,
+            "rule_id": "sla_on_time",
+            "threshold": 0.7,
+            "value": 0.82
+          }
+        ],
+        "status": "amber",
+        "violations": []
+      },
+      "is_in_envelope": true,
+      "is_recommended": true,
+      "label": "Recommended",
+      "scenario": {
+        "asset_id": "PRS1",
+        "batch_offset_hours": 0.0,
+        "decision_type": "combined",
+        "horizon_hours": 72.0,
+        "order_quantity_delta_pct": 0.0,
+        "scenario_id": "golden_rush_order__recommended",
+        "shift_hours": 0.0,
+        "source_text": "Grid c_05: shift=0.0h, speed=1.15x, batch=0.0h",
+        "speed_multiplier": 1.15
+      },
+      "sim_result": {
+        "consistency_errors": [],
+        "consistency_passed": true,
+        "horizon_hours": 72.0,
+        "kpis": {
+          "breakdown_probability": {
+            "value": 0.14,
+            "wilson_high": 0.2618645719852809,
+            "wilson_low": 0.06950745262022862
+          },
+          "energy_cost": {
+            "p10": 21292.696914687862,
+            "p50": 21363.296379972016,
+            "p90": 21687.330439823676
+          },
+          "energy_kwh": {
+            "p10": 2758.4428726809415,
+            "p50": 2770.351018458899,
+            "p90": 2778.3089039269644
+          },
+          "on_time_probability": {
+            "value": 0.82,
+            "wilson_high": 0.902299172675462,
+            "wilson_low": 0.6920368054529739
+          },
+          "units_completed": {
+            "p10": 608.6,
+            "p50": 650.0,
+            "p90": 650.0
+          },
+          "unplanned_downtime_hours": {
+            "p10": 0.0,
+            "p50": 0.0,
+            "p90": 7.755000000000002
+          }
+        },
+        "n_runs": 50,
+        "path_used": "simpy",
+        "scenario_id": "golden_rush_order__recommended",
+        "seed_set_id": "seed_42_n50",
+        "snapshot_tick": 1440,
+        "wall_time_ms": 2079.450050001469
+      },
+      "trust_result": {
+        "chips": [
+          {
+            "active": true,
+            "label": "Residual health",
+            "name": "R",
+            "reason": "R=0.82 >= 0.70 (Pass; worst CNC1_temp_c |mean_err_30|=0.63 vs 5*sigma=3.50)",
+            "score": 0.8201259499827622,
+            "status": "Pass"
+          },
+          {
+            "active": true,
+            "label": "Envelope coverage",
+            "name": "E",
+            "reason": "E=0.91 >= 0.70 (Pass; E_range=0.99, E_density=0.91, dbar=0.422, d95=0.492)",
+            "score": 0.9112808702705908,
+            "status": "Pass"
+          },
+          {
+            "active": false,
+            "label": "Surrogate agreement",
+            "name": "D",
+            "reason": "D=n/a (no surrogate used; active threshold >= 0.70)",
+            "score": null,
+            "status": "n/a"
+          }
+        ],
+        "gates": {
+          "borderline_rules": [],
+          "passed": true,
+          "rules_checked": [
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Pydantic schema validation for ScenarioSpec, TwinSnapshot, and SimResult.",
+              "message": "Schema checks passed.",
+              "passed": true,
+              "rule_id": "schema_valid",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Physical units, finite bounds, buffer limits, and quantile consistency.",
+              "message": "All units valid.",
+              "passed": true,
+              "rule_id": "units_valid",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "All decision and snapshot inputs within validated config.py bounds.",
+              "message": "All parameters within validated ranges.",
+              "passed": true,
+              "rule_id": "parameter_ranges",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "No negative time or energy and completed units <= started units.",
+              "message": "Simulator consistency checks passed.",
+              "passed": true,
+              "rule_id": "sim_consistency",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Latest telemetry frame must be within STALE_TICKS=10 ticks.",
+              "message": "Telemetry fresh (stale_ticks=1 <= 10).",
+              "passed": true,
+              "rule_id": "telemetry_freshness",
+              "threshold": 10.0,
+              "value": 1.0
+            }
+          ],
+          "status": "green",
+          "violations": []
+        },
+        "index": 85.91923443918317,
+        "index_label": "heuristic index, not calibrated",
+        "outcome_spread": {
+          "energy_cost": 0.018472501533320536,
+          "energy_kwh": 0.007170943722891128,
+          "units_completed": 0.06369230769230766,
+          "unplanned_downtime_hours": 0.0
+        },
+        "policy_decision": "allow",
+        "policy_reason": "All hard gates and active trust chips passed; approval allowed if safety gate passes.",
+        "result_label": "Normal",
+        "sensor_health": {
+          "checked_at_tick": 1440,
+          "fault_tags": [],
+          "healthy": true,
+          "is_stale": false,
+          "missing_frames": false,
+          "out_of_range": false,
+          "reasons": [
+            "PRS1_temp_c: Pass (healthy over 30 ticks)",
+            "CNC1_temp_c: Pass (healthy over 30 ticks)",
+            "PRS1_vib_mm_s: Pass (healthy over 30 ticks)",
+            "PRS1_power_kw: Pass (healthy over 30 ticks)"
+          ],
+          "spike_detected": false,
+          "stale_ticks": 1,
+          "stuck": false
+        },
+        "status": "Pass"
+      }
+    },
+    {
+      "branch_id": "alt_max_throughput",
+      "gate_result": {
+        "borderline_rules": [
+          "breakdown_risk",
+          "sla_on_time"
+        ],
+        "passed": true,
+        "rules_checked": [
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Plan speed multiplier must remain inside validated bounds.",
+            "message": "PASS: speed_multiplier=1.15 within [0.80, 1.30].",
+            "passed": true,
+            "rule_id": "speed_in_range",
+            "threshold": 1.3,
+            "value": 1.15
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Deterministic P90 steady-state PRS1 temperature must not exceed limit.",
+            "message": "PASS: deterministic PRS1 steady-state temp=87.86 C <= 90.0 C.",
+            "passed": true,
+            "rule_id": "prs1_steady_state_temp",
+            "threshold": 90.0,
+            "value": 87.86299
+          },
+          {
+            "blocking": true,
+            "borderline": true,
+            "description": "Horizon breakdown probability point estimate must not exceed 0.15.",
+            "message": "PASS (BORDERLINE): breakdown_prob=0.140 <= 0.15, Wilson CI [0.070, 0.262] straddles 0.15.",
+            "passed": true,
+            "rule_id": "breakdown_risk",
+            "threshold": 0.15,
+            "value": 0.14
+          },
+          {
+            "blocking": false,
+            "borderline": true,
+            "description": "SLA warning if on-time probability falls below 0.70 (non-blocking).",
+            "message": "WARN (SLA amber): on_time_prob=0.820 in [0.70, 0.90).",
+            "passed": true,
+            "rule_id": "sla_on_time",
+            "threshold": 0.7,
+            "value": 0.82
+          }
+        ],
+        "status": "amber",
+        "violations": []
+      },
+      "is_in_envelope": true,
+      "is_recommended": true,
+      "label": "Max Throughput",
+      "scenario": {
+        "asset_id": "PRS1",
+        "batch_offset_hours": 0.0,
+        "decision_type": "combined",
+        "horizon_hours": 72.0,
+        "order_quantity_delta_pct": 0.0,
+        "scenario_id": "golden_rush_order__alt_max_throughput",
+        "shift_hours": 0.0,
+        "source_text": "Grid c_05: shift=0.0h, speed=1.15x, batch=0.0h",
+        "speed_multiplier": 1.15
+      },
+      "sim_result": {
+        "consistency_errors": [],
+        "consistency_passed": true,
+        "horizon_hours": 72.0,
+        "kpis": {
+          "breakdown_probability": {
+            "value": 0.14,
+            "wilson_high": 0.2618645719852809,
+            "wilson_low": 0.06950745262022862
+          },
+          "energy_cost": {
+            "p10": 21292.696914687862,
+            "p50": 21363.296379972016,
+            "p90": 21687.330439823676
+          },
+          "energy_kwh": {
+            "p10": 2758.4428726809415,
+            "p50": 2770.351018458899,
+            "p90": 2778.3089039269644
+          },
+          "on_time_probability": {
+            "value": 0.82,
+            "wilson_high": 0.902299172675462,
+            "wilson_low": 0.6920368054529739
+          },
+          "units_completed": {
+            "p10": 608.6,
+            "p50": 650.0,
+            "p90": 650.0
+          },
+          "unplanned_downtime_hours": {
+            "p10": 0.0,
+            "p50": 0.0,
+            "p90": 7.755000000000002
+          }
+        },
+        "n_runs": 50,
+        "path_used": "simpy",
+        "scenario_id": "golden_rush_order__alt_max_throughput",
+        "seed_set_id": "seed_42_n50",
+        "snapshot_tick": 1440,
+        "wall_time_ms": 2079.450050001469
+      },
+      "trust_result": {
+        "chips": [
+          {
+            "active": true,
+            "label": "Residual health",
+            "name": "R",
+            "reason": "R=0.82 >= 0.70 (Pass; worst CNC1_temp_c |mean_err_30|=0.63 vs 5*sigma=3.50)",
+            "score": 0.8201259499827622,
+            "status": "Pass"
+          },
+          {
+            "active": true,
+            "label": "Envelope coverage",
+            "name": "E",
+            "reason": "E=0.91 >= 0.70 (Pass; E_range=0.99, E_density=0.91, dbar=0.422, d95=0.492)",
+            "score": 0.9112808702705908,
+            "status": "Pass"
+          },
+          {
+            "active": false,
+            "label": "Surrogate agreement",
+            "name": "D",
+            "reason": "D=n/a (no surrogate used; active threshold >= 0.70)",
+            "score": null,
+            "status": "n/a"
+          }
+        ],
+        "gates": {
+          "borderline_rules": [],
+          "passed": true,
+          "rules_checked": [
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Pydantic schema validation for ScenarioSpec, TwinSnapshot, and SimResult.",
+              "message": "Schema checks passed.",
+              "passed": true,
+              "rule_id": "schema_valid",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Physical units, finite bounds, buffer limits, and quantile consistency.",
+              "message": "All units valid.",
+              "passed": true,
+              "rule_id": "units_valid",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "All decision and snapshot inputs within validated config.py bounds.",
+              "message": "All parameters within validated ranges.",
+              "passed": true,
+              "rule_id": "parameter_ranges",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "No negative time or energy and completed units <= started units.",
+              "message": "Simulator consistency checks passed.",
+              "passed": true,
+              "rule_id": "sim_consistency",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Latest telemetry frame must be within STALE_TICKS=10 ticks.",
+              "message": "Telemetry fresh (stale_ticks=1 <= 10).",
+              "passed": true,
+              "rule_id": "telemetry_freshness",
+              "threshold": 10.0,
+              "value": 1.0
+            }
+          ],
+          "status": "green",
+          "violations": []
+        },
+        "index": 85.91923443918317,
+        "index_label": "heuristic index, not calibrated",
+        "outcome_spread": {
+          "energy_cost": 0.018472501533320536,
+          "energy_kwh": 0.007170943722891128,
+          "units_completed": 0.06369230769230766,
+          "unplanned_downtime_hours": 0.0
+        },
+        "policy_decision": "allow",
+        "policy_reason": "All hard gates and active trust chips passed; approval allowed if safety gate passes.",
+        "result_label": "Normal",
+        "sensor_health": {
+          "checked_at_tick": 1440,
+          "fault_tags": [],
+          "healthy": true,
+          "is_stale": false,
+          "missing_frames": false,
+          "out_of_range": false,
+          "reasons": [
+            "PRS1_temp_c: Pass (healthy over 30 ticks)",
+            "CNC1_temp_c: Pass (healthy over 30 ticks)",
+            "PRS1_vib_mm_s: Pass (healthy over 30 ticks)",
+            "PRS1_power_kw: Pass (healthy over 30 ticks)"
+          ],
+          "spike_detected": false,
+          "stale_ticks": 1,
+          "stuck": false
+        },
+        "status": "Pass"
+      }
+    },
+    {
+      "branch_id": "alt_min_energy",
+      "gate_result": {
+        "borderline_rules": [
+          "breakdown_risk"
+        ],
+        "passed": true,
+        "rules_checked": [
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Plan speed multiplier must remain inside validated bounds.",
+            "message": "PASS: speed_multiplier=0.90 within [0.80, 1.30].",
+            "passed": true,
+            "rule_id": "speed_in_range",
+            "threshold": 1.3,
+            "value": 0.9
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Deterministic P90 steady-state PRS1 temperature must not exceed limit.",
+            "message": "PASS: deterministic PRS1 steady-state temp=75.28 C <= 90.0 C.",
+            "passed": true,
+            "rule_id": "prs1_steady_state_temp",
+            "threshold": 90.0,
+            "value": 75.27843999999999
+          },
+          {
+            "blocking": true,
+            "borderline": true,
+            "description": "Horizon breakdown probability point estimate must not exceed 0.15.",
+            "message": "PASS (BORDERLINE): breakdown_prob=0.080 <= 0.15, Wilson CI [0.032, 0.188] straddles 0.15.",
+            "passed": true,
+            "rule_id": "breakdown_risk",
+            "threshold": 0.15,
+            "value": 0.08
+          },
+          {
+            "blocking": false,
+            "borderline": false,
+            "description": "SLA warning if on-time probability falls below 0.70 (non-blocking).",
+            "message": "WARN (SLA red, non-blocking): on_time_prob=0.000 < 0.70.",
+            "passed": false,
+            "rule_id": "sla_on_time",
+            "threshold": 0.7,
+            "value": 0.0
+          }
+        ],
+        "status": "amber",
+        "violations": []
+      },
+      "is_in_envelope": true,
+      "is_recommended": false,
+      "label": "Min Energy",
+      "scenario": {
+        "asset_id": "PRS1",
+        "batch_offset_hours": 0.0,
+        "decision_type": "combined",
+        "horizon_hours": 72.0,
+        "order_quantity_delta_pct": 0.0,
+        "scenario_id": "golden_rush_order__alt_min_energy",
+        "shift_hours": 0.0,
+        "source_text": "Grid c_01: shift=0.0h, speed=0.9x, batch=0.0h",
+        "speed_multiplier": 0.9
+      },
+      "sim_result": {
+        "consistency_errors": [],
+        "consistency_passed": true,
+        "horizon_hours": 72.0,
+        "kpis": {
+          "breakdown_probability": {
+            "value": 0.08,
+            "wilson_high": 0.18838502545063704,
+            "wilson_low": 0.031549003255790686
+          },
+          "energy_cost": {
+            "p10": 19273.64399914257,
+            "p50": 20247.086047139688,
+            "p90": 20301.250090745252
+          },
+          "energy_kwh": {
+            "p10": 2475.135047626634,
+            "p50": 2616.577622163645,
+            "p90": 2623.27076425502
+          },
+          "on_time_probability": {
+            "value": 0.0,
+            "wilson_high": 0.07135003417431873,
+            "wilson_low": 0.0
+          },
+          "units_completed": {
+            "p10": 514.9,
+            "p50": 536.0,
+            "p90": 539.0
+          },
+          "unplanned_downtime_hours": {
+            "p10": 0.0,
+            "p50": 0.0,
+            "p90": 5.775000000000006
+          }
+        },
+        "n_runs": 50,
+        "path_used": "simpy",
+        "scenario_id": "golden_rush_order__alt_min_energy",
+        "seed_set_id": "seed_42_n50",
+        "snapshot_tick": 1440,
+        "wall_time_ms": 2079.450050001469
+      },
+      "trust_result": {
+        "chips": [
+          {
+            "active": true,
+            "label": "Residual health",
+            "name": "R",
+            "reason": "R=0.82 >= 0.70 (Pass; worst CNC1_temp_c |mean_err_30|=0.63 vs 5*sigma=3.50)",
+            "score": 0.8201259499827622,
+            "status": "Pass"
+          },
+          {
+            "active": true,
+            "label": "Envelope coverage",
+            "name": "E",
+            "reason": "E=0.99 >= 0.70 (Pass; E_range=0.99, E_density=1.00, dbar=0.383, d95=0.492)",
+            "score": 0.986987026068666,
+            "status": "Pass"
+          },
+          {
+            "active": false,
+            "label": "Surrogate agreement",
+            "name": "D",
+            "reason": "D=n/a (no surrogate used; active threshold >= 0.70)",
+            "score": null,
+            "status": "n/a"
+          }
+        ],
+        "gates": {
+          "borderline_rules": [],
+          "passed": true,
+          "rules_checked": [
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Pydantic schema validation for ScenarioSpec, TwinSnapshot, and SimResult.",
+              "message": "Schema checks passed.",
+              "passed": true,
+              "rule_id": "schema_valid",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Physical units, finite bounds, buffer limits, and quantile consistency.",
+              "message": "All units valid.",
+              "passed": true,
+              "rule_id": "units_valid",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "All decision and snapshot inputs within validated config.py bounds.",
+              "message": "All parameters within validated ranges.",
+              "passed": true,
+              "rule_id": "parameter_ranges",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "No negative time or energy and completed units <= started units.",
+              "message": "Simulator consistency checks passed.",
+              "passed": true,
+              "rule_id": "sim_consistency",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Latest telemetry frame must be within STALE_TICKS=10 ticks.",
+              "message": "Telemetry fresh (stale_ticks=1 <= 10).",
+              "passed": true,
+              "rule_id": "telemetry_freshness",
+              "threshold": 10.0,
+              "value": 1.0
+            }
+          ],
+          "status": "green",
+          "violations": []
+        },
+        "index": 89.1637839733864,
+        "index_label": "heuristic index, not calibrated",
+        "outcome_spread": {
+          "energy_cost": 0.05075328317419058,
+          "energy_kwh": 0.05661430235189919,
+          "units_completed": 0.04496268656716422,
+          "unplanned_downtime_hours": 0.0
+        },
+        "policy_decision": "allow",
+        "policy_reason": "All hard gates and active trust chips passed; approval allowed if safety gate passes.",
+        "result_label": "Normal",
+        "sensor_health": {
+          "checked_at_tick": 1440,
+          "fault_tags": [],
+          "healthy": true,
+          "is_stale": false,
+          "missing_frames": false,
+          "out_of_range": false,
+          "reasons": [
+            "PRS1_temp_c: Pass (healthy over 30 ticks)",
+            "CNC1_temp_c: Pass (healthy over 30 ticks)",
+            "PRS1_vib_mm_s: Pass (healthy over 30 ticks)",
+            "PRS1_power_kw: Pass (healthy over 30 ticks)"
+          ],
+          "spike_detected": false,
+          "stale_ticks": 1,
+          "stuck": false
+        },
+        "status": "Pass"
+      }
+    },
+    {
+      "branch_id": "alt_balanced_safe",
+      "gate_result": {
+        "borderline_rules": [
+          "breakdown_risk"
+        ],
+        "passed": true,
+        "rules_checked": [
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Plan speed multiplier must remain inside validated bounds.",
+            "message": "PASS: speed_multiplier=0.90 within [0.80, 1.30].",
+            "passed": true,
+            "rule_id": "speed_in_range",
+            "threshold": 1.3,
+            "value": 0.9
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Deterministic P90 steady-state PRS1 temperature must not exceed limit.",
+            "message": "PASS: deterministic PRS1 steady-state temp=75.28 C <= 90.0 C.",
+            "passed": true,
+            "rule_id": "prs1_steady_state_temp",
+            "threshold": 90.0,
+            "value": 75.27843999999999
+          },
+          {
+            "blocking": true,
+            "borderline": true,
+            "description": "Horizon breakdown probability point estimate must not exceed 0.15.",
+            "message": "PASS (BORDERLINE): breakdown_prob=0.080 <= 0.15, Wilson CI [0.032, 0.188] straddles 0.15.",
+            "passed": true,
+            "rule_id": "breakdown_risk",
+            "threshold": 0.15,
+            "value": 0.08
+          },
+          {
+            "blocking": false,
+            "borderline": false,
+            "description": "SLA warning if on-time probability falls below 0.70 (non-blocking).",
+            "message": "WARN (SLA red, non-blocking): on_time_prob=0.000 < 0.70.",
+            "passed": false,
+            "rule_id": "sla_on_time",
+            "threshold": 0.7,
+            "value": 0.0
+          }
+        ],
+        "status": "amber",
+        "violations": []
+      },
+      "is_in_envelope": true,
+      "is_recommended": false,
+      "label": "Balanced Safe",
+      "scenario": {
+        "asset_id": "PRS1",
+        "batch_offset_hours": 0.0,
+        "decision_type": "combined",
+        "horizon_hours": 72.0,
+        "order_quantity_delta_pct": 0.0,
+        "scenario_id": "golden_rush_order__alt_balanced_safe",
+        "shift_hours": 0.0,
+        "source_text": "Grid c_01: shift=0.0h, speed=0.9x, batch=0.0h",
+        "speed_multiplier": 0.9
+      },
+      "sim_result": {
+        "consistency_errors": [],
+        "consistency_passed": true,
+        "horizon_hours": 72.0,
+        "kpis": {
+          "breakdown_probability": {
+            "value": 0.08,
+            "wilson_high": 0.18838502545063704,
+            "wilson_low": 0.031549003255790686
+          },
+          "energy_cost": {
+            "p10": 19273.64399914257,
+            "p50": 20247.086047139688,
+            "p90": 20301.250090745252
+          },
+          "energy_kwh": {
+            "p10": 2475.135047626634,
+            "p50": 2616.577622163645,
+            "p90": 2623.27076425502
+          },
+          "on_time_probability": {
+            "value": 0.0,
+            "wilson_high": 0.07135003417431873,
+            "wilson_low": 0.0
+          },
+          "units_completed": {
+            "p10": 514.9,
+            "p50": 536.0,
+            "p90": 539.0
+          },
+          "unplanned_downtime_hours": {
+            "p10": 0.0,
+            "p50": 0.0,
+            "p90": 5.775000000000006
+          }
+        },
+        "n_runs": 50,
+        "path_used": "simpy",
+        "scenario_id": "golden_rush_order__alt_balanced_safe",
+        "seed_set_id": "seed_42_n50",
+        "snapshot_tick": 1440,
+        "wall_time_ms": 2079.450050001469
+      },
+      "trust_result": {
+        "chips": [
+          {
+            "active": true,
+            "label": "Residual health",
+            "name": "R",
+            "reason": "R=0.82 >= 0.70 (Pass; worst CNC1_temp_c |mean_err_30|=0.63 vs 5*sigma=3.50)",
+            "score": 0.8201259499827622,
+            "status": "Pass"
+          },
+          {
+            "active": true,
+            "label": "Envelope coverage",
+            "name": "E",
+            "reason": "E=0.99 >= 0.70 (Pass; E_range=0.99, E_density=1.00, dbar=0.383, d95=0.492)",
+            "score": 0.986987026068666,
+            "status": "Pass"
+          },
+          {
+            "active": false,
+            "label": "Surrogate agreement",
+            "name": "D",
+            "reason": "D=n/a (no surrogate used; active threshold >= 0.70)",
+            "score": null,
+            "status": "n/a"
+          }
+        ],
+        "gates": {
+          "borderline_rules": [],
+          "passed": true,
+          "rules_checked": [
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Pydantic schema validation for ScenarioSpec, TwinSnapshot, and SimResult.",
+              "message": "Schema checks passed.",
+              "passed": true,
+              "rule_id": "schema_valid",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Physical units, finite bounds, buffer limits, and quantile consistency.",
+              "message": "All units valid.",
+              "passed": true,
+              "rule_id": "units_valid",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "All decision and snapshot inputs within validated config.py bounds.",
+              "message": "All parameters within validated ranges.",
+              "passed": true,
+              "rule_id": "parameter_ranges",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "No negative time or energy and completed units <= started units.",
+              "message": "Simulator consistency checks passed.",
+              "passed": true,
+              "rule_id": "sim_consistency",
+              "threshold": null,
+              "value": null
+            },
+            {
+              "blocking": true,
+              "borderline": false,
+              "description": "Latest telemetry frame must be within STALE_TICKS=10 ticks.",
+              "message": "Telemetry fresh (stale_ticks=1 <= 10).",
+              "passed": true,
+              "rule_id": "telemetry_freshness",
+              "threshold": 10.0,
+              "value": 1.0
+            }
+          ],
+          "status": "green",
+          "violations": []
+        },
+        "index": 89.1637839733864,
+        "index_label": "heuristic index, not calibrated",
+        "outcome_spread": {
+          "energy_cost": 0.05075328317419058,
+          "energy_kwh": 0.05661430235189919,
+          "units_completed": 0.04496268656716422,
+          "unplanned_downtime_hours": 0.0
+        },
+        "policy_decision": "allow",
+        "policy_reason": "All hard gates and active trust chips passed; approval allowed if safety gate passes.",
+        "result_label": "Normal",
+        "sensor_health": {
+          "checked_at_tick": 1440,
+          "fault_tags": [],
+          "healthy": true,
+          "is_stale": false,
+          "missing_frames": false,
+          "out_of_range": false,
+          "reasons": [
+            "PRS1_temp_c: Pass (healthy over 30 ticks)",
+            "CNC1_temp_c: Pass (healthy over 30 ticks)",
+            "PRS1_vib_mm_s: Pass (healthy over 30 ticks)",
+            "PRS1_power_kw: Pass (healthy over 30 ticks)"
+          ],
+          "spike_detected": false,
+          "stale_ticks": 1,
+          "stuck": false
+        },
+        "status": "Pass"
+      }
+    }
+  ],
+  "budget_exceeded": true,
+  "counterfactual": {
+    "available": true,
+    "gate_result": {
+      "borderline_rules": [
+        "breakdown_risk",
+        "sla_on_time"
+      ],
+      "passed": true,
+      "rules_checked": [
+        {
+          "blocking": true,
+          "borderline": false,
+          "description": "Plan speed multiplier must remain inside validated bounds.",
+          "message": "PASS: speed_multiplier=1.15 within [0.80, 1.30].",
+          "passed": true,
+          "rule_id": "speed_in_range",
+          "threshold": 1.3,
+          "value": 1.15
+        },
+        {
+          "blocking": true,
+          "borderline": false,
+          "description": "Deterministic P90 steady-state PRS1 temperature must not exceed limit.",
+          "message": "PASS: deterministic PRS1 steady-state temp=87.86 C <= 90.0 C.",
+          "passed": true,
+          "rule_id": "prs1_steady_state_temp",
+          "threshold": 90.0,
+          "value": 87.86299
+        },
+        {
+          "blocking": true,
+          "borderline": true,
+          "description": "Horizon breakdown probability point estimate must not exceed 0.15.",
+          "message": "PASS (BORDERLINE): breakdown_prob=0.140 <= 0.15, Wilson CI [0.070, 0.262] straddles 0.15.",
+          "passed": true,
+          "rule_id": "breakdown_risk",
+          "threshold": 0.15,
+          "value": 0.14
+        },
+        {
+          "blocking": false,
+          "borderline": true,
+          "description": "SLA warning if on-time probability falls below 0.70 (non-blocking).",
+          "message": "WARN (SLA amber): on_time_prob=0.820 in [0.70, 0.90).",
+          "passed": true,
+          "rule_id": "sla_on_time",
+          "threshold": 0.7,
+          "value": 0.82
+        }
+      ],
+      "status": "amber",
+      "violations": []
+    },
+    "normalised_distance": 0.42857142857142855,
+    "scenario": {
+      "asset_id": "PRS1",
+      "batch_offset_hours": 0.0,
+      "decision_type": "combined",
+      "horizon_hours": 72.0,
+      "order_quantity_delta_pct": 0.0,
+      "scenario_id": "golden_rush_order__c_05",
+      "shift_hours": 0.0,
+      "source_text": "Grid c_05: shift=0.0h, speed=1.15x, batch=0.0h",
+      "speed_multiplier": 1.15
+    },
+    "sim_result": {
+      "consistency_errors": [],
+      "consistency_passed": true,
+      "horizon_hours": 72.0,
+      "kpis": {
+        "breakdown_probability": {
+          "value": 0.14,
+          "wilson_high": 0.2618645719852809,
+          "wilson_low": 0.06950745262022862
+        },
+        "energy_cost": {
+          "p10": 21292.696914687862,
+          "p50": 21363.296379972016,
+          "p90": 21687.330439823676
+        },
+        "energy_kwh": {
+          "p10": 2758.4428726809415,
+          "p50": 2770.351018458899,
+          "p90": 2778.3089039269644
+        },
+        "on_time_probability": {
+          "value": 0.82,
+          "wilson_high": 0.902299172675462,
+          "wilson_low": 0.6920368054529739
+        },
+        "units_completed": {
+          "p10": 608.6,
+          "p50": 650.0,
+          "p90": 650.0
+        },
+        "unplanned_downtime_hours": {
+          "p10": 0.0,
+          "p50": 0.0,
+          "p90": 7.755000000000002
+        }
+      },
+      "n_runs": 50,
+      "path_used": "simpy",
+      "scenario_id": "golden_rush_order__c_05",
+      "seed_set_id": "seed_42_n50",
+      "snapshot_tick": 1440,
+      "wall_time_ms": 2079.450050001469
+    },
+    "summary": "Closest gate-passing alternative to Operator plan: shift=0.0h, speed=1.15x, batch_offset=0.0h (dist=0.429, dOnTime=+0.10, dBreakdown=-0.38, dCost=-50.9)."
+  },
+  "degradation_applied": [
+    "cached_golden_result",
+    "golden_scenario:rush_order"
+  ],
+  "deltas": {
+    "operator_vs_baseline": {
+      "breakdown_probability_delta": 0.42000000000000004,
+      "energy_cost_p50_delta": 198.4339776820343,
+      "energy_kwh_p50_delta": 83.17116503787338,
+      "on_time_probability_delta": 0.72,
+      "units_completed_p50_delta": 54.5,
+      "unplanned_downtime_hours_p50_delta": 4.591666666666667
+    },
+    "recommended_vs_baseline": {
+      "breakdown_probability_delta": 0.04000000000000001,
+      "energy_cost_p50_delta": 147.5611009718923,
+      "energy_kwh_p50_delta": 90.80968377919135,
+      "on_time_probability_delta": 0.82,
+      "units_completed_p50_delta": 54.5,
+      "unplanned_downtime_hours_p50_delta": 0.0
+    },
+    "recommended_vs_operator": {
+      "breakdown_probability_delta": -0.38,
+      "energy_cost_p50_delta": -50.87287671014201,
+      "energy_kwh_p50_delta": 7.6385187413179665,
+      "on_time_probability_delta": 0.09999999999999998,
+      "units_completed_p50_delta": 0.0,
+      "unplanned_downtime_hours_p50_delta": -4.591666666666667
+    }
+  },
+  "display_facts": [
+    "Baseline: on-time probability 0.00 (Wilson 0.00 to 0.07), breakdown probability 0.10, energy cost P50 21215.7, units P50 596",
+    "Operator plan: on-time probability 0.72, breakdown probability 0.52, energy cost P50 21414.2, units P50 650, gate status red",
+    "Recommended plan: on-time probability 0.82, breakdown probability 0.14, energy cost P50 21363.3, units P50 650, gate status amber",
+    "Operator vs Baseline deltas: on-time +0.72, breakdown +0.42, energy cost P50 +198.4",
+    "Recommended vs Operator deltas: on-time +0.10, breakdown -0.38, energy cost P50 -50.9",
+    "Recommended vs Baseline deltas: on-time +0.82, breakdown +0.04, energy cost P50 +147.6",
+    "Trust status: Pass (Normal), heuristic index 85.9, simulation runs per branch 50",
+    "Counterfactual closest gate-passing schedule: normalised distance 0.429, breakdown probability 0.14, energy cost P50 21363.3"
+  ],
+  "explanation": [
+    "- What happens: Your Operator plan (PRS1 shift 36h, speed 1.15x, batch offset 0h) delivers P50 units 650, on-time probability 0.72, breakdown probability 0.52, and P50 energy cost 21414.2 (vs Baseline deltas: on-time +0.72, cost +198.4).",
+    "- What could go wrong: Operator plan fails the safety gate (red) with breakdown probability 0.52 and P90 downtime 13.6h; overall Trust is Pass (Normal, heuristic index 85.9).",
+    "- What I would do: Execute the Recommended plan (PRS1 shift 0h, speed 1.15x, batch offset 0h, gate amber) achieving on-time probability 0.82, breakdown probability 0.14, and P50 energy cost 21363.3.",
+    "- Why the recommended plan beats yours, and what would make yours acceptable: Recommended shifts on-time by +0.10, breakdown probability by -0.38, and P50 energy cost by -50.9 while passing the gate (amber); to pass the safety gate closest to your schedule (normalised distance 0.429), adjust to shift 0h, speed 1.15x, batch offset 0h (breakdown probability 0.14, P50 cost 21363.3)."
+  ],
+  "explanation_source": "template",
+  "offline_cached": true,
+  "operator_plan": {
+    "branch_id": "operator",
+    "gate_result": {
+      "borderline_rules": [
+        "sla_on_time"
+      ],
+      "passed": false,
+      "rules_checked": [
+        {
+          "blocking": true,
+          "borderline": false,
+          "description": "Plan speed multiplier must remain inside validated bounds.",
+          "message": "PASS: speed_multiplier=1.15 within [0.80, 1.30].",
+          "passed": true,
+          "rule_id": "speed_in_range",
+          "threshold": 1.3,
+          "value": 1.15
+        },
+        {
+          "blocking": true,
+          "borderline": false,
+          "description": "Deterministic P90 steady-state PRS1 temperature must not exceed limit.",
+          "message": "PASS: deterministic PRS1 steady-state temp=87.86 C <= 90.0 C.",
+          "passed": true,
+          "rule_id": "prs1_steady_state_temp",
+          "threshold": 90.0,
+          "value": 87.86299
+        },
+        {
+          "blocking": true,
+          "borderline": false,
+          "description": "Horizon breakdown probability point estimate must not exceed 0.15.",
+          "message": "BLOCK: breakdown_prob=0.520 > 0.15 limit (CI [0.385, 0.652]).",
+          "passed": false,
+          "rule_id": "breakdown_risk",
+          "threshold": 0.15,
+          "value": 0.52
+        },
+        {
+          "blocking": false,
+          "borderline": true,
+          "description": "SLA warning if on-time probability falls below 0.70 (non-blocking).",
+          "message": "WARN (SLA amber): on_time_prob=0.720 in [0.70, 0.90).",
+          "passed": true,
+          "rule_id": "sla_on_time",
+          "threshold": 0.7,
+          "value": 0.72
+        }
+      ],
+      "status": "red",
+      "violations": [
+        "breakdown_risk: BLOCK: breakdown_prob=0.520 > 0.15 limit (CI [0.385, 0.652])."
+      ]
+    },
+    "is_in_envelope": true,
+    "is_recommended": false,
+    "label": "Operator",
+    "scenario": {
+      "asset_id": "PRS1",
+      "batch_offset_hours": 0.0,
+      "decision_type": "combined",
+      "horizon_hours": 72.0,
+      "order_quantity_delta_pct": 0.0,
+      "scenario_id": "golden_rush_order",
+      "shift_hours": 36.0,
+      "source_text": "delay press maintenance 36 hours and run 15 percent faster",
+      "speed_multiplier": 1.15
+    },
+    "sim_result": {
+      "consistency_errors": [],
+      "consistency_passed": true,
+      "horizon_hours": 72.0,
+      "kpis": {
+        "breakdown_probability": {
+          "value": 0.52,
+          "wilson_high": 0.6520308760449429,
+          "wilson_low": 0.38511512258808445
+        },
+        "energy_cost": {
+          "p10": 21168.998760078823,
+          "p50": 21414.16925668216,
+          "p90": 21970.39980583474
+        },
+        "energy_kwh": {
+          "p10": 2734.493854248823,
+          "p50": 2762.712499717581,
+          "p90": 2778.68488340366
+        },
+        "on_time_probability": {
+          "value": 0.72,
+          "wilson_high": 0.8252598564231963,
+          "wilson_low": 0.5833461285401034
+        },
+        "units_completed": {
+          "p10": 578.5,
+          "p50": 650.0,
+          "p90": 650.0
+        },
+        "unplanned_downtime_hours": {
+          "p10": 0.0,
+          "p50": 4.591666666666667,
+          "p90": 13.608333333333334
+        }
+      },
+      "n_runs": 50,
+      "path_used": "simpy",
+      "scenario_id": "golden_rush_order",
+      "seed_set_id": "seed_42_n50",
+      "snapshot_tick": 1440,
+      "wall_time_ms": 2048.302399998647
+    },
+    "trust_result": {
+      "chips": [
+        {
+          "active": true,
+          "label": "Residual health",
+          "name": "R",
+          "reason": "R=0.82 >= 0.70 (Pass; worst CNC1_temp_c |mean_err_30|=0.63 vs 5*sigma=3.50)",
+          "score": 0.8201259499827622,
+          "status": "Pass"
+        },
+        {
+          "active": true,
+          "label": "Envelope coverage",
+          "name": "E",
+          "reason": "E=0.74 >= 0.70 (Pass; E_range=0.99, E_density=0.74, dbar=0.478, d95=0.492)",
+          "score": 0.7424482408876509,
+          "status": "Pass"
+        },
+        {
+          "active": false,
+          "label": "Surrogate agreement",
+          "name": "D",
+          "reason": "D=n/a (no surrogate used; active threshold >= 0.70)",
+          "score": null,
+          "status": "n/a"
+        }
+      ],
+      "gates": {
+        "borderline_rules": [],
+        "passed": true,
+        "rules_checked": [
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Pydantic schema validation for ScenarioSpec, TwinSnapshot, and SimResult.",
+            "message": "Schema checks passed.",
+            "passed": true,
+            "rule_id": "schema_valid",
+            "threshold": null,
+            "value": null
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Physical units, finite bounds, buffer limits, and quantile consistency.",
+            "message": "All units valid.",
+            "passed": true,
+            "rule_id": "units_valid",
+            "threshold": null,
+            "value": null
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "All decision and snapshot inputs within validated config.py bounds.",
+            "message": "All parameters within validated ranges.",
+            "passed": true,
+            "rule_id": "parameter_ranges",
+            "threshold": null,
+            "value": null
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "No negative time or energy and completed units <= started units.",
+            "message": "Simulator consistency checks passed.",
+            "passed": true,
+            "rule_id": "sim_consistency",
+            "threshold": null,
+            "value": null
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Latest telemetry frame must be within STALE_TICKS=10 ticks.",
+            "message": "Telemetry fresh (stale_ticks=1 <= 10).",
+            "passed": true,
+            "rule_id": "telemetry_freshness",
+            "threshold": 10.0,
+            "value": 1.0
+          }
+        ],
+        "status": "green",
+        "violations": []
+      },
+      "index": 78.68355032277145,
+      "index_label": "heuristic index, not calibrated",
+      "outcome_spread": {
+        "energy_cost": 0.03742386810106322,
+        "energy_kwh": 0.015995522212084837,
+        "units_completed": 0.11,
+        "unplanned_downtime_hours": 2.9637023593466427
+      },
+      "policy_decision": "allow",
+      "policy_reason": "All hard gates and active trust chips passed; approval allowed if safety gate passes.",
+      "result_label": "Normal",
+      "sensor_health": {
+        "checked_at_tick": 1440,
+        "fault_tags": [],
+        "healthy": true,
+        "is_stale": false,
+        "missing_frames": false,
+        "out_of_range": false,
+        "reasons": [
+          "PRS1_temp_c: Pass (healthy over 30 ticks)",
+          "CNC1_temp_c: Pass (healthy over 30 ticks)",
+          "PRS1_vib_mm_s: Pass (healthy over 30 ticks)",
+          "PRS1_power_kw: Pass (healthy over 30 ticks)"
+        ],
+        "spike_detected": false,
+        "stale_ticks": 1,
+        "stuck": false
+      },
+      "status": "Pass"
+    }
+  },
+  "partial": false,
+  "recommended_plan": {
+    "branch_id": "recommended",
+    "gate_result": {
+      "borderline_rules": [
+        "breakdown_risk",
+        "sla_on_time"
+      ],
+      "passed": true,
+      "rules_checked": [
+        {
+          "blocking": true,
+          "borderline": false,
+          "description": "Plan speed multiplier must remain inside validated bounds.",
+          "message": "PASS: speed_multiplier=1.15 within [0.80, 1.30].",
+          "passed": true,
+          "rule_id": "speed_in_range",
+          "threshold": 1.3,
+          "value": 1.15
+        },
+        {
+          "blocking": true,
+          "borderline": false,
+          "description": "Deterministic P90 steady-state PRS1 temperature must not exceed limit.",
+          "message": "PASS: deterministic PRS1 steady-state temp=87.86 C <= 90.0 C.",
+          "passed": true,
+          "rule_id": "prs1_steady_state_temp",
+          "threshold": 90.0,
+          "value": 87.86299
+        },
+        {
+          "blocking": true,
+          "borderline": true,
+          "description": "Horizon breakdown probability point estimate must not exceed 0.15.",
+          "message": "PASS (BORDERLINE): breakdown_prob=0.140 <= 0.15, Wilson CI [0.070, 0.262] straddles 0.15.",
+          "passed": true,
+          "rule_id": "breakdown_risk",
+          "threshold": 0.15,
+          "value": 0.14
+        },
+        {
+          "blocking": false,
+          "borderline": true,
+          "description": "SLA warning if on-time probability falls below 0.70 (non-blocking).",
+          "message": "WARN (SLA amber): on_time_prob=0.820 in [0.70, 0.90).",
+          "passed": true,
+          "rule_id": "sla_on_time",
+          "threshold": 0.7,
+          "value": 0.82
+        }
+      ],
+      "status": "amber",
+      "violations": []
+    },
+    "is_in_envelope": true,
+    "is_recommended": true,
+    "label": "Recommended",
+    "scenario": {
+      "asset_id": "PRS1",
+      "batch_offset_hours": 0.0,
+      "decision_type": "combined",
+      "horizon_hours": 72.0,
+      "order_quantity_delta_pct": 0.0,
+      "scenario_id": "golden_rush_order__recommended",
+      "shift_hours": 0.0,
+      "source_text": "Grid c_05: shift=0.0h, speed=1.15x, batch=0.0h",
+      "speed_multiplier": 1.15
+    },
+    "sim_result": {
+      "consistency_errors": [],
+      "consistency_passed": true,
+      "horizon_hours": 72.0,
+      "kpis": {
+        "breakdown_probability": {
+          "value": 0.14,
+          "wilson_high": 0.2618645719852809,
+          "wilson_low": 0.06950745262022862
+        },
+        "energy_cost": {
+          "p10": 21292.696914687862,
+          "p50": 21363.296379972016,
+          "p90": 21687.330439823676
+        },
+        "energy_kwh": {
+          "p10": 2758.4428726809415,
+          "p50": 2770.351018458899,
+          "p90": 2778.3089039269644
+        },
+        "on_time_probability": {
+          "value": 0.82,
+          "wilson_high": 0.902299172675462,
+          "wilson_low": 0.6920368054529739
+        },
+        "units_completed": {
+          "p10": 608.6,
+          "p50": 650.0,
+          "p90": 650.0
+        },
+        "unplanned_downtime_hours": {
+          "p10": 0.0,
+          "p50": 0.0,
+          "p90": 7.755000000000002
+        }
+      },
+      "n_runs": 50,
+      "path_used": "simpy",
+      "scenario_id": "golden_rush_order__recommended",
+      "seed_set_id": "seed_42_n50",
+      "snapshot_tick": 1440,
+      "wall_time_ms": 2079.450050001469
+    },
+    "trust_result": {
+      "chips": [
+        {
+          "active": true,
+          "label": "Residual health",
+          "name": "R",
+          "reason": "R=0.82 >= 0.70 (Pass; worst CNC1_temp_c |mean_err_30|=0.63 vs 5*sigma=3.50)",
+          "score": 0.8201259499827622,
+          "status": "Pass"
+        },
+        {
+          "active": true,
+          "label": "Envelope coverage",
+          "name": "E",
+          "reason": "E=0.91 >= 0.70 (Pass; E_range=0.99, E_density=0.91, dbar=0.422, d95=0.492)",
+          "score": 0.9112808702705908,
+          "status": "Pass"
+        },
+        {
+          "active": false,
+          "label": "Surrogate agreement",
+          "name": "D",
+          "reason": "D=n/a (no surrogate used; active threshold >= 0.70)",
+          "score": null,
+          "status": "n/a"
+        }
+      ],
+      "gates": {
+        "borderline_rules": [],
+        "passed": true,
+        "rules_checked": [
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Pydantic schema validation for ScenarioSpec, TwinSnapshot, and SimResult.",
+            "message": "Schema checks passed.",
+            "passed": true,
+            "rule_id": "schema_valid",
+            "threshold": null,
+            "value": null
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Physical units, finite bounds, buffer limits, and quantile consistency.",
+            "message": "All units valid.",
+            "passed": true,
+            "rule_id": "units_valid",
+            "threshold": null,
+            "value": null
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "All decision and snapshot inputs within validated config.py bounds.",
+            "message": "All parameters within validated ranges.",
+            "passed": true,
+            "rule_id": "parameter_ranges",
+            "threshold": null,
+            "value": null
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "No negative time or energy and completed units <= started units.",
+            "message": "Simulator consistency checks passed.",
+            "passed": true,
+            "rule_id": "sim_consistency",
+            "threshold": null,
+            "value": null
+          },
+          {
+            "blocking": true,
+            "borderline": false,
+            "description": "Latest telemetry frame must be within STALE_TICKS=10 ticks.",
+            "message": "Telemetry fresh (stale_ticks=1 <= 10).",
+            "passed": true,
+            "rule_id": "telemetry_freshness",
+            "threshold": 10.0,
+            "value": 1.0
+          }
+        ],
+        "status": "green",
+        "violations": []
+      },
+      "index": 85.91923443918317,
+      "index_label": "heuristic index, not calibrated",
+      "outcome_spread": {
+        "energy_cost": 0.018472501533320536,
+        "energy_kwh": 0.007170943722891128,
+        "units_completed": 0.06369230769230766,
+        "unplanned_downtime_hours": 0.0
+      },
+      "policy_decision": "allow",
+      "policy_reason": "All hard gates and active trust chips passed; approval allowed if safety gate passes.",
+      "result_label": "Normal",
+      "sensor_health": {
+        "checked_at_tick": 1440,
+        "fault_tags": [],
+        "healthy": true,
+        "is_stale": false,
+        "missing_frames": false,
+        "out_of_range": false,
+        "reasons": [
+          "PRS1_temp_c: Pass (healthy over 30 ticks)",
+          "CNC1_temp_c: Pass (healthy over 30 ticks)",
+          "PRS1_vib_mm_s: Pass (healthy over 30 ticks)",
+          "PRS1_power_kw: Pass (healthy over 30 ticks)"
+        ],
+        "spike_detected": false,
+        "stale_ticks": 1,
+        "stuck": false
+      },
+      "status": "Pass"
+    }
+  },
+  "scenario_id": "golden_rush_order",
+  "snapshot_tick": 1440,
+  "trust_summary": {
+    "chips": [
+      {
+        "active": true,
+        "label": "Residual health",
+        "name": "R",
+        "reason": "R=0.82 >= 0.70 (Pass; worst CNC1_temp_c |mean_err_30|=0.63 vs 5*sigma=3.50)",
+        "score": 0.8201259499827622,
+        "status": "Pass"
+      },
+      {
+        "active": true,
+        "label": "Envelope coverage",
+        "name": "E",
+        "reason": "E=0.91 >= 0.70 (Pass; E_range=0.99, E_density=0.91, dbar=0.422, d95=0.492)",
+        "score": 0.9112808702705908,
+        "status": "Pass"
+      },
+      {
+        "active": false,
+        "label": "Surrogate agreement",
+        "name": "D",
+        "reason": "D=n/a (no surrogate used; active threshold >= 0.70)",
+        "score": null,
+        "status": "n/a"
+      }
+    ],
+    "gates": {
+      "borderline_rules": [],
+      "passed": true,
+      "rules_checked": [
+        {
+          "blocking": true,
+          "borderline": false,
+          "description": "Pydantic schema validation for ScenarioSpec, TwinSnapshot, and SimResult.",
+          "message": "Schema checks passed.",
+          "passed": true,
+          "rule_id": "schema_valid",
+          "threshold": null,
+          "value": null
+        },
+        {
+          "blocking": true,
+          "borderline": false,
+          "description": "Physical units, finite bounds, buffer limits, and quantile consistency.",
+          "message": "All units valid.",
+          "passed": true,
+          "rule_id": "units_valid",
+          "threshold": null,
+          "value": null
+        },
+        {
+          "blocking": true,
+          "borderline": false,
+          "description": "All decision and snapshot inputs within validated config.py bounds.",
+          "message": "All parameters within validated ranges.",
+          "passed": true,
+          "rule_id": "parameter_ranges",
+          "threshold": null,
+          "value": null
+        },
+        {
+          "blocking": true,
+          "borderline": false,
+          "description": "No negative time or energy and completed units <= started units.",
+          "message": "Simulator consistency checks passed.",
+          "passed": true,
+          "rule_id": "sim_consistency",
+          "threshold": null,
+          "value": null
+        },
+        {
+          "blocking": true,
+          "borderline": false,
+          "description": "Latest telemetry frame must be within STALE_TICKS=10 ticks.",
+          "message": "Telemetry fresh (stale_ticks=1 <= 10).",
+          "passed": true,
+          "rule_id": "telemetry_freshness",
+          "threshold": 10.0,
+          "value": 1.0
+        }
+      ],
+      "status": "green",
+      "violations": []
+    },
+    "index": 85.91923443918317,
+    "index_label": "heuristic index, not calibrated",
+    "outcome_spread": {
+      "energy_cost": 0.018472501533320536,
+      "energy_kwh": 0.007170943722891128,
+      "units_completed": 0.06369230769230766,
+      "unplanned_downtime_hours": 0.0
+    },
+    "policy_decision": "allow",
+    "policy_reason": "All hard gates and active trust chips passed; approval allowed if safety gate passes.",
+    "result_label": "Normal",
+    "sensor_health": {
+      "checked_at_tick": 1440,
+      "fault_tags": [],
+      "healthy": true,
+      "is_stale": false,
+      "missing_frames": false,
+      "out_of_range": false,
+      "reasons": [
+        "PRS1_temp_c: Pass (healthy over 30 ticks)",
+        "CNC1_temp_c: Pass (healthy over 30 ticks)",
+        "PRS1_vib_mm_s: Pass (healthy over 30 ticks)",
+        "PRS1_power_kw: Pass (healthy over 30 ticks)"
+      ],
+      "spike_detected": false,
+      "stale_ticks": 1,
+      "stuck": false
+    },
+    "status": "Pass"
+  }
+}

@@ -167,12 +167,25 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = ({
         </div>
       )}
 
-      {runResponse && runResponse.budget_exceeded && (
-        <div className="error-box" role="status">
-          Planner budget exceeded: partial/degraded results returned (
-          {runResponse.degradation_applied.join(", ") || "budget_exceeded"}).
-        </div>
-      )}
+      {runResponse &&
+        runResponse.degradation_applied.includes("cached_golden_result") && (
+          <div className="error-box" role="status">
+            <strong>CACHED GOLDEN RESULT (OFFLINE_MODE fallback):</strong> Live SimPy
+            exceeded the planner budget; displaying precomputed SimPy Monte Carlo
+            cached baseline ({runResponse.degradation_applied.join(", ")}). Approve
+            still verifies live sensor and drift trust.
+          </div>
+        )}
+
+      {runResponse &&
+        (runResponse.budget_exceeded || runResponse.partial) &&
+        !runResponse.degradation_applied.includes("cached_golden_result") && (
+          <div className="error-box" role="status">
+            <strong>Partial results — planner budget exceeded:</strong> degraded
+            execution (
+            {runResponse.degradation_applied.join(", ") || "budget_exceeded"}).
+          </div>
+        )}
 
       <div className="branch-cards-grid">
         {headlineBranches.map((branch) => {

@@ -10,6 +10,7 @@ import {
   recalibrateTwin,
   rollbackTwin,
   runScenario,
+  toggleVirtualSensor,
   triggerShock,
 } from "./api/client";
 import { ActionControls } from "./components/ActionControls";
@@ -128,6 +129,9 @@ export const App: React.FC = () => {
   const [approvedOrder, setApprovedOrder] = useState<WorkOrder | null>(null);
   const [approveError, setApproveError] = useState<string | null>(null);
 
+  const [virtualBusy, setVirtualBusy] = useState(false);
+  const [virtualError, setVirtualError] = useState<string | null>(null);
+
   const lastWsFlagsRef = useRef<{ drift: boolean; healthy: boolean; tick: number }>({
     drift: false,
     healthy: true,
@@ -181,6 +185,7 @@ export const App: React.FC = () => {
         hasEverOpened = true;
         if (!closedByCleanup) {
           setWsConnected(true);
+          void syncHealthAndState();
         }
       };
 
@@ -273,7 +278,7 @@ export const App: React.FC = () => {
         ws.close();
       }
     };
-  }, [wsProbeKey]);
+  }, [wsProbeKey, syncHealthAndState]);
 
   const executeRun = useCallback(
     async (spec: ScenarioSpec) => {
@@ -452,6 +457,19 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleToggleVirtualSensor = async (enabled: boolean) => {
+    setVirtualBusy(true);
+    setVirtualError(null);
+    try {
+      await toggleVirtualSensor(enabled);
+      await syncHealthAndState();
+    } catch (err) {
+      setVirtualError(errText(err));
+    } finally {
+      setVirtualBusy(false);
+    }
+  };
+
   const selectedBranch: BranchResult | null = runResponse
     ? runResponse.branches.find((b) => b.branch_id === selectedBranchId) ??
       runResponse.recommended_plan
@@ -542,6 +560,13 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {health?.ledger_verified === false && (
+        <div className="error-box" role="alert">
+          Audit ledger verification failed on startup:{" "}
+          {health.ledger_verify_reason ?? "hash chain check failed"}.
+        </div>
+      )}
+
       {activeTab === "cockpit" && (
         <main className="cockpit-main-grid">
           <div className="left-column">
@@ -571,6 +596,10 @@ export const App: React.FC = () => {
               runElapsedMs={runElapsedMs}
               lastRunWallMs={lastRunWallMs}
               offlineCached={Boolean(runResponse?.offline_cached)}
+              goldenFallback={Boolean(
+                runResponse?.degradation_applied.includes("cached_golden_result")
+              )}
+              llmFallbackActive={Boolean(health?.llm_fallback_active)}
               compileError={compileError}
               runError={runError}
               onCompileOnly={() => void handleCompileOnly()}
@@ -592,6 +621,13 @@ export const App: React.FC = () => {
               liveTrustReason={stateData?.trust_policy_reason ?? ""}
               driftFlag={Boolean(stateData?.drift_flag)}
               sensorHealthy={stateData?.sensor_health.healthy ?? true}
+              virtualSensorActive={Boolean(
+                stateData?.virtual_sensor_active ??
+                  health?.virtual_sensor_active ??
+                  true
+              )}
+              virtualBusy={virtualBusy}
+              virtualError={virtualError}
               shockBusy={shockBusy}
               shockResult={shockResult}
               shockError={shockError}
@@ -608,6 +644,7 @@ export const App: React.FC = () => {
               onRecalibrate={() => void handleRecalibrate()}
               onRollback={() => void handleRollback()}
               onApprove={(op, ack) => void handleApprove(op, ack)}
+              onToggleVirtualSensor={(en) => void handleToggleVirtualSensor(en)}
             />
           </div>
         </main>

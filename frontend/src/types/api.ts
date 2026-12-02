@@ -358,13 +358,32 @@ export interface HealthResponse {
   tick: number;
   pool_active: boolean;
   pool_workers: number;
+  pool_status?: string;
   ledger_journal_mode: string;
+  ledger_verified?: boolean;
+  ledger_verify_reason?: string;
   offline_mode: boolean;
   http_telemetry_enabled: boolean;
+  virtual_sensor_active?: boolean;
+  stale_ticks?: number;
   drift_flag: boolean;
   sensor_healthy: boolean;
   security_note: string;
   llm_provider?: string;
+  llm_model?: string;
+  llm_fallback_active?: boolean;
+  surrogate_enabled?: boolean;
+  surrogate_status?: string;
+  log_file?: string;
+}
+
+export interface VirtualSensorResponse {
+  virtual_sensor_active: boolean;
+  tick: number;
+  missed_telemetry_ticks: number;
+  stale_ticks: number;
+  sensor_healthy: boolean;
+  r_chip: TrustChip | null;
 }
 
 export interface StateResponse {
@@ -382,6 +401,7 @@ export interface StateResponse {
   drift_flag: boolean;
   consecutive_non_pass_ticks: number;
   sensor_health: SensorHealth;
+  virtual_sensor_active?: boolean;
   r_history: ResidualPoint[];
   active_scenario_id: string | null;
 }

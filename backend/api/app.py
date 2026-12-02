@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
+import logging
 import os
 from pathlib import Path
+import sqlite3
 from typing import Any
 from uuid import uuid4
 
@@ -18,6 +20,7 @@ from fastapi.responses import JSONResponse
 from backend.api.ledger import (
     TAMPER_EVIDENT_NOTE,
     LedgerStore,
+    LedgerVerifyResult,
     utc_now_iso,
 )
 from backend.api.models import (
@@ -25,6 +28,7 @@ from backend.api.models import (
     HttpTelemetryPayload,
     RecalibrateRequest,
     ShockRequest,
+    VirtualSensorRequest,
 )
 from backend.api.validation import compute_validation_results, load_validation_results
 from backend.config import (
@@ -39,7 +43,9 @@ from backend.config import (
     DEMO_TIME_WARP,
     ENV_ENABLE_HTTP_TELEMETRY,
     ENV_OFFLINE_MODE,
+    GOLDEN_CACHE_DIR,
     LEDGER_DB_PATH,
+    LOG_FILE_PATH,
     N_RUNS_FINAL,
     N_RUNS_SCREENING,
     OPTUNA_BUDGET_S,
@@ -48,17 +54,20 @@ from backend.config import (
     PLANTSIM_SEED,
     RUSH_ORDER_DELTA_PCT,
     R_HISTORY_LENGTH,
+    SURROGATE_ENABLED,
     WORK_ORDERS_DIR,
 )
 from backend.llm.compiler import compile_scenario
 from backend.llm.explainer import explain_run_response
 from backend.llm.providers import (
+    LLMProvider,
     MockProvider,
     ResponseCache,
     get_llm_provider,
     load_dotenv_map,
 )
 from backend.ml.router import route_and_optimize
+from backend.api.golden import load_golden_run_response, resolve_golden_scenario_key
 from backend.plans.runner import run_scenario
 from backend.schemas import (
     AssetId,
@@ -80,6 +89,7 @@ from backend.schemas import (
 )
 from backend.sim import montecarlo
 from backend.sim.montecarlo import create_pool, shutdown_pool
+from backend.trust.chips import evaluate_r_chip
 from backend.trust.drift import recalibrate, rollback
 from backend.trust.envelope import ValidatedEnvelope, get_default_envelope
 from backend.trust.overall import assemble_trust_result, evaluate_trust
@@ -101,6 +111,24 @@ class ApiDomainError(Exception):
         self.message = message
 
 
+def _build_file_logger(log_file_path: Path) -> tuple[logging.Logger, logging.Handler]:
+    """Create a per-app timestamped file logger without leaking duplicate handlers."""
+    log_file_path.parent.mkdir(parents=True, exist_ok=True)
+    logger = logging.getLogger(f"twinpilot.api.{uuid4().hex[:8]}")
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    handler = logging.FileHandler(log_file_path, encoding="utf-8")
+    handler.setLevel(logging.INFO)
+    handler.setFormatter(
+        logging.Formatter(
+            "%(asctime)s | %(levelname)s | %(message)s",
+            datefmt="%Y-%m-%dT%H:%M:%S",
+        )
+    )
+    logger.addHandler(handler)
+    return logger, handler
+
+
 @dataclass
 class TwinPilotRuntime:
     """In-process runtime container initialized and cleaned up by FastAPI lifespan."""
@@ -114,6 +142,9 @@ class TwinPilotRuntime:
     offline_override: bool | None = None
     http_telemetry_override: bool | None = None
     env_path: str | Path = ".env"
+    log_file_path: Path = field(default_factory=lambda: Path(LOG_FILE_PATH))
+    golden_dir: Path = field(default_factory=lambda: Path(GOLDEN_CACHE_DIR))
+    planner_budget_s: float = PLANNER_BUDGET_S
     runs_by_id: dict[str, RunResponse] = field(default_factory=dict)
     optimizations_by_id: dict[str, OptimizeResponse] = field(default_factory=dict)
     progress_by_id: dict[str, ProgressResponse] = field(default_factory=dict)
@@ -121,6 +152,28 @@ class TwinPilotRuntime:
     validation_cache: ValidationResults | None = None
     ws_queues: set[asyncio.Queue[dict[str, Any]]] = field(default_factory=set)
     tick_task: asyncio.Task[None] | None = None
+    virtual_sensor_enabled: bool = True
+    missed_telemetry_ticks: int = 0
+    llm_fallback_active: bool = False
+    last_llm_error: str = ""
+    startup_ledger_verify: LedgerVerifyResult | None = None
+    logger: logging.Logger | None = None
+    log_handler: logging.Handler | None = None
+
+    def current_eval_tick(self) -> int:
+        """Return effective tick accounting for elapsed missed telemetry ticks."""
+        return int(self.twin_state.tick) + max(0, int(self.missed_telemetry_ticks))
+
+    def resolve_provider_metadata(self) -> tuple[str, str]:
+        """Return non-secret configured LLM provider name and model identifier."""
+        if self.is_offline_mode():
+            return ("MOCK", "mock-offline")
+        dot = load_dotenv_map(self.env_path)
+        provider = (dot.get("LLM_PROVIDER", "MOCK") or "MOCK").strip().upper()
+        model = dot.get("LLM_MODEL", "").strip()
+        if provider == "MOCK" and not model:
+            model = "mock-offline"
+        return (provider, model or "unspecified")
 
     def is_offline_mode(self) -> bool:
         """Return whether offline mode is forced via override, env, or .env."""
@@ -141,6 +194,26 @@ class TwinPilotRuntime:
             return env_val.strip().lower() == "true"
         dot = load_dotenv_map(self.env_path)
         return dot.get(ENV_ENABLE_HTTP_TELEMETRY, "false").strip().lower() == "true"
+
+
+def _resolve_llm_provider_safe(
+    runtime: TwinPilotRuntime, *, offline: bool
+) -> tuple[LLMProvider, bool, str]:
+    """Resolve active LLM provider, falling back cleanly if config or key is invalid."""
+    if offline:
+        return (MockProvider(model="mock-offline", cache=ResponseCache()), False, "")
+    try:
+        provider = get_llm_provider(env_path=runtime.env_path)
+        return (provider, False, "")
+    except Exception as exc:
+        reason = f"LLM provider unavailable ({exc})"
+        if runtime.logger is not None:
+            runtime.logger.warning("%s; falling back to offline rules/template.", reason)
+        return (
+            MockProvider(model="mock-fallback", cache=ResponseCache()),
+            True,
+            reason,
+        )
 
 
 def _default_state_scenario(runtime: TwinPilotRuntime) -> ScenarioSpec:
@@ -224,9 +297,38 @@ def _advance_single_tick(
             else:
                 updated.append(frame)
         frames = updated
+    runtime.missed_telemetry_ticks = 0
     runtime.twin_state.ingest_tick_frames(frames)
     _broadcast_tick(runtime, frames)
     return frames
+
+
+def _broadcast_stale_tick(runtime: TwinPilotRuntime) -> None:
+    """Push staleness status update when virtual telemetry is paused without external frames."""
+    if not runtime.ws_queues:
+        return
+    latest = runtime.twin_state.get_latest_frames()
+    if not latest:
+        return
+    eval_tick = runtime.current_eval_tick()
+    r_chip, health, _ = evaluate_r_chip(runtime.twin_state, current_tick=eval_tick)
+    sample = next(iter(latest.values()))
+    payload: dict[str, Any] = {
+        "tick": eval_tick,
+        "frame_tick": sample.tick,
+        "tariff_tier": sample.tariff_tier,
+        "ambient_temp_c": sample.ambient_temp_c,
+        "drift_flag": runtime.twin_state.drift_flag,
+        "sensor_healthy": health.healthy,
+        "r_chip": r_chip.model_dump(mode="json"),
+        "frames": {aid: _frame_to_dict(fr) for aid, fr in latest.items()},
+    }
+    for queue in list(runtime.ws_queues):
+        if queue.full():
+            with suppress(asyncio.QueueEmpty):
+                queue.get_nowait()
+        with suppress(asyncio.QueueFull):
+            queue.put_nowait(payload)
 
 
 async def _telemetry_loop(runtime: TwinPilotRuntime) -> None:
@@ -238,7 +340,11 @@ async def _telemetry_loop(runtime: TwinPilotRuntime) -> None:
     )
     try:
         while True:
-            _advance_single_tick(runtime)
+            if runtime.virtual_sensor_enabled:
+                _advance_single_tick(runtime)
+            else:
+                runtime.missed_telemetry_ticks += 1
+                _broadcast_stale_tick(runtime)
             if period_s > 0.0:
                 await asyncio.sleep(period_s)
             else:
@@ -329,17 +435,47 @@ def _run_scenario_sync(
         base_seed=DEFAULT_MASTER_SEED,
         progress_cb=_on_progress,
         state=runtime.twin_state,
-        budget_s=PLANNER_BUDGET_S,
+        budget_s=runtime.planner_budget_s,
         use_pool=True,
         n_runs_final=n_runs_final,
         n_runs_screening=N_RUNS_SCREENING,
     )
-    provider = (
-        MockProvider(model="mock-offline", cache=ResponseCache())
-        if offline
-        else get_llm_provider(env_path=runtime.env_path)
+    if run_res.budget_exceeded and offline:
+        golden_key = resolve_golden_scenario_key(req.scenario, snap)
+        golden_resp = load_golden_run_response(
+            golden_key,
+            scenario_id=sid,
+            golden_dir=runtime.golden_dir,
+            budget_degradation=run_res.degradation_applied,
+        )
+        if golden_resp is not None:
+            if runtime.logger is not None:
+                runtime.logger.warning(
+                    "Planner budget exceeded in OFFLINE_MODE for scenario=%s; serving cached golden=%s.",
+                    sid,
+                    golden_key,
+                )
+            eval_tick = runtime.current_eval_tick()
+            live_trust = evaluate_trust(
+                runtime.twin_state,
+                golden_resp.recommended_plan.scenario,
+                golden_resp.recommended_plan.sim_result,
+                envelope=runtime.envelope,
+                current_tick=eval_tick,
+            )
+            effective_summary = _pick_stricter_trust(
+                golden_resp.recommended_plan, live_trust
+            )
+            return golden_resp.model_copy(update={"trust_summary": effective_summary})
+
+    provider, fallback_used, fallback_err = _resolve_llm_provider_safe(
+        runtime, offline=offline
     )
     explained = explain_run_response(run_res, provider=provider)
+    if not offline and (fallback_used or explained.explanation_source == "template"):
+        runtime.llm_fallback_active = True
+        if fallback_err:
+            runtime.last_llm_error = fallback_err
     if offline:
         explained = explained.model_copy(update={"offline_cached": True})
     return explained
@@ -356,12 +492,17 @@ def create_app(
     env_path: str | Path = ".env",
     plant_seed: int = PLANTSIM_SEED,
     start_background_ticker: bool = True,
+    log_file_path: str | Path = LOG_FILE_PATH,
+    golden_dir: str | Path = GOLDEN_CACHE_DIR,
+    planner_budget_s: float = PLANNER_BUDGET_S,
 ) -> FastAPI:
     """Build configured FastAPI application with persistent process pool & WAL ledger."""
     plant = PlantSim(seed=plant_seed)
     twin_state = TwinState(plant=plant, warm_start=warm_start)
     ledger = LedgerStore(db_path=ledger_db_path)
     envelope = get_default_envelope()
+    log_path = Path(log_file_path)
+    logger, log_handler = _build_file_logger(log_path)
     runtime = TwinPilotRuntime(
         plant=plant,
         twin_state=twin_state,
@@ -372,18 +513,46 @@ def create_app(
         offline_override=offline_mode,
         http_telemetry_override=enable_http_telemetry,
         env_path=env_path,
+        log_file_path=log_path,
+        golden_dir=Path(golden_dir),
+        planner_budget_s=float(planner_budget_s),
+        logger=logger,
+        log_handler=log_handler,
     )
 
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI):
         runtime.work_orders_dir.mkdir(parents=True, exist_ok=True)
         await runtime.ledger.start()
-        create_pool(warm=True)
+        verify_res = runtime.ledger.verify_chain()
+        runtime.startup_ledger_verify = verify_res
+        pool = create_pool(warm=True)
+        prov_name, prov_model = runtime.resolve_provider_metadata()
+        logger.info(
+            "Startup complete | tick=%s | offline_mode=%s | provider=%s (%s) | "
+            "surrogate_enabled=%s | pool_workers=%s | ledger_verified=%s | entries=%s | reason=%s",
+            runtime.twin_state.tick,
+            runtime.is_offline_mode(),
+            prov_name,
+            prov_model,
+            SURROGATE_ENABLED,
+            getattr(pool, "_max_workers", 0),
+            verify_res.verified,
+            verify_res.total_entries,
+            verify_res.reason,
+        )
+        if not verify_res.verified:
+            logger.error(
+                "Startup ledger integrity verification FAILED at entry_id=%s: %s",
+                verify_res.first_broken_entry_id,
+                verify_res.reason,
+            )
         if start_background_ticker:
             runtime.tick_task = asyncio.create_task(_telemetry_loop(runtime))
         try:
             yield
         finally:
+            logger.info("Shutting down TwinPilot API cleanly.")
             if runtime.tick_task is not None:
                 runtime.tick_task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -391,6 +560,10 @@ def create_app(
                 runtime.tick_task = None
             await runtime.ledger.stop()
             shutdown_pool()
+            if runtime.log_handler is not None:
+                logger.removeHandler(runtime.log_handler)
+                runtime.log_handler.close()
+                runtime.log_handler = None
 
     app = FastAPI(title=API_TITLE, version=API_VERSION, lifespan=lifespan)
     app.state.runtime = runtime
@@ -445,19 +618,39 @@ def create_app(
 
     @app.get("/health")
     async def get_health() -> dict[str, Any]:
-        """Return service liveness, pool state, ledger WAL status, and runtime flags."""
+        """Return service liveness, pool state, ledger WAL/verify status, provider & surrogate info."""
         pool = montecarlo._POOL
-        health = runtime.twin_state.latest_sensor_health
+        workers = getattr(pool, "_max_workers", 0) if pool is not None else 0
+        eval_tick = runtime.current_eval_tick()
+        stale_ticks = max(0, eval_tick - int(runtime.twin_state.last_telemetry_tick))
+        _, health, _ = evaluate_r_chip(runtime.twin_state, current_tick=eval_tick)
+        verify_now = runtime.ledger.verify_chain()
+        prov_name, prov_model = runtime.resolve_provider_metadata()
         return {
             "status": "ok",
-            "tick": runtime.twin_state.tick,
+            "tick": eval_tick,
             "pool_active": pool is not None,
-            "pool_workers": getattr(pool, "_max_workers", 0) if pool is not None else 0,
+            "pool_workers": workers,
+            "pool_status": f"active ({workers} workers)" if pool is not None else "stopped",
             "ledger_journal_mode": runtime.ledger.journal_mode,
+            "ledger_verified": verify_now.verified,
+            "ledger_verify_reason": verify_now.reason,
             "offline_mode": runtime.is_offline_mode(),
+            "llm_provider": prov_name,
+            "llm_model": prov_model,
+            "llm_fallback_active": runtime.llm_fallback_active,
+            "surrogate_enabled": bool(SURROGATE_ENABLED),
+            "surrogate_status": (
+                "enabled"
+                if SURROGATE_ENABLED
+                else "disabled (held-out breakdown rel err > 10% gate)"
+            ),
             "http_telemetry_enabled": runtime.is_http_telemetry_enabled(),
+            "virtual_sensor_active": runtime.virtual_sensor_enabled,
+            "stale_ticks": stale_ticks,
             "drift_flag": runtime.twin_state.drift_flag,
-            "sensor_healthy": health.healthy if health is not None else True,
+            "sensor_healthy": health.healthy,
+            "log_file": str(runtime.log_file_path),
             "security_note": TAMPER_EVIDENT_NOTE,
         }
 
@@ -466,10 +659,12 @@ def create_app(
         """Return live TwinSnapshot summary, trust chips, drift/sensor status, and r_history."""
         snap = runtime.twin_state.snapshot()
         scenario = _default_state_scenario(runtime)
+        eval_tick = runtime.current_eval_tick()
         trust = evaluate_trust(
             runtime.twin_state,
             scenario,
             envelope=runtime.envelope,
+            current_tick=eval_tick,
         )
         latest_frames = {
             asset_id: _frame_to_dict(frame)
@@ -480,7 +675,7 @@ def create_app(
             for pt in runtime.twin_state.get_r_history(limit=R_HISTORY_LENGTH)
         ]
         return {
-            "tick": snap.tick,
+            "tick": eval_tick,
             "snapshot_summary": _serialize_snapshot_summary(snap),
             "snapshot": snap.model_dump(mode="json"),
             "latest_frames": latest_frames,
@@ -494,6 +689,7 @@ def create_app(
             "drift_flag": runtime.twin_state.drift_flag,
             "consecutive_non_pass_ticks": runtime.twin_state.consecutive_non_pass_ticks,
             "sensor_health": trust.sensor_health.model_dump(mode="json"),
+            "virtual_sensor_active": runtime.virtual_sensor_enabled,
             "r_history": r_history,
             "active_scenario_id": (
                 runtime.active_scenario.scenario_id
@@ -539,12 +735,33 @@ def create_app(
     async def post_scenario_compile(req: CompileRequest) -> CompileResponse:
         """Compile natural language request into ScenarioSpec with rule/form fallback."""
         offline = runtime.is_offline_mode()
-        provider = (
-            MockProvider(model="mock-offline", cache=ResponseCache())
-            if offline
-            else get_llm_provider(env_path=runtime.env_path)
+        provider, fallback_used, fallback_err = _resolve_llm_provider_safe(
+            runtime, offline=offline
         )
         comp = await asyncio.to_thread(compile_scenario, req.text, provider=provider)
+
+        if not offline and (fallback_used or comp.compile_path != "llm"):
+            runtime.llm_fallback_active = True
+            reason_note = fallback_err or "LLM returned invalid/unparseable output"
+            runtime.last_llm_error = reason_note
+            if comp.compile_path == "rules" and fallback_used:
+                comp = comp.model_copy(
+                    update={"message": f"LLM fallback to rules ({reason_note}). {comp.message}"}
+                )
+            elif comp.compile_path == "rules":
+                comp = comp.model_copy(
+                    update={"message": f"LLM fallback to rules. {comp.message}"}
+                )
+            logger.warning(
+                "Compile fallback | compile_path=%s | valid=%s | reason=%s",
+                comp.compile_path,
+                comp.valid,
+                reason_note,
+            )
+        else:
+            runtime.llm_fallback_active = False
+            runtime.last_llm_error = ""
+
         if comp.valid and comp.scenario is not None:
             runtime.active_scenario = comp.scenario
 
@@ -557,7 +774,15 @@ def create_app(
                 "valid": comp.valid,
                 "clamped": comp.clamped,
                 "offline_mode": offline,
+                "llm_fallback_active": runtime.llm_fallback_active,
             },
+        )
+        logger.info(
+            "Compiled scenario | id=%s | path=%s | valid=%s | offline=%s",
+            comp.scenario.scenario_id if comp.scenario else "none",
+            comp.compile_path,
+            comp.valid,
+            offline,
         )
         return comp
 
@@ -735,13 +960,24 @@ def create_app(
     async def post_twin_recalibrate(
         req: RecalibrateRequest | None = None,
     ) -> dict[str, Any]:
-        """Run two-stage bounded recalibration, refusing on sensor fault or no improvement."""
+        """Run two-stage bounded recalibration, refusing on sensor fault, stale feed, or no improvement."""
         body = req if req is not None else RecalibrateRequest()
+        eval_tick = runtime.current_eval_tick()
         result = await asyncio.to_thread(
-            recalibrate, runtime.twin_state, fit_wear=body.fit_wear
+            recalibrate,
+            runtime.twin_state,
+            fit_wear=body.fit_wear,
+            current_tick=eval_tick,
         )
         if result.accepted:
             runtime.twin_state.set_flags(drift_active=False)
+        logger.info(
+            "Recalibrate attempt | accepted=%s | stage1=%s | stage2=%s | reason=%s",
+            result.accepted,
+            result.stage1_status,
+            result.stage2_status,
+            result.reason,
+        )
 
         payload = {
             "accepted": result.accepted,
@@ -849,21 +1085,34 @@ def create_app(
                 f"Approval refused: safety gate blocked ({violations}).{cf_hint}",
             )
 
+        eval_tick = runtime.current_eval_tick()
         live_trust = evaluate_trust(
             runtime.twin_state,
             branch.scenario,
             branch.sim_result,
             envelope=runtime.envelope,
+            current_tick=eval_tick,
         )
         effective_trust = _pick_stricter_trust(branch, live_trust)
 
         if effective_trust.status == "Block":
+            logger.warning(
+                "Approve refused (TRUST_BLOCKED) | scenario=%s | branch=%s | reason=%s",
+                req.scenario_id,
+                req.branch_id,
+                effective_trust.policy_reason,
+            )
             raise ApiDomainError(
                 409,
                 "TRUST_BLOCKED",
                 f"Approval refused by trust policy (Block): {effective_trust.policy_reason}",
             )
         if effective_trust.status == "Warn" and not req.acknowledged_warnings:
+            logger.warning(
+                "Approve refused (WARNINGS_NOT_ACKNOWLEDGED) | scenario=%s | branch=%s",
+                req.scenario_id,
+                req.branch_id,
+            )
             raise ApiDomainError(
                 409,
                 "WARNINGS_NOT_ACKNOWLEDGED",
@@ -888,9 +1137,21 @@ def create_app(
             "operator": req.operator,
             "timestamp": now_iso,
         }
-        record = await runtime.ledger.log_event(
-            "approve", base_wo_payload, timestamp=now_iso
-        )
+        try:
+            record = await runtime.ledger.log_event(
+                "approve", base_wo_payload, timestamp=now_iso
+            )
+        except (sqlite3.Error, OSError, RuntimeError) as exc:
+            logger.error(
+                "Approve refused (LEDGER_WRITE_FAILED) | scenario=%s | error=%s",
+                req.scenario_id,
+                exc,
+            )
+            raise ApiDomainError(
+                503,
+                "LEDGER_WRITE_FAILED",
+                f"Approval refused: audit ledger database write failed ({exc}); no work order was issued.",
+            ) from exc
         work_order = WorkOrder(
             **base_wo_payload,
             prev_hash=record.prev_hash,
@@ -899,6 +1160,12 @@ def create_app(
         runtime.work_orders_dir.mkdir(parents=True, exist_ok=True)
         wo_path = runtime.work_orders_dir / f"{work_order.work_order_id}.json"
         wo_path.write_text(work_order.model_dump_json(indent=2), encoding="utf-8")
+        logger.info(
+            "Work order approved | work_order_id=%s | branch=%s | operator=%s",
+            wo_id,
+            req.branch_id,
+            req.operator,
+        )
         return work_order
 
     @app.get("/ledger")
@@ -960,6 +1227,47 @@ def create_app(
             "asset_id": ASSET_PRS1,
             "overridden_tags": ["temperature", "vibration"],
             "frame": _frame_to_dict(prs_frame) if prs_frame is not None else None,
+        }
+
+    @app.post("/telemetry/virtual")
+    async def post_virtual_sensor_toggle(
+        req: VirtualSensorRequest | None = None,
+    ) -> dict[str, Any]:
+        """Toggle virtual PlantSim telemetry source when no physical ESP32 is attached."""
+        body = req if req is not None else VirtualSensorRequest()
+        runtime.virtual_sensor_enabled = bool(body.enabled)
+        if runtime.virtual_sensor_enabled:
+            runtime.missed_telemetry_ticks = 0
+            _advance_single_tick(runtime)
+        elif body.simulate_stale_ticks is not None:
+            runtime.missed_telemetry_ticks = int(body.simulate_stale_ticks)
+            _broadcast_stale_tick(runtime)
+
+        eval_tick = runtime.current_eval_tick()
+        stale_ticks = max(0, eval_tick - int(runtime.twin_state.last_telemetry_tick))
+        r_chip, health, _ = evaluate_r_chip(runtime.twin_state, current_tick=eval_tick)
+        logger.info(
+            "Virtual sensor toggled | enabled=%s | stale_ticks=%s | sensor_healthy=%s",
+            runtime.virtual_sensor_enabled,
+            stale_ticks,
+            health.healthy,
+        )
+        await runtime.ledger.log_event(
+            "telemetry_virtual",
+            {
+                "virtual_sensor_active": runtime.virtual_sensor_enabled,
+                "tick": eval_tick,
+                "stale_ticks": stale_ticks,
+                "sensor_healthy": health.healthy,
+            },
+        )
+        return {
+            "virtual_sensor_active": runtime.virtual_sensor_enabled,
+            "tick": eval_tick,
+            "missed_telemetry_ticks": runtime.missed_telemetry_ticks,
+            "stale_ticks": stale_ticks,
+            "sensor_healthy": health.healthy,
+            "r_chip": r_chip.model_dump(mode="json"),
         }
 
     return app

@@ -14,6 +14,9 @@ interface ActionControlsProps {
   liveTrustReason: string;
   driftFlag: boolean;
   sensorHealthy: boolean;
+  virtualSensorActive: boolean;
+  virtualBusy: boolean;
+  virtualError: string | null;
   shockBusy: string | null;
   shockResult: ShockResponse | null;
   shockError: string | null;
@@ -36,6 +39,7 @@ interface ActionControlsProps {
   onRecalibrate: () => void;
   onRollback: () => void;
   onApprove: (operatorName: string, acknowledgedWarnings: boolean) => void;
+  onToggleVirtualSensor: (enabled: boolean) => void;
 }
 
 const TRUST_ORDER: Record<OverallTrustStatus, number> = {
@@ -50,6 +54,9 @@ export const ActionControls: React.FC<ActionControlsProps> = ({
   liveTrustReason,
   driftFlag,
   sensorHealthy,
+  virtualSensorActive,
+  virtualBusy,
+  virtualError,
   shockBusy,
   shockResult,
   shockError,
@@ -66,6 +73,7 @@ export const ActionControls: React.FC<ActionControlsProps> = ({
   onRecalibrate,
   onRollback,
   onApprove,
+  onToggleVirtualSensor,
 }) => {
   const [operatorName, setOperatorName] = useState("operator");
   const [ackWarnings, setAckWarnings] = useState(false);
@@ -200,7 +208,25 @@ export const ActionControls: React.FC<ActionControlsProps> = ({
             >
               {rollbackBusy ? "Rolling back..." : "Rollback"}
             </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={virtualBusy}
+              onClick={() => onToggleVirtualSensor(!virtualSensorActive)}
+              title="Toggle virtual PlantSim sensor feed when no ESP32 hardware is attached"
+            >
+              {virtualBusy
+                ? "Switching..."
+                : virtualSensorActive
+                  ? "Virtual Sensor: ON"
+                  : "Switch to Virtual Sensor (ON)"}
+            </button>
           </div>
+          {virtualError && (
+            <div className="error-box" role="alert">
+              {virtualError}
+            </div>
+          )}
           {recalResult && (
             <div className="recal-readout">
               <div>

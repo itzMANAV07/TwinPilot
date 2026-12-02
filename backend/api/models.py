@@ -44,3 +44,10 @@ class HttpTelemetryPayload(BaseModel):
     temperature: float
     vibration: float
     tick: int | None = Field(default=None, ge=0)
+
+
+class VirtualSensorRequest(BaseModel):
+    """Request payload for POST /telemetry/virtual toggling virtual sensor streaming."""
+
+    enabled: bool = True
+    simulate_stale_ticks: int | None = Field(default=None, ge=0, le=1000)

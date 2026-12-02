@@ -136,6 +136,7 @@ class LedgerStore:
         self._writer_task: asyncio.Task[None] | None = None
         self._started = False
         self._journal_mode = ""
+        self._recreated_count = 0
 
     @property
     def db_path(self) -> Path:
@@ -146,6 +147,11 @@ class LedgerStore:
     def journal_mode(self) -> str:
         """Return active SQLite journal_mode (expected 'wal' after start)."""
         return self._journal_mode
+
+    @property
+    def recreated_count(self) -> int:
+        """Return number of times missing/reset ledger storage was recreated."""
+        return self._recreated_count
 
     def _connect(self, *, query_only: bool = False) -> sqlite3.Connection:
         """Open a SQLite connection with busy timeout configured."""
@@ -160,10 +166,14 @@ class LedgerStore:
             conn.execute("PRAGMA query_only=ON;")
         return conn
 
-    async def start(self) -> None:
-        """Initialize SQLite WAL database schema and start the single-writer task."""
-        if self._started:
-            return
+    def _init_writer_connection(self) -> None:
+        """Open/reopen the writer SQLite WAL connection and ensure schema exists."""
+        if self._writer_conn is not None:
+            try:
+                self._writer_conn.close()
+            except sqlite3.Error:
+                pass
+            self._writer_conn = None
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         conn = self._connect(query_only=False)
         mode_row = conn.execute("PRAGMA journal_mode=WAL;").fetchone()
@@ -183,6 +193,12 @@ class LedgerStore:
         )
         conn.commit()
         self._writer_conn = conn
+
+    async def start(self) -> None:
+        """Initialize SQLite WAL database schema and start the single-writer task."""
+        if self._started:
+            return
+        self._init_writer_connection()
         self._queue = asyncio.Queue()
         self._started = True
         self._writer_task = asyncio.create_task(self._writer_loop())
@@ -203,11 +219,24 @@ class LedgerStore:
 
     def _insert_sync(self, job: _WriteJob) -> LedgerRecord:
         """Execute one chained insert synchronously on the exclusive writer connection."""
-        if self._writer_conn is None:
-            raise RuntimeError("Ledger writer connection is not initialized.")
-        tail = self._writer_conn.execute(
-            "SELECT hash FROM ledger_entries ORDER BY entry_id DESC LIMIT 1"
-        ).fetchone()
+        if self._writer_conn is None or not self._db_path.exists():
+            self._init_writer_connection()
+            self._recreated_count += 1
+        assert self._writer_conn is not None
+        try:
+            tail = self._writer_conn.execute(
+                "SELECT hash FROM ledger_entries ORDER BY entry_id DESC LIMIT 1"
+            ).fetchone()
+        except sqlite3.OperationalError as exc:
+            if "no such table" in str(exc).lower() or "attempt to write" in str(exc).lower():
+                self._init_writer_connection()
+                self._recreated_count += 1
+                assert self._writer_conn is not None
+                tail = self._writer_conn.execute(
+                    "SELECT hash FROM ledger_entries ORDER BY entry_id DESC LIMIT 1"
+                ).fetchone()
+            else:
+                raise
         prev_hash = str(tail["hash"]) if tail is not None else LEDGER_GENESIS_HASH
         entry_hash = compute_entry_hash(job.payload_json, prev_hash)
         cursor = self._writer_conn.execute(
@@ -341,6 +370,16 @@ class LedgerStore:
                 "SELECT entry_id, timestamp, event_type, payload_json, prev_hash, hash "
                 "FROM ledger_entries ORDER BY entry_id ASC"
             ).fetchall()
+        except sqlite3.Error as exc:
+            return LedgerVerifyResult(
+                verified=False,
+                valid=False,
+                checked_entries=0,
+                total_entries=0,
+                first_broken_entry_id=1,
+                reason=f"Ledger SQLite integrity/schema read failed: {exc}",
+                head_hash=LEDGER_GENESIS_HASH,
+            )
         finally:
             conn.close()
 

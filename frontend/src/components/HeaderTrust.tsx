@@ -59,14 +59,18 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = ({
   onRefreshState,
 }) => {
   const isOffline = Boolean(health?.offline_mode);
+  const llmFallback =
+    Boolean(health?.llm_fallback_active) ||
+    (!isOffline && lastCompilePath === "rules");
   const providerLabel = isOffline
     ? "MOCK (OFFLINE_MODE)"
-    : health?.llm_provider ||
-      (lastCompilePath === "rules"
+    : health?.llm_provider
+      ? `${health.llm_provider}${health.llm_model ? ` (${health.llm_model})` : ""}`
+      : lastCompilePath === "rules"
         ? "Offline Rules Fallback"
         : lastCompilePath === "form"
           ? "Structured Form"
-          : "Configured Provider");
+          : "Configured Provider";
 
   const sensorOk = sensorHealth ? sensorHealth.healthy : (health?.sensor_healthy ?? true);
   const sensorTitle = sensorHealth
@@ -84,7 +88,14 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = ({
             </span>
           </div>
           <div className="status-pills">
-            <span className={`pill ${statusClass(health?.status ?? "na")}`}>
+            <span
+              className={`pill ${statusClass(health?.status ?? "na")}`}
+              title={
+                health?.pool_status
+                  ? `Pool: ${health.pool_status} | Surrogate: ${health.surrogate_status ?? "disabled"}`
+                  : undefined
+              }
+            >
               API: {health?.status ?? "connecting"}
             </span>
             <span className={`pill ${wsConnected ? "badge-pass" : "badge-warn"}`}>
@@ -96,6 +107,14 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = ({
             <span className="pill badge-neutral" title="Active LLM backend mode">
               LLM: {providerLabel}
             </span>
+            {llmFallback && (
+              <span
+                className="pill badge-warn"
+                title="Live LLM unreachable or returned invalid JSON; offline rules fallback active"
+              >
+                LLM FALLBACK: RULES
+              </span>
+            )}
             {isOffline && (
               <span className="pill badge-offline" title="OFFLINE_MODE=true is active on the backend">
                 OFFLINE
@@ -104,6 +123,14 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = ({
             {offlineCached && (
               <span className="pill badge-warn" title="Response served under OFFLINE_MODE fallback">
                 OFFLINE CACHED
+              </span>
+            )}
+            {health?.ledger_verified === false && (
+              <span
+                className="pill badge-block"
+                title={health.ledger_verify_reason ?? "Audit ledger integrity check failed"}
+              >
+                LEDGER INTEGRITY FAILED
               </span>
             )}
           </div>

@@ -280,10 +280,12 @@ def update_drift_state_on_tick(
     return 0, False, None, auto_drift_onset_tick
 
 
-def recalibrate(state: TwinState, *, fit_wear: bool = True) -> RecalibrationResult:
+def recalibrate(
+    state: TwinState, *, fit_wear: bool = True, current_tick: int | None = None
+) -> RecalibrationResult:
     """Execute SPEC 3.7 two-stage recalibration on TwinState with >=20% RMSE gate."""
     prev_theta = state.theta
-    health = evaluate_sensor_health(state)
+    health = evaluate_sensor_health(state, current_tick=current_tick)
 
     if not health.healthy:
         failing = [r for r in health.reasons if ": Fail" in r or "stale" in r.lower()]
@@ -354,7 +356,9 @@ def recalibrate(state: TwinState, *, fit_wear: bool = True) -> RecalibrationResu
         abs(fitted_bias - lo_b) <= STAGE2_BOUND_ATOL
         or abs(fitted_bias - hi_b) <= STAGE2_BOUND_ATOL
     )
-    r_chip_now, _, _ = evaluate_r_chip(state, sensor_health=health)
+    r_chip_now, _, _ = evaluate_r_chip(
+        state, sensor_health=health, current_tick=current_tick
+    )
     drift_present = (r_chip_now.status != "Pass") or state.drift_flag
 
     if not drift_present or improvement_frac < RECALIBRATION_MIN_IMPROVEMENT:

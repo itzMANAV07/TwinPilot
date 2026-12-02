@@ -19,6 +19,8 @@ interface ScenarioPlannerProps {
   runElapsedMs: number;
   lastRunWallMs: number | null;
   offlineCached: boolean;
+  goldenFallback: boolean;
+  llmFallbackActive: boolean;
   compileError: string | null;
   runError: string | null;
   onCompileOnly: () => void;
@@ -60,6 +62,8 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
   runElapsedMs,
   lastRunWallMs,
   offlineCached,
+  goldenFallback,
+  llmFallbackActive,
   compileError,
   runError,
   onCompileOnly,
@@ -85,6 +89,11 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
           )}
           {offlineCached && (
             <span className="pill badge-warn">Cached Golden / Offline Fallback</span>
+          )}
+          {goldenFallback && (
+            <span className="pill badge-block">
+              CACHED GOLDEN RESULT (Budget Exceeded)
+            </span>
           )}
         </div>
       </div>
@@ -276,6 +285,13 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = ({
               <span className="pill badge-neutral">
                 compile path: <strong>{compileResult.compile_path}</strong>
               </span>
+              {(llmFallbackActive ||
+                compileResult.message.toLowerCase().includes("fallback")) &&
+                compileResult.compile_path === "rules" && (
+                  <span className="pill badge-warn">
+                    LLM Unavailable → Rules Fallback
+                  </span>
+                )}
               <span
                 className={`pill ${compileResult.valid ? "badge-pass" : "badge-warn"}`}
               >

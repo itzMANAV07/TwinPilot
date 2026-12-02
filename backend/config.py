@@ -514,5 +514,18 @@ VALIDATION_FIDELITY_SEED_OFFSET: int = 10000  # assumption
 VALIDATION_PLANT_MC_SEED_OFFSET: int = 20000  # assumption
 VALIDATION_ABLATION_SEED_OFFSET: int = 30000  # assumption
 
+# ---------------------------------------------------------------------------
+# Demo hardening, file logging, and offline golden cache fallback (Step 11)
+# ---------------------------------------------------------------------------
+LOG_DIR: str = "logs"  # assumption
+LOG_FILE_PATH: str = "logs/twinpilot.log"  # assumption
+GOLDEN_CACHE_DIR: str = "data/golden"  # assumption
+GOLDEN_SCENARIO_KEYS: tuple[str, ...] = (
+    "rush_order",  # assumption
+    "peak_tariff",  # assumption
+    "drift",  # assumption
+)  # assumption
+VIRTUAL_SENSOR_DEFAULT_STALE_SIM_TICKS: int = 15  # assumption
+
 
 

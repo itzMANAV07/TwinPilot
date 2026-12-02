@@ -13,6 +13,7 @@ import type {
   ShockResponse,
   StateResponse,
   ValidationResults,
+  VirtualSensorResponse,
   WorkOrder,
 } from "../types/api";
 
@@ -171,4 +172,18 @@ export function verifyLedger(): Promise<LedgerVerifyResponse> {
 
 export function fetchValidationResults(): Promise<ValidationResults> {
   return requestJson<ValidationResults>("/validation/results");
+}
+
+export function toggleVirtualSensor(
+  enabled: boolean,
+  simulateStaleTicks?: number
+): Promise<VirtualSensorResponse> {
+  return requestJson<VirtualSensorResponse>("/telemetry/virtual", {
+    method: "POST",
+    body: JSON.stringify(
+      simulateStaleTicks === undefined
+        ? { enabled }
+        : { enabled, simulate_stale_ticks: simulateStaleTicks }
+    ),
+  });
 }
