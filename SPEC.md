@@ -324,3 +324,30 @@ Workload: `2` branches `× 50 + 18` screening `× 20 +` up to `4` verified final
 - `WorkOrder` gains `trust_snapshot` and `acknowledged_warnings`.
 - Ledger is described as tamper-evident within the application's threat model, never tamper-proof.
 
+v4.1 PHYSICS PATCH (overrides the Temperature and Vibration paragraphs of 3.2)
+
+Single heat source. For CNC1 and PRS1, heat generated Q(s) = HEAT_FRACTION x P_run(s)
+(HEAT_FRACTION = 0.6, the same constant the chiller already uses). The chiller heat
+load is the sum of these same Q values. No second heat formula may exist.
+
+Steady-state temperature (lumped thermal resistance, C per kW):
+  T_ss = T_amb + R_th x Q(s) x (1 - 0.25 if chiller on) + dT_fric x w
+with R_th = dT_asset / Q(1). Equivalent form: dT_asset x [P_run(s)/P_run(1)] x ...
+First-order lag with tau = 15 min is unchanged.
+
+Gate window recomputed (P90 ambient 32.64 C, chiller on, w_gate 0.5, limit 90 C):
+  h(s) = P_run(s)/P_run(1) for PRS1: h(1.15) = 1.1695, h(1.25) = 1.2888
+  pass at 1.15 requires dT_PRS1 < 60.8; block at 1.25 requires dT_PRS1 > 55.2.
+  Start with dT_PRS1 = 58.0 (window centre). The test computes the window from config.
+CNC1 keeps its current steady-state temperature at s = 1.
+
+Vibration (imbalance force proportional to speed squared):
+  vib = 1.0 + 4.0 w + 0.75 (s^2 - 1) + noise sigma 0.2
+(slope at s = 1 is 1.5, the same as before, so R chip behaviour is unchanged.)
+
+Wear speed exponent s^1.5 stays as an empirical, documented exponent. It is covered
+by the sensitivity analysis, not justified by a derivation.
+
+Verification tests added (marker verification): Arrhenius factor, hazard to probability
+conversion, bottleneck utilisation, tariff integration, single heat source,
+steady-state temperature equation.

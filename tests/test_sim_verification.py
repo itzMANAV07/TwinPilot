@@ -8,12 +8,16 @@ import numpy as np
 import pytest
 
 from backend.config import (
+    AMBIENT_P90_C,
     ASSET_CNC1,
     ASSET_PRS1,
     ASSET_TABLE,
     CALIBRATION_POWER_RATIO_TARGET,
     CALIBRATION_POWER_RATIO_TOL,
+    CHILLER_COOLING_REDUCTION,
     DEFAULT_MASTER_SEED,
+    DEFAULT_SPEED_MULTIPLIER,
+    DT_FRIC_C,
     N_RUNS_FINAL,
     N_RUNS_SCREENING,
     PRODUCTION_ASSETS,
@@ -22,13 +26,14 @@ from backend.config import (
     TEMP_GATE_PASS_SPEED,
     TEMP_LIMIT_C,
     THERMAL_LAG_TAU_MIN,
+    W_GATE,
 )
 from backend.schemas import ScenarioSpec
-from backend.sim.cell import (
-    CellSimOptions,
+from backend.sim.cell import CellSimOptions, run_cell_episode
+from backend.sim.physics import (
     compute_gate_steady_state_temp_c,
+    compute_heat_load_kw,
     compute_machine_power_kw,
-    run_cell_episode,
     step_thermal_lag_c,
 )
 from backend.sim.montecarlo import (
@@ -183,7 +188,19 @@ def test_thermal_lag_reaches_63_percent_in_tau_minutes() -> None:
 
 @pytest.mark.verification
 def test_gate_temperature_window_from_config() -> None:
-    """SPEC Target #7: deterministic steady-state gate passes at 1.15 and blocks at 1.25."""
+    """SPEC Target #7: recomputed v4.1 dT_PRS1 gate window holds from config values."""
+    budget_c = TEMP_LIMIT_C - AMBIENT_P90_C - DT_FRIC_C * W_GATE
+    chiller_factor = 1.0 - CHILLER_COOLING_REDUCTION
+    h_pass = compute_heat_load_kw(ASSET_PRS1, TEMP_GATE_PASS_SPEED) / compute_heat_load_kw(
+        ASSET_PRS1, DEFAULT_SPEED_MULTIPLIER
+    )
+    h_block = compute_heat_load_kw(ASSET_PRS1, TEMP_GATE_BLOCK_SPEED) / compute_heat_load_kw(
+        ASSET_PRS1, DEFAULT_SPEED_MULTIPLIER
+    )
+    dt_min = budget_c / (chiller_factor * h_block)
+    dt_max = budget_c / (chiller_factor * h_pass)
+    assert dt_min < ASSET_TABLE[ASSET_PRS1].dt_c < dt_max
+
     temp_pass = compute_gate_steady_state_temp_c(TEMP_GATE_PASS_SPEED, ASSET_PRS1)
     temp_block = compute_gate_steady_state_temp_c(TEMP_GATE_BLOCK_SPEED, ASSET_PRS1)
     assert temp_pass < TEMP_LIMIT_C

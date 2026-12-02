@@ -43,15 +43,14 @@ from backend.config import (
     WEAR_MIN,
 )
 from backend.schemas import AssetId
-from backend.sim.cell import (
-    CellFlowState,
+from backend.sim.cell import CellFlowState, step_cell_flow
+from backend.sim.physics import (
     compute_ambient_temp_c,
     compute_chiller_power_kw,
     compute_machine_power_kw,
     compute_steady_state_temp_c,
     compute_vibration_mm_s,
     compute_wear_rate_per_hour,
-    step_cell_flow,
     step_thermal_lag_c,
 )
 from backend.twin.telemetry import TelemetryFrame
@@ -316,10 +315,10 @@ class PlantSim:
                         WEAR_MAX, max(WEAR_MIN, self._wear[asset_id] + dw)
                     )
 
-        # CHL1 utility telemetry
+        # CHL1 utility telemetry (uses shared Q(s) via compute_chiller_power_kw)
         p_chl_clean = (
             compute_chiller_power_kw(
-                clean_powers[ASSET_CNC1], clean_powers[ASSET_PRS1], t_amb
+                speeds[ASSET_CNC1], speeds[ASSET_PRS1], t_amb
             )
             if self._chiller_on
             else 0.0

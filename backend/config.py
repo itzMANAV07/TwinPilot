@@ -83,7 +83,7 @@ ASSET_TABLE: dict[str, AssetConfig] = {
         cycle_time_min=5.0,  # assumption
         rated_power_kw=25.0,  # assumption
         idle_power_kw=3.0,  # assumption
-        dt_c=54.0,  # assumption
+        dt_c=58.0,  # assumption
         k0_per_hour=0.002,  # assumption
         w0=0.30,  # assumption
     ),
@@ -115,7 +115,14 @@ POWER_QUADRATIC_WEIGHT: float = 0.3  # assumption
 CALIBRATION_POWER_RATIO_TARGET: float = 1.2018  # assumption
 CALIBRATION_POWER_RATIO_TOL: float = 0.01  # assumption
 
-CHILLER_HEAT_FRACTION: float = 0.6  # assumption
+HEAT_FRACTION: float = 0.6  # assumption
+CHILLER_HEAT_FRACTION: float = HEAT_FRACTION  # assumption
+R_TH: dict[str, float] = {
+    ASSET_CNC1: ASSET_TABLE[ASSET_CNC1].dt_c / (HEAT_FRACTION * (ASSET_TABLE[ASSET_CNC1].rated_power_kw or 1.0)),  # assumption
+    ASSET_PRS1: ASSET_TABLE[ASSET_PRS1].dt_c / (HEAT_FRACTION * (ASSET_TABLE[ASSET_PRS1].rated_power_kw or 1.0)),  # assumption
+    ASSET_CNV1: ASSET_TABLE[ASSET_CNV1].dt_c / (HEAT_FRACTION * (ASSET_TABLE[ASSET_CNV1].rated_power_kw or 1.0)),  # assumption
+    ASSET_CHL1: 0.0,  # assumption
+}  # assumption
 CHILLER_COP_BASE: float = 3.0  # assumption
 CHILLER_COP_SLOPE: float = 0.05  # assumption
 CHILLER_COP_REF_AMBIENT_C: float = 25.0  # assumption
@@ -151,7 +158,7 @@ TEMP_NOISE_SIGMA_C: float = 0.7  # assumption
 
 VIB_BASE_MM_S: float = 1.0  # assumption
 VIB_WEAR_COEFF: float = 4.0  # assumption
-VIB_SPEED_COEFF: float = 1.5  # assumption
+VIB_SPEED_QUADRATIC_COEFF: float = 0.75  # assumption
 VIB_NOISE_SIGMA_MM_S: float = 0.2  # assumption
 
 WEAR_W0: float = 0.30  # assumption
@@ -382,3 +389,25 @@ NUMBER_GUARD_TEST_VALID_COUNT: int = 20  # assumption
 NUMBER_GUARD_TEST_INVALID_COUNT: int = 20  # assumption
 NUMBER_GUARD_VALID_PASS_MIN: float = 0.90  # assumption
 NUMBER_GUARD_INVALID_REJECT_MIN: float = 1.00  # assumption
+
+# ---------------------------------------------------------------------------
+# Analytical verification (v4.1 Part C) and sensitivity analysis (Part D)
+# ---------------------------------------------------------------------------
+ARRHENIUS_T_LOW_K: float = 333.0  # assumption
+ARRHENIUS_T_HIGH_K: float = 343.0  # assumption
+ARRHENIUS_RATIO_TOL: float = 0.01  # assumption
+HAZARD_TEST_N_RUNS: int = 2000  # assumption
+HAZARD_TEST_SIGMA_BOUND: float = 3.0  # assumption
+BOTTLENECK_TEST_MINUTES: int = 600  # assumption
+BOTTLENECK_PRS1_EXPECTED_UNITS: int = 120  # assumption
+BOTTLENECK_UNITS_TOL: int = 2  # assumption
+BOTTLENECK_CNC1_UTIL_TARGET: float = 0.80  # assumption
+BOTTLENECK_PRS1_UTIL_TARGET: float = 1.00  # assumption
+BOTTLENECK_UTIL_TOL: float = 0.03  # assumption
+TARIFF_24H_1KW_EXPECTED_COST: float = 188.0  # assumption
+TARIFF_TEST_TOL: float = 0.005  # assumption
+STEADY_STATE_TAU_MULT: int = 10  # assumption
+STEADY_STATE_TEMP_TOL_C: float = 0.3  # assumption
+ENERGY_BALANCE_TOL: float = 0.01  # assumption
+SENSITIVITY_DELTA_FRAC: float = 0.20  # assumption
+SENSITIVITY_N_RUNS: int = 50  # assumption

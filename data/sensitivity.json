@@ -1,0 +1,212 @@
+{
+  "scenario": {
+    "scenario_id": "sensitivity_rush_recommended",
+    "decision_type": "combined",
+    "asset_id": "PRS1",
+    "shift_hours": 24.0,
+    "speed_multiplier": 1.1,
+    "batch_offset_hours": 4.0,
+    "order_quantity_delta_pct": 25.0,
+    "horizon_hours": 72.0,
+    "source_text": ""
+  },
+  "n_runs": 50,
+  "seed": 42,
+  "variation_pct": 20.0,
+  "baseline": {
+    "on_time_probability": 0.76,
+    "breakdown_probability": 0.22,
+    "energy_cost_p50": 22392.7594239847
+  },
+  "ranked_results": [
+    {
+      "constant": "HEAT_FRACTION",
+      "base_value": 0.6,
+      "minus_20_value": 0.48,
+      "plus_20_value": 0.72,
+      "minus_20": {
+        "delta_on_time_prob": 0.07999999999999996,
+        "delta_breakdown_prob": -0.07999999999999999,
+        "delta_energy_cost_p50": -767.8473391522239
+      },
+      "plus_20": {
+        "delta_on_time_prob": -0.24,
+        "delta_breakdown_prob": 0.24000000000000002,
+        "delta_energy_cost_p50": 794.5132791498872
+      },
+      "max_abs_delta_on_time_prob": 0.24,
+      "max_abs_delta_breakdown_prob": 0.24000000000000002,
+      "max_abs_delta_energy_cost_p50": 794.5132791498872,
+      "combined_effect_score": 0.5154808116367691,
+      "rank": 1
+    },
+    {
+      "constant": "dT_PRS1",
+      "base_value": 58.0,
+      "minus_20_value": 46.400000000000006,
+      "plus_20_value": 69.6,
+      "minus_20": {
+        "delta_on_time_prob": 0.07999999999999996,
+        "delta_breakdown_prob": -0.07999999999999999,
+        "delta_energy_cost_p50": -7.226171520273056
+      },
+      "plus_20": {
+        "delta_on_time_prob": -0.24,
+        "delta_breakdown_prob": 0.24000000000000002,
+        "delta_energy_cost_p50": 32.26957128654976
+      },
+      "max_abs_delta_on_time_prob": 0.24,
+      "max_abs_delta_breakdown_prob": 0.24000000000000002,
+      "max_abs_delta_energy_cost_p50": 32.26957128654976,
+      "combined_effect_score": 0.48144107167301525,
+      "rank": 2
+    },
+    {
+      "constant": "c",
+      "base_value": 6.0,
+      "minus_20_value": 4.800000000000001,
+      "plus_20_value": 7.199999999999999,
+      "minus_20": {
+        "delta_on_time_prob": 0.09999999999999998,
+        "delta_breakdown_prob": -0.12,
+        "delta_energy_cost_p50": -7.226171520273056
+      },
+      "plus_20": {
+        "delta_on_time_prob": -0.24,
+        "delta_breakdown_prob": 0.19999999999999998,
+        "delta_energy_cost_p50": 39.07315675052814
+      },
+      "max_abs_delta_on_time_prob": 0.24,
+      "max_abs_delta_breakdown_prob": 0.19999999999999998,
+      "max_abs_delta_energy_cost_p50": 39.07315675052814,
+      "combined_effect_score": 0.4417449013768565,
+      "rank": 3
+    },
+    {
+      "constant": "Ea/R",
+      "base_value": 6000.0,
+      "minus_20_value": 4800.0,
+      "plus_20_value": 7200.0,
+      "minus_20": {
+        "delta_on_time_prob": 0.05999999999999994,
+        "delta_breakdown_prob": -0.06,
+        "delta_energy_cost_p50": 0.0
+      },
+      "plus_20": {
+        "delta_on_time_prob": -0.07999999999999996,
+        "delta_breakdown_prob": 0.07999999999999999,
+        "delta_energy_cost_p50": 21.344713839505857
+      },
+      "max_abs_delta_on_time_prob": 0.07999999999999996,
+      "max_abs_delta_breakdown_prob": 0.07999999999999999,
+      "max_abs_delta_energy_cost_p50": 21.344713839505857,
+      "combined_effect_score": 0.16095319712213058,
+      "rank": 4
+    },
+    {
+      "constant": "k0",
+      "base_value": 0.002,
+      "minus_20_value": 0.0016,
+      "plus_20_value": 0.0024,
+      "minus_20": {
+        "delta_on_time_prob": 0.07999999999999996,
+        "delta_breakdown_prob": -0.07999999999999999,
+        "delta_energy_cost_p50": -7.226171520273056
+      },
+      "plus_20": {
+        "delta_on_time_prob": -0.06000000000000005,
+        "delta_breakdown_prob": 0.060000000000000026,
+        "delta_energy_cost_p50": 21.344713839505857
+      },
+      "max_abs_delta_on_time_prob": 0.07999999999999996,
+      "max_abs_delta_breakdown_prob": 0.07999999999999999,
+      "max_abs_delta_energy_cost_p50": 21.344713839505857,
+      "combined_effect_score": 0.16095319712213058,
+      "rank": 5
+    },
+    {
+      "constant": "proc_sigma",
+      "base_value": 0.1,
+      "minus_20_value": 0.08000000000000002,
+      "plus_20_value": 0.12,
+      "minus_20": {
+        "delta_on_time_prob": 0.0,
+        "delta_breakdown_prob": 0.0,
+        "delta_energy_cost_p50": -44.070852096865565
+      },
+      "plus_20": {
+        "delta_on_time_prob": -0.12,
+        "delta_breakdown_prob": 0.0,
+        "delta_energy_cost_p50": 54.28394002506684
+      },
+      "max_abs_delta_on_time_prob": 0.12,
+      "max_abs_delta_breakdown_prob": 0.0,
+      "max_abs_delta_energy_cost_p50": 54.28394002506684,
+      "combined_effect_score": 0.12242417376962143,
+      "rank": 6
+    },
+    {
+      "constant": "h0",
+      "base_value": 0.0002,
+      "minus_20_value": 0.00016,
+      "plus_20_value": 0.00024,
+      "minus_20": {
+        "delta_on_time_prob": 0.05999999999999994,
+        "delta_breakdown_prob": -0.06,
+        "delta_energy_cost_p50": -7.226171520273056
+      },
+      "plus_20": {
+        "delta_on_time_prob": -0.06000000000000005,
+        "delta_breakdown_prob": 0.01999999999999999,
+        "delta_energy_cost_p50": 21.344713839505857
+      },
+      "max_abs_delta_on_time_prob": 0.06000000000000005,
+      "max_abs_delta_breakdown_prob": 0.06,
+      "max_abs_delta_energy_cost_p50": 21.344713839505857,
+      "combined_effect_score": 0.12095319712213068,
+      "rank": 7
+    },
+    {
+      "constant": "dT_fric",
+      "base_value": 8.0,
+      "minus_20_value": 6.4,
+      "plus_20_value": 9.6,
+      "minus_20": {
+        "delta_on_time_prob": 0.020000000000000018,
+        "delta_breakdown_prob": -0.01999999999999999,
+        "delta_energy_cost_p50": 0.0
+      },
+      "plus_20": {
+        "delta_on_time_prob": -0.020000000000000018,
+        "delta_breakdown_prob": 0.01999999999999999,
+        "delta_energy_cost_p50": 13.721388966336235
+      },
+      "max_abs_delta_on_time_prob": 0.020000000000000018,
+      "max_abs_delta_breakdown_prob": 0.01999999999999999,
+      "max_abs_delta_energy_cost_p50": 13.721388966336235,
+      "combined_effect_score": 0.04061276007599311,
+      "rank": 8
+    },
+    {
+      "constant": "repair_median",
+      "base_value": 6.0,
+      "minus_20_value": 4.800000000000001,
+      "plus_20_value": 7.199999999999999,
+      "minus_20": {
+        "delta_on_time_prob": 0.0,
+        "delta_breakdown_prob": 0.0,
+        "delta_energy_cost_p50": 4.143095009090757
+      },
+      "plus_20": {
+        "delta_on_time_prob": -0.040000000000000036,
+        "delta_breakdown_prob": 0.0,
+        "delta_energy_cost_p50": -3.086096197625011
+      },
+      "max_abs_delta_on_time_prob": 0.040000000000000036,
+      "max_abs_delta_breakdown_prob": 0.0,
+      "max_abs_delta_energy_cost_p50": 4.143095009090757,
+      "combined_effect_score": 0.040185019404292525,
+      "rank": 9
+    }
+  ]
+}

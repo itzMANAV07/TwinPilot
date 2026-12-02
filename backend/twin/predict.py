@@ -22,15 +22,14 @@ from backend.config import (
     WEAR_MIN,
 )
 from backend.schemas import AssetId
-from backend.sim.cell import (
-    CellFlowState,
+from backend.sim.cell import CellFlowState, step_cell_flow
+from backend.sim.physics import (
     compute_ambient_temp_c,
     compute_chiller_power_kw,
     compute_machine_power_kw,
     compute_steady_state_temp_c,
     compute_vibration_mm_s,
     compute_wear_rate_per_hour,
-    step_cell_flow,
     step_thermal_lag_c,
 )
 from backend.twin.parameters import TwinTheta
@@ -173,7 +172,9 @@ class TwinModel:
 
         p_chl = (
             compute_chiller_power_kw(
-                clean_powers[ASSET_CNC1], clean_powers[ASSET_PRS1], ambient_temp_c
+                float(speeds_by_asset.get(ASSET_CNC1, 0.0)),
+                float(speeds_by_asset.get(ASSET_PRS1, 0.0)),
+                ambient_temp_c,
             )
             if chiller_on
             else 0.0
