@@ -296,7 +296,7 @@ INJECT_DRIFT_TEMP_BIAS_ADD_C: float = 4.0  # assumption
 # ---------------------------------------------------------------------------
 PLANTSIM_HIDDEN_WEAR_MULTIPLIER: float = 1.10  # assumption
 PLANTSIM_HIDDEN_TEMP_BIAS_C: float = 0.5  # assumption
-PLANTSIM_HIDDEN_CYCLE_FACTOR: float = 1.03  # assumption
+PLANTSIM_HIDDEN_CYCLE_FACTOR: float = 1.005  # assumption
 
 TWIN_INIT_WEAR_MULTIPLIER: float = 1.00  # assumption
 TWIN_INIT_TEMP_BIAS_C: float = 0.0  # assumption
