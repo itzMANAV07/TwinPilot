@@ -23,6 +23,12 @@ export const BUFFER_PULSE_THRESHOLD = 0.8;
  */
 export const MAX_QUEUE_BOXES = 10;
 
+/**
+ * DISPLAY-ONLY startup warm-up delay (ms) after Canvas creation before the 3D
+ * FPS safety guard begins measuring frames toward automatic 2D fallback.
+ */
+export const WARMUP_MS = 4000;
+
 const rawCncPrsCap =
   schemasJson.models.TwinSnapshot.properties.buffer_cnc_to_prs.maximum;
 const rawPrsCnvCap =

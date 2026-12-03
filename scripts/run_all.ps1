@@ -1,5 +1,6 @@
 param(
     [switch]$Offline,
+    [switch]$Dev,
     [int]$BackendPort = 8000,
     [int]$FrontendPort = 5173,
     [int]$HealthTimeoutSec = 45
@@ -39,6 +40,19 @@ function Stop-ProcessTree {
 }
 
 try {
+    $FrontendModeLabel = "preview (built)"
+    $FrontendScriptCmd = "npm --prefix frontend run preview -- --host localhost --port $FrontendPort --strictPort"
+    if ($Dev) {
+        $FrontendModeLabel = "dev (StrictMode)"
+        $FrontendScriptCmd = "npm --prefix frontend run dev -- --port $FrontendPort --strictPort"
+    } else {
+        Write-Host "Building TwinPilot frontend for preview mode ..." -ForegroundColor Cyan
+        & cmd.exe /c "npm --prefix frontend run build"
+        if ($LASTEXITCODE -ne 0) {
+            throw "Frontend build failed with exit code $LASTEXITCODE."
+        }
+    }
+
     Write-Host "Starting TwinPilot backend on http://127.0.0.1:$BackendPort ..." -ForegroundColor Cyan
     $BackendProc = Start-Process -FilePath $PythonExe `
         -ArgumentList @("-m", "uvicorn", "backend.api.app:app", "--host", "127.0.0.1", "--port", "$BackendPort") `
@@ -46,9 +60,9 @@ try {
         -PassThru `
         -NoNewWindow
 
-    Write-Host "Starting TwinPilot frontend on http://localhost:$FrontendPort ..." -ForegroundColor Cyan
+    Write-Host "Starting TwinPilot frontend ($FrontendModeLabel) on http://localhost:$FrontendPort ..." -ForegroundColor Cyan
     $FrontendProc = Start-Process -FilePath "cmd.exe" `
-        -ArgumentList @("/c", "npm --prefix frontend run dev -- --port $FrontendPort") `
+        -ArgumentList @("/c", $FrontendScriptCmd) `
         -WorkingDirectory $RepoRoot `
         -PassThru `
         -NoNewWindow
@@ -101,6 +115,7 @@ try {
     Write-Host " TwinPilot Demo Ready" -ForegroundColor Green
     Write-Host "============================================================" -ForegroundColor Green
     Write-Host " Cockpit URL   : $FrontendUrl"
+    Write-Host " Frontend Mode : $FrontendModeLabel"
     Write-Host " API Health    : $HealthUrl"
     Write-Host " Offline Mode  : $($HealthPayload.offline_mode)"
     Write-Host " LLM Provider  : $($HealthPayload.llm_provider) ($($HealthPayload.llm_model))"

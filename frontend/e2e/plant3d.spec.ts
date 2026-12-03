@@ -350,8 +350,8 @@ test.describe("Optional 3D Plant View (Check C)", () => {
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
       await modeGroup.getByRole("button", { name: "3D" }).click();
 
-      // Wait beyond the 3s sustained FPS guard window
-      await page.waitForTimeout(4500);
+      // Wait beyond 4x-throttled Canvas creation + WARMUP_MS (4000ms) + 3s sustained FPS guard window
+      await page.waitForTimeout(13500);
 
       const fallbackVisible = await page
         .getByTestId("plant3d-fallback-notice")

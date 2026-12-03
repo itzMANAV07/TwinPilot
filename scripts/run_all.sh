@@ -1,14 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-OFFLINE_ARG="${1:-}"
+DEV_MODE=0
+for arg in "$@"; do
+  case "$arg" in
+    --offline)
+      export OFFLINE_MODE="true"
+      ;;
+    --dev|-Dev)
+      DEV_MODE=1
+      ;;
+    *)
+      echo "Unknown option: $arg (supported: --offline, --dev, -Dev)" >&2
+      exit 2
+      ;;
+  esac
+done
+export PYTHONUNBUFFERED="1"
+
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
-
-if [[ "$OFFLINE_ARG" == "--offline" ]]; then
-  export OFFLINE_MODE="true"
-fi
-export PYTHONUNBUFFERED="1"
 
 if [[ -x ".venv/bin/python" ]]; then
   PYTHON_EXE=".venv/bin/python"
@@ -19,6 +30,14 @@ fi
 if [[ ! -d "frontend/node_modules" ]]; then
   echo "Missing frontend/node_modules. Run 'npm --prefix frontend install' first." >&2
   exit 1
+fi
+
+FRONTEND_MODE_LABEL="preview (built)"
+if [[ "$DEV_MODE" -eq 0 ]]; then
+  echo "Building TwinPilot frontend for preview mode ..."
+  npm --prefix frontend run build
+else
+  FRONTEND_MODE_LABEL="dev (StrictMode)"
 fi
 
 BACKEND_PID=""
@@ -39,7 +58,11 @@ trap cleanup EXIT INT TERM
 "$PYTHON_EXE" -m uvicorn backend.api.app:app --host 127.0.0.1 --port 8000 &
 BACKEND_PID=$!
 
-npm --prefix frontend run dev -- --port 5173 &
+if [[ "$DEV_MODE" -eq 0 ]]; then
+  npm --prefix frontend run preview -- --host localhost --port 5173 --strictPort &
+else
+  npm --prefix frontend run dev -- --port 5173 --strictPort &
+fi
 FRONTEND_PID=$!
 
 HEALTH_URL="http://127.0.0.1:8000/health"
@@ -71,9 +94,10 @@ echo ""
 echo "============================================================"
 echo " TwinPilot Demo Ready"
 echo "============================================================"
-echo " Cockpit URL : $FRONTEND_URL"
-echo " API Health  : $HEALTH_URL"
-echo " Health JSON : $HEALTH_JSON"
+echo " Cockpit URL   : $FRONTEND_URL"
+echo " Frontend Mode : $FRONTEND_MODE_LABEL"
+echo " API Health    : $HEALTH_URL"
+echo " Health JSON   : $HEALTH_JSON"
 echo "============================================================"
 echo "Press Ctrl+C to stop both services."
 

@@ -3,6 +3,7 @@ import {
   CartesianGrid,
   Line,
   LineChart,
+  ReferenceDot,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -79,33 +80,111 @@ const MARKER_COLORS: Record<string, string> = {
   rollback: "#ea580c",
 };
 
-interface MarkerDotProps {
-  cx?: number;
-  cy?: number;
-  payload?: ResidualPoint;
+const CHART_MARGIN = { top: 8, right: 12, left: -16, bottom: 4 };
+const Y_AXIS_TICKS = [0, 0.4, 0.7, 1.0];
+const AXIS_TICK_STYLE = { fontSize: 10, fill: "#94a3b8" };
+const TOOLTIP_CONTENT_STYLE = {
+  backgroundColor: "#0f172a",
+  borderColor: "#334155",
+  fontSize: "12px",
+};
+
+function formatRTooltipValue(value: unknown): [string, string] {
+  return [typeof value === "number" ? value.toFixed(3) : String(value), "R"];
 }
 
-const ResidualEventDot: React.FC<MarkerDotProps> = ({ cx, cy, payload }) => {
-  if (
-    cx === undefined ||
-    cy === undefined ||
-    !payload ||
-    !payload.event_marker
-  ) {
-    return null;
+function formatRTooltipLabel(
+  tickLabel: unknown,
+  items?: readonly { payload?: unknown }[]
+): string {
+  const pt = items?.[0]?.payload as ResidualPoint | undefined;
+  return pt?.event_marker
+    ? `Tick ${String(tickLabel)} — [${pt.event_marker}] (${pt.status})`
+    : `Tick ${String(tickLabel)} (${pt?.status ?? ""})`;
+}
+
+const ResidualHistoryChart: React.FC<{ rHistory: ResidualPoint[] }> = React.memo(
+  ({ rHistory }) => {
+    const markerPoints = rHistory.filter((p) => Boolean(p.event_marker));
+    return (
+      <div className="r-history-panel">
+        <div className="subpanel-header">
+          <h3>Residual Health R Over Time (r_history)</h3>
+          <div className="marker-legend">
+            <span className="legend-item">
+              <i className="dot" style={{ background: "#dc2626" }} /> inject
+            </span>
+            <span className="legend-item">
+              <i className="dot" style={{ background: "#9333ea" }} /> fault
+            </span>
+            <span className="legend-item">
+              <i className="dot" style={{ background: "#16a34a" }} /> recalibrate
+            </span>
+            <span className="legend-item">
+              <i className="dot" style={{ background: "#ea580c" }} /> rollback
+            </span>
+          </div>
+        </div>
+        {rHistory.length === 0 ? (
+          <p className="muted-sm">No residual history points recorded yet.</p>
+        ) : (
+          <div className="r-chart-box">
+            <ResponsiveContainer width="100%" height={185}>
+              <LineChart data={rHistory} margin={CHART_MARGIN}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                <XAxis
+                  dataKey="tick"
+                  tick={AXIS_TICK_STYLE}
+                  minTickGap={24}
+                />
+                <YAxis
+                  domain={[0, 1]}
+                  ticks={Y_AXIS_TICKS}
+                  tick={AXIS_TICK_STYLE}
+                />
+                <Tooltip
+                  contentStyle={TOOLTIP_CONTENT_STYLE}
+                  formatter={formatRTooltipValue}
+                  labelFormatter={formatRTooltipLabel}
+                />
+                <ReferenceLine y={0.7} stroke="#22c55e" strokeDasharray="4 4" />
+                <ReferenceLine y={0.4} stroke="#eab308" strokeDasharray="4 4" />
+                {markerPoints.map((pt) => (
+                  <ReferenceLine
+                    key={`line-${pt.tick}-${pt.event_marker}`}
+                    x={pt.tick}
+                    stroke={MARKER_COLORS[pt.event_marker ?? ""] || "#38bdf8"}
+                    strokeDasharray="2 2"
+                  />
+                ))}
+                {markerPoints.map((pt) => (
+                  <ReferenceDot
+                    key={`dot-${pt.tick}-${pt.event_marker}`}
+                    x={pt.tick}
+                    y={pt.r_value}
+                    r={5}
+                    fill={MARKER_COLORS[pt.event_marker ?? ""] || "#0284c7"}
+                    stroke="#ffffff"
+                    strokeWidth={1.5}
+                  />
+                ))}
+                <Line
+                  type="monotone"
+                  dataKey="r_value"
+                  stroke="#38bdf8"
+                  strokeWidth={2}
+                  dot={false}
+                  isAnimationActive={false}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </div>
+    );
   }
-  const fill = MARKER_COLORS[payload.event_marker] || "#0284c7";
-  return (
-    <circle
-      cx={cx}
-      cy={cy}
-      r={5}
-      fill={fill}
-      stroke="#ffffff"
-      strokeWidth={1.5}
-    />
-  );
-};
+);
+ResidualHistoryChart.displayName = "ResidualHistoryChart";
 
 export const PlantMonitor: React.FC<PlantMonitorProps> = ({
   snapshot,
@@ -127,13 +206,27 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = ({
     ENABLE_3D_BUILD && !isNo3dRequested() ? isWebGLAvailable() : false
   );
   const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
+  const [canvasCreated, setCanvasCreated] = useState(false);
+  const [canvasWarmupMs, setCanvasWarmupMs] = useState<number | null>(null);
   const [chunkFailed, setChunkFailed] = useState(false);
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
+
+  const viewModeRef = useRef(viewMode);
+  viewModeRef.current = viewMode;
+
+  const handleCanvasCreated = useCallback((warmupMs: number) => {
+    if (viewModeRef.current === "3d") {
+      setCanvasWarmupMs(warmupMs);
+      setCanvasCreated(true);
+    }
+  }, []);
 
   const handle3DFallback = useCallback((reason: string, markChunkFailed = false) => {
     if (markChunkFailed) {
       setChunkFailed(true);
     }
+    setCanvasCreated(false);
+    setCanvasWarmupMs(null);
     setViewMode("2d");
     setFallbackNotice(`Switched back to 2D: ${reason}`);
   }, []);
@@ -151,7 +244,9 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = ({
   }, []);
 
   useFpsGuard({
-    active: ENABLE_3D_BUILD && !no3d && viewMode === "3d",
+    active: ENABLE_3D_BUILD && !no3d && viewMode === "3d" && canvasWarmupMs !== null,
+    canvasCreated,
+    warmupMs: canvasWarmupMs ?? 0,
     minFps: 20,
     sustainedMs: 3000,
     onLowFps: (fps) => {
@@ -176,8 +271,6 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = ({
     prs?.ambient_temp_c ?? summary?.ambient_temp_c ?? snapshot?.ambient_temp_c;
   const chillerOn = snapshot?.chiller_on ?? summary?.chiller_on ?? true;
   const peakShockActive = Boolean(summary?.peak_tariff_active);
-
-  const markerPoints = rHistory.filter((p) => Boolean(p.event_marker));
 
   const assetBox = (
     id: AssetId,
@@ -252,7 +345,11 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = ({
                 type="button"
                 className={`tab-btn ${viewMode === "2d" ? "active" : ""}`}
                 style={{ padding: "2px 10px", fontSize: "0.75rem" }}
-                onClick={() => setViewMode("2d")}
+                onClick={() => {
+                  setCanvasCreated(false);
+                  setCanvasWarmupMs(null);
+                  setViewMode("2d");
+                }}
               >
                 2D
               </button>
@@ -268,6 +365,8 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = ({
                 }
                 onClick={() => {
                   setFallbackNotice(null);
+                  setCanvasCreated(false);
+                  setCanvasWarmupMs(null);
                   setViewMode("3d");
                 }}
               >
@@ -336,6 +435,7 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = ({
                 progress={progress}
                 running={running}
                 hidden={viewMode !== "3d"}
+                onCanvasCreated={handleCanvasCreated}
               />
             </Suspense>
           </Plant3DBoundary>
@@ -465,81 +565,7 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = ({
         )}
       </div>
 
-      <div className="r-history-panel">
-        <div className="subpanel-header">
-          <h3>Residual Health R Over Time (r_history)</h3>
-          <div className="marker-legend">
-            <span className="legend-item">
-              <i className="dot" style={{ background: "#dc2626" }} /> inject
-            </span>
-            <span className="legend-item">
-              <i className="dot" style={{ background: "#9333ea" }} /> fault
-            </span>
-            <span className="legend-item">
-              <i className="dot" style={{ background: "#16a34a" }} /> recalibrate
-            </span>
-            <span className="legend-item">
-              <i className="dot" style={{ background: "#ea580c" }} /> rollback
-            </span>
-          </div>
-        </div>
-        {rHistory.length === 0 ? (
-          <p className="muted-sm">No residual history points recorded yet.</p>
-        ) : (
-          <div className="r-chart-box">
-            <ResponsiveContainer width="100%" height={185}>
-              <LineChart data={rHistory} margin={{ top: 8, right: 12, left: -16, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis
-                  dataKey="tick"
-                  tick={{ fontSize: 10, fill: "#94a3b8" }}
-                  minTickGap={24}
-                />
-                <YAxis
-                  domain={[0, 1]}
-                  ticks={[0, 0.4, 0.7, 1.0]}
-                  tick={{ fontSize: 10, fill: "#94a3b8" }}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: "#0f172a",
-                    borderColor: "#334155",
-                    fontSize: "12px",
-                  }}
-                  formatter={(value: unknown) => [
-                    typeof value === "number" ? value.toFixed(3) : String(value),
-                    "R",
-                  ]}
-                  labelFormatter={(tickLabel, items) => {
-                    const pt = items?.[0]?.payload as ResidualPoint | undefined;
-                    return pt?.event_marker
-                      ? `Tick ${tickLabel} — [${pt.event_marker}] (${pt.status})`
-                      : `Tick ${tickLabel} (${pt?.status ?? ""})`;
-                  }}
-                />
-                <ReferenceLine y={0.7} stroke="#22c55e" strokeDasharray="4 4" />
-                <ReferenceLine y={0.4} stroke="#eab308" strokeDasharray="4 4" />
-                {markerPoints.map((pt) => (
-                  <ReferenceLine
-                    key={`${pt.tick}-${pt.event_marker}`}
-                    x={pt.tick}
-                    stroke={MARKER_COLORS[pt.event_marker ?? ""] || "#38bdf8"}
-                    strokeDasharray="2 2"
-                  />
-                ))}
-                <Line
-                  type="monotone"
-                  dataKey="r_value"
-                  stroke="#38bdf8"
-                  strokeWidth={2}
-                  dot={<ResidualEventDot />}
-                  isAnimationActive={false}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-      </div>
+      <ResidualHistoryChart rHistory={rHistory} />
     </section>
   );
 };

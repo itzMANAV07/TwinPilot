@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
@@ -20,6 +20,7 @@ import {
   BUFFER_PRS_TO_CNV_CAPACITY,
   BUFFER_PULSE_THRESHOLD,
   MAX_QUEUE_BOXES,
+  WARMUP_MS,
   WEAR_MAX,
   WEAR_MIN,
   resolveTemperatureLimitC,
@@ -47,6 +48,25 @@ export interface Plant3DProps {
   progress: ProgressResponse | null;
   running?: boolean;
   hidden?: boolean;
+  onCanvasCreated?: (warmupMs: number) => void;
+}
+
+interface SharedPlantResources {
+  unitGeo: THREE.BoxGeometry;
+  unitMat: THREE.MeshStandardMaterial;
+  wearGeo: THREE.BoxGeometry;
+  wearMat: THREE.MeshStandardMaterial;
+  disposed: boolean;
+}
+
+function createSharedPlantResources(): SharedPlantResources {
+  return {
+    unitGeo: new THREE.BoxGeometry(0.18, 0.18, 0.18),
+    unitMat: new THREE.MeshStandardMaterial({ color: "#38bdf8", flatShading: true }),
+    wearGeo: new THREE.BoxGeometry(0.14, 1, 0.14),
+    wearMat: new THREE.MeshStandardMaterial({ color: "#f59e0b", flatShading: true }),
+    disposed: false,
+  };
 }
 
 interface Plant3DDebugStats {
@@ -124,40 +144,64 @@ function disposeSceneResources(
 interface SceneLifecycleHelperProps {
   controlsRef: React.RefObject<OrbitControlsInstance | null>;
   resetCounter: number;
+  isHidden: boolean;
   onSyncCameraReset: () => void;
 }
 
 const SceneLifecycleHelper: React.FC<SceneLifecycleHelperProps> = ({
   controlsRef,
   resetCounter,
+  isHidden,
   onSyncCameraReset,
 }) => {
-  const { gl, scene, camera } = useThree();
+  const { gl, scene, camera, invalidate, size } = useThree();
+  const hasCountedMountRef = useRef(false);
+  const isActiveRef = useRef(false);
 
   useEffect(() => {
+    isActiveRef.current = true;
     const prev = window.__TWINPILOT_PLANT3D_DEBUG__;
-    window.__TWINPILOT_PLANT3D_DEBUG__ = {
-      mountCount: (prev?.mountCount ?? 0) + 1,
-      unmountCount: prev?.unmountCount ?? 0,
-      activeGeometries: gl.info.memory.geometries,
-      activeTextures: gl.info.memory.textures,
-      lastUnmountGeometries: prev?.lastUnmountGeometries ?? 0,
-      lastUnmountTextures: prev?.lastUnmountTextures ?? 0,
-    };
+    if (!hasCountedMountRef.current) {
+      hasCountedMountRef.current = true;
+      window.__TWINPILOT_PLANT3D_DEBUG__ = {
+        mountCount: (prev?.mountCount ?? 0) + 1,
+        unmountCount: prev?.unmountCount ?? 0,
+        activeGeometries: gl.info.memory.geometries,
+        activeTextures: gl.info.memory.textures,
+        lastUnmountGeometries: prev?.lastUnmountGeometries ?? 0,
+        lastUnmountTextures: prev?.lastUnmountTextures ?? 0,
+      };
+    }
 
     return () => {
-      const remaining = disposeSceneResources(scene, gl);
-      const cur = window.__TWINPILOT_PLANT3D_DEBUG__;
-      window.__TWINPILOT_PLANT3D_DEBUG__ = {
-        mountCount: cur?.mountCount ?? 1,
-        unmountCount: (cur?.unmountCount ?? 0) + 1,
-        activeGeometries: remaining.geometries,
-        activeTextures: remaining.textures,
-        lastUnmountGeometries: remaining.geometries,
-        lastUnmountTextures: remaining.textures,
-      };
+      isActiveRef.current = false;
+      queueMicrotask(() => {
+        // React StrictMode in dev replays effects without detaching the canvas;
+        // only dispose Three.js scene and renderer on real unmount.
+        if (isActiveRef.current || gl.domElement.isConnected) {
+          return;
+        }
+        const remaining = disposeSceneResources(scene, gl);
+        const cur = window.__TWINPILOT_PLANT3D_DEBUG__;
+        window.__TWINPILOT_PLANT3D_DEBUG__ = {
+          mountCount: cur?.mountCount ?? 1,
+          unmountCount: (cur?.unmountCount ?? 0) + 1,
+          activeGeometries: remaining.geometries,
+          activeTextures: remaining.textures,
+          lastUnmountGeometries: remaining.geometries,
+          lastUnmountTextures: remaining.textures,
+        };
+      });
     };
   }, [gl, scene]);
+
+  useEffect(() => {
+    if (isHidden) return;
+    const rafId = window.requestAnimationFrame(() => invalidate());
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [isHidden, invalidate]);
 
   useFrame(() => {
     const cur = window.__TWINPILOT_PLANT3D_DEBUG__;
@@ -166,6 +210,25 @@ const SceneLifecycleHelper: React.FC<SceneLifecycleHelperProps> = ({
       cur.activeTextures = gl.info.memory.textures;
     }
   });
+
+  useEffect(() => {
+    if (!isHidden) {
+      invalidate();
+    }
+  }, [isHidden, size.width, size.height, invalidate]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleResize = () => {
+      if (!isHidden) {
+        invalidate();
+      }
+    };
+    window.addEventListener("resize", handleResize);
+    return () => {
+      window.removeEventListener("resize", handleResize);
+    };
+  }, [isHidden, invalidate]);
 
   useEffect(() => {
     if (resetCounter === 0) return;
@@ -182,8 +245,9 @@ const SceneLifecycleHelper: React.FC<SceneLifecycleHelperProps> = ({
       );
       controlsRef.current.update();
     }
+    invalidate();
     onSyncCameraReset();
-  }, [resetCounter, camera, controlsRef, onSyncCameraReset]);
+  }, [resetCounter, camera, controlsRef, invalidate, onSyncCameraReset]);
 
   return null;
 };
@@ -192,6 +256,7 @@ interface PlantSceneContentProps extends Plant3DProps {
   controlsRef: React.RefObject<OrbitControlsInstance | null>;
   htmlPortalRef: React.RefObject<HTMLDivElement>;
   resetCounter: number;
+  isHidden: boolean;
   onSyncCameraReset: () => void;
 }
 
@@ -205,11 +270,13 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
   runResponse,
   progress,
   running = false,
+  isHidden,
   controlsRef,
   htmlPortalRef,
   resetCounter,
   onSyncCameraReset,
 }) => {
+  const { invalidate } = useThree();
   const cnc = frames.CNC1;
   const prs = frames.PRS1;
   const cnv = frames.CNV1;
@@ -266,34 +333,82 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
     [sensorHealth]
   );
 
-  // Reusable geometries & materials so queue/conveyor updates allocate zero GPU objects per frame
-  const sharedUnitGeo = useMemo(() => new THREE.BoxGeometry(0.18, 0.18, 0.18), []);
-  const sharedUnitMat = useMemo(
-    () => new THREE.MeshStandardMaterial({ color: "#38bdf8", flatShading: true }),
-    []
-  );
-  const sharedWearGeo = useMemo(() => new THREE.BoxGeometry(0.14, 1, 0.14), []);
-  const sharedWearMat = useMemo(
-    () => new THREE.MeshStandardMaterial({ color: "#f59e0b", flatShading: true }),
-    []
-  );
+  // Reusable geometries & materials so queue/conveyor updates allocate zero GPU objects per frame,
+  // guarded against React dev StrictMode double-mount so resources survive simulated unmounts.
+  const sharedMountedRef = useRef(false);
+  const sharedBundleRef = useRef<SharedPlantResources | null>(null);
+  if (!sharedBundleRef.current || sharedBundleRef.current.disposed) {
+    sharedBundleRef.current = createSharedPlantResources();
+  }
+  const sharedBundle = sharedBundleRef.current;
+  const {
+    unitGeo: sharedUnitGeo,
+    unitMat: sharedUnitMat,
+    wearGeo: sharedWearGeo,
+    wearMat: sharedWearMat,
+  } = sharedBundle;
 
   useEffect(() => {
+    sharedMountedRef.current = true;
+    const bundle = sharedBundle;
     return () => {
-      sharedUnitGeo.dispose();
-      sharedUnitMat.dispose();
-      sharedWearGeo.dispose();
-      sharedWearMat.dispose();
+      sharedMountedRef.current = false;
+      queueMicrotask(() => {
+        if (!sharedMountedRef.current && !bundle.disposed) {
+          bundle.disposed = true;
+          bundle.unitGeo.dispose();
+          bundle.unitMat.dispose();
+          bundle.wearGeo.dispose();
+          bundle.wearMat.dispose();
+          if (sharedBundleRef.current === bundle) {
+            sharedBundleRef.current = null;
+          }
+        }
+      });
     };
-  }, [sharedUnitGeo, sharedUnitMat, sharedWearGeo, sharedWearMat]);
+  }, [sharedBundle]);
+
+  // Invalidate on each telemetry frame or live state update when visible
+  useEffect(() => {
+    if (!isHidden) {
+      invalidate();
+    }
+  }, [
+    isHidden,
+    frames,
+    snapshot,
+    summary,
+    overallTrustStatus,
+    sensorHealth,
+    activeGateResult,
+    runResponse,
+    progress,
+    running,
+    invalidate,
+  ]);
+
+  // Pulse animation uses a 30 Hz ticker only while a pulse is active and canvas is visible
+  const anyPulseActive = (prs1Pulsing || cnv1Pulsing) && !isHidden;
+  useEffect(() => {
+    if (!anyPulseActive || typeof window === "undefined") {
+      return;
+    }
+    const intervalId = window.setInterval(() => {
+      invalidate();
+    }, Math.round(1000 / 30));
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [anyPulseActive, invalidate]);
 
   const prsGroupRef = useRef<THREE.Group | null>(null);
   const cnvGroupRef = useRef<THREE.Group | null>(null);
   const conveyorMeshRefs = useRef<(THREE.Mesh | null)[]>([]);
   const conveyorOffsetRef = useRef(0);
 
-  useFrame((state, delta) => {
-    const t = state.clock.getElapsedTime();
+  useFrame((_state, delta) => {
+    const t = performance.now() / 1000;
+    const safeDelta = Math.min(delta, 0.25);
     if (prsGroupRef.current) {
       const scale = prs1Pulsing ? 1 + Math.sin(t * 6) * 0.055 : 1;
       prsGroupRef.current.scale.set(scale, scale, scale);
@@ -306,7 +421,7 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
     const cnvSpeed = cnv?.rpm_multiplier ?? 0;
     if (cnvSpeed > 0 && buf2BoxCount > 0) {
       conveyorOffsetRef.current =
-        (conveyorOffsetRef.current + delta * cnvSpeed * 0.85) % 2.8;
+        (conveyorOffsetRef.current + safeDelta * cnvSpeed * 0.85) % 2.8;
     }
     const baseLeftX = 3.0;
     const beltSpan = 2.8;
@@ -474,11 +589,13 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
         maxDistance={22}
         minPolarAngle={0.15}
         maxPolarAngle={Math.PI / 2 - 0.08}
+        onChange={() => invalidate()}
       />
 
       <SceneLifecycleHelper
         controlsRef={controlsRef}
         resetCounter={resetCounter}
+        isHidden={isHidden}
         onSyncCameraReset={onSyncCameraReset}
       />
 
@@ -693,7 +810,7 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
 };
 
 export const Plant3D: React.FC<Plant3DProps> = (props) => {
-  const { hidden = false, overallTrustStatus, trustPolicyReason } = props;
+  const { hidden = false, overallTrustStatus, trustPolicyReason, onCanvasCreated } = props;
   const controlsRef = useRef<OrbitControlsInstance | null>(null);
   const htmlPortalRef = useRef<HTMLDivElement>(null!);
   const [portalReady, setPortalReady] = useState(false);
@@ -722,7 +839,8 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
     // Camera and controls synchronized via SceneLifecycleHelper
   }, []);
 
-  const frameloopMode = hidden || tabHidden ? "never" : "always";
+  const isHidden = hidden || tabHidden;
+  const frameloopMode: "never" | "demand" = isHidden ? "never" : "demand";
 
   return (
     <div
@@ -761,7 +879,7 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
           shadows={false}
           dpr={[1, 1.5]}
           frameloop={frameloopMode}
-          gl={{ antialias: false, powerPreference: "default" }}
+          gl={{ antialias: false, powerPreference: "high-performance" }}
           camera={{
             position: [
               INITIAL_CAMERA_POS[0],
@@ -772,9 +890,14 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
             near: 0.1,
             far: 100,
           }}
+          onCreated={(state) => {
+            state.invalidate();
+            onCanvasCreated?.(WARMUP_MS);
+          }}
         >
           <PlantSceneContent
             {...props}
+            isHidden={isHidden}
             controlsRef={controlsRef}
             htmlPortalRef={htmlPortalRef}
             resetCounter={resetCounter}
