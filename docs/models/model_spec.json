@@ -1,0 +1,415 @@
+[
+  {
+    "asset": "CNC1",
+    "file": "cnc1.glb",
+    "file_size_bytes": 423820,
+    "file_size_mb_decimal": 0.424,
+    "triangle_count": 12316,
+    "bounding_box_m": {
+      "min": [
+        -1.275,
+        0.0,
+        -1.085
+      ],
+      "max": [
+        1.275,
+        3.07,
+        1.085
+      ],
+      "width_height_depth": [
+        2.55,
+        3.07,
+        2.17
+      ]
+    },
+    "part_count": 32,
+    "node_names": [
+      "CNC1_plinth",
+      "CNC1_levelling_feet",
+      "CNC1_cabinet_shell",
+      "CNC1_sloped_roof",
+      "CNC1_roof_cable_duct",
+      "CNC1_front_door",
+      "CNC1_door_glass",
+      "CNC1_door_handle",
+      "CNC1_door_track",
+      "CNC1_spindle_carriage",
+      "CNC1_spindle_quill",
+      "CNC1_spindle_tool",
+      "CNC1_work_table",
+      "CNC1_axis_bellows",
+      "CNC1_pendant_arm",
+      "CNC1_control_pendant",
+      "CNC1_control_screen",
+      "CNC1_control_keys",
+      "CNC1_emergency_stop",
+      "CNC1_side_louvres",
+      "CNC1_vent_recesses",
+      "CNC1_coolant_tank",
+      "CNC1_coolant_fittings",
+      "CNC1_chip_conveyor",
+      "CNC1_chip_conveyor_rollers",
+      "CNC1_tower_mount",
+      "CNC1_tower_post",
+      "CNC1_tower_red_indicator",
+      "CNC1_tower_yellow_indicator",
+      "CNC1_tower_green_indicator",
+      "CNC1_rear_access_grille",
+      "CNC1_safety_stripe"
+    ],
+    "root_node": "CNC1_root",
+    "materials": [
+      {
+        "name": "dark_base",
+        "hex": "#26343a",
+        "metallic": 0.48,
+        "roughness": 0.62
+      },
+      {
+        "name": "bright_metal",
+        "hex": "#8fa3ab",
+        "metallic": 0.72,
+        "roughness": 0.28
+      },
+      {
+        "name": "body_steel",
+        "hex": "#4e5c61",
+        "metallic": 0.48,
+        "roughness": 0.62
+      },
+      {
+        "name": "glass_dark",
+        "hex": "#1a2630",
+        "metallic": 0.18,
+        "roughness": 0.24
+      },
+      {
+        "name": "indicator",
+        "hex": "#e34b3f",
+        "metallic": 0.18,
+        "roughness": 0.62
+      },
+      {
+        "name": "accent_amber",
+        "hex": "#d9822b",
+        "metallic": 0.18,
+        "roughness": 0.62
+      }
+    ],
+    "images": 0,
+    "textures": 0,
+    "cameras": 0,
+    "animations": 0,
+    "extensions_used": []
+  },
+  {
+    "asset": "PRS1",
+    "file": "prs1.glb",
+    "file_size_bytes": 317748,
+    "file_size_mb_decimal": 0.318,
+    "triangle_count": 10264,
+    "bounding_box_m": {
+      "min": [
+        -1.7,
+        0.0,
+        -0.975
+      ],
+      "max": [
+        1.7,
+        3.43,
+        0.975
+      ],
+      "width_height_depth": [
+        3.4,
+        3.43,
+        1.95
+      ]
+    },
+    "part_count": 31,
+    "node_names": [
+      "PRS1_base_frame",
+      "PRS1_left_column",
+      "PRS1_right_column",
+      "PRS1_crown_beam",
+      "PRS1_crown_front_panel",
+      "PRS1_cylinder_housing",
+      "PRS1_ram_rod",
+      "PRS1_ram_head",
+      "PRS1_guide_rails",
+      "PRS1_platen",
+      "PRS1_bolster_plate",
+      "PRS1_t_slots",
+      "PRS1_upper_die",
+      "PRS1_lower_die",
+      "PRS1_column_feet",
+      "PRS1_anchor_bolts",
+      "PRS1_base_hazard_stripes",
+      "PRS1_hydraulic_tank",
+      "PRS1_hydraulic_motor",
+      "PRS1_hydraulic_motor_fins",
+      "PRS1_hydraulic_hoses",
+      "PRS1_hose_couplings",
+      "PRS1_pressure_gauge",
+      "PRS1_pressure_gauge_pointer",
+      "PRS1_light_curtain_posts",
+      "PRS1_light_curtain_emitters",
+      "PRS1_light_curtain_amber",
+      "PRS1_control_pedestal",
+      "PRS1_control_screen",
+      "PRS1_control_e_stop",
+      "PRS1_frame_ribbing"
+    ],
+    "root_node": "PRS1_root",
+    "materials": [
+      {
+        "name": "dark_base",
+        "hex": "#26343a",
+        "metallic": 0.48,
+        "roughness": 0.62
+      },
+      {
+        "name": "body_steel",
+        "hex": "#4e5c61",
+        "metallic": 0.48,
+        "roughness": 0.62
+      },
+      {
+        "name": "bright_metal",
+        "hex": "#8fa3ab",
+        "metallic": 0.72,
+        "roughness": 0.28
+      },
+      {
+        "name": "accent_amber",
+        "hex": "#d9822b",
+        "metallic": 0.18,
+        "roughness": 0.62
+      },
+      {
+        "name": "glass_dark",
+        "hex": "#1a2630",
+        "metallic": 0.18,
+        "roughness": 0.24
+      },
+      {
+        "name": "indicator",
+        "hex": "#e34b3f",
+        "metallic": 0.18,
+        "roughness": 0.62
+      }
+    ],
+    "images": 0,
+    "textures": 0,
+    "cameras": 0,
+    "animations": 0,
+    "extensions_used": []
+  },
+  {
+    "asset": "CNV1",
+    "file": "cnv1.glb",
+    "file_size_bytes": 489052,
+    "file_size_mb_decimal": 0.489,
+    "triangle_count": 17832,
+    "bounding_box_m": {
+      "min": [
+        -1.82,
+        0.0,
+        -0.635
+      ],
+      "max": [
+        1.82,
+        1.42,
+        0.635
+      ],
+      "width_height_depth": [
+        3.64,
+        1.42,
+        1.27
+      ]
+    },
+    "part_count": 26,
+    "node_names": [
+      "CNV1_belt_surface",
+      "CNV1_deck_frame",
+      "CNV1_side_rails",
+      "CNV1_side_guide_lips",
+      "CNV1_rail_brackets",
+      "CNV1_end_drums",
+      "CNV1_drum_axles",
+      "CNV1_idler_rollers",
+      "CNV1_roller_bearings",
+      "CNV1_support_legs",
+      "CNV1_cross_braces",
+      "CNV1_levelling_foot_pads",
+      "CNV1_foot_adjusters",
+      "CNV1_gearbox",
+      "CNV1_drive_motor",
+      "CNV1_motor_fins",
+      "CNV1_drive_guard",
+      "CNV1_control_box",
+      "CNV1_control_box_screen",
+      "CNV1_control_indicator",
+      "CNV1_photoeye_bracket",
+      "CNV1_photoeye_sensor",
+      "CNV1_photoeye_indicator",
+      "CNV1_drum_guard",
+      "CNV1_belt_scraper",
+      "CNV1_drive_safety_stripe"
+    ],
+    "root_node": "CNV1_root",
+    "materials": [
+      {
+        "name": "dark_base",
+        "hex": "#26343a",
+        "metallic": 0.48,
+        "roughness": 0.62
+      },
+      {
+        "name": "body_steel",
+        "hex": "#4e5c61",
+        "metallic": 0.48,
+        "roughness": 0.62
+      },
+      {
+        "name": "bright_metal",
+        "hex": "#8fa3ab",
+        "metallic": 0.72,
+        "roughness": 0.28
+      },
+      {
+        "name": "glass_dark",
+        "hex": "#1a2630",
+        "metallic": 0.18,
+        "roughness": 0.24
+      },
+      {
+        "name": "indicator",
+        "hex": "#e34b3f",
+        "metallic": 0.18,
+        "roughness": 0.62
+      },
+      {
+        "name": "accent_amber",
+        "hex": "#d9822b",
+        "metallic": 0.18,
+        "roughness": 0.62
+      }
+    ],
+    "images": 0,
+    "textures": 0,
+    "cameras": 0,
+    "animations": 0,
+    "extensions_used": []
+  },
+  {
+    "asset": "CHL1",
+    "file": "chl1.glb",
+    "file_size_bytes": 596960,
+    "file_size_mb_decimal": 0.597,
+    "triangle_count": 19640,
+    "bounding_box_m": {
+      "min": [
+        -1.215,
+        0.0,
+        -0.795
+      ],
+      "max": [
+        1.215,
+        2.16,
+        0.795
+      ],
+      "width_height_depth": [
+        2.43,
+        2.16,
+        1.59
+      ]
+    },
+    "part_count": 40,
+    "node_names": [
+      "CHL1_base_frame",
+      "CHL1_drip_tray",
+      "CHL1_lifting_lugs",
+      "CHL1_cabinet_shell",
+      "CHL1_cabinet_corner_posts",
+      "CHL1_condenser_fins",
+      "CHL1_condenser_recess",
+      "CHL1_control_door",
+      "CHL1_door_display",
+      "CHL1_door_handle",
+      "CHL1_door_hinges",
+      "CHL1_fan_1_guard_ring",
+      "CHL1_fan_1_hub",
+      "CHL1_fan_1_guard_spokes",
+      "CHL1_fan_blade_1",
+      "CHL1_fan_blade_2",
+      "CHL1_fan_blade_3",
+      "CHL1_fan_blade_4",
+      "CHL1_fan_blade_5",
+      "CHL1_fan_2_guard_ring",
+      "CHL1_fan_2_hub",
+      "CHL1_fan_2_guard_spokes",
+      "CHL1_fan_blade_6",
+      "CHL1_fan_blade_7",
+      "CHL1_fan_blade_8",
+      "CHL1_fan_blade_9",
+      "CHL1_fan_blade_10",
+      "CHL1_compressor_housing",
+      "CHL1_compressor_motor",
+      "CHL1_compressor_mounts",
+      "CHL1_pipe_insulation",
+      "CHL1_pipe_flange_couplings",
+      "CHL1_service_valves",
+      "CHL1_valve_handles",
+      "CHL1_pipe_stubs",
+      "CHL1_service_panel",
+      "CHL1_service_panel_display",
+      "CHL1_service_indicator",
+      "CHL1_rear_grille",
+      "CHL1_service_safety_stripe"
+    ],
+    "root_node": "CHL1_root",
+    "materials": [
+      {
+        "name": "dark_base",
+        "hex": "#26343a",
+        "metallic": 0.48,
+        "roughness": 0.62
+      },
+      {
+        "name": "bright_metal",
+        "hex": "#8fa3ab",
+        "metallic": 0.72,
+        "roughness": 0.28
+      },
+      {
+        "name": "body_steel",
+        "hex": "#4e5c61",
+        "metallic": 0.48,
+        "roughness": 0.62
+      },
+      {
+        "name": "glass_dark",
+        "hex": "#1a2630",
+        "metallic": 0.18,
+        "roughness": 0.24
+      },
+      {
+        "name": "indicator",
+        "hex": "#e34b3f",
+        "metallic": 0.18,
+        "roughness": 0.62
+      },
+      {
+        "name": "accent_amber",
+        "hex": "#d9822b",
+        "metallic": 0.18,
+        "roughness": 0.62
+      }
+    ],
+    "images": 0,
+    "textures": 0,
+    "cameras": 0,
+    "animations": 0,
+    "extensions_used": []
+  }
+]
