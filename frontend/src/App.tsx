@@ -13,8 +13,9 @@ import {
   toggleVirtualSensor,
   triggerShock,
 } from "./api/client";
-import { ActionControls } from "./components/ActionControls";
+import { ApprovePanel, DemoControlsDock } from "./components/ActionControls";
 import { BranchDiffDeck } from "./components/BranchDiffDeck";
+import { DetailsDock } from "./components/DetailsDock";
 import { HeaderTrust } from "./components/HeaderTrust";
 import { LedgerTab } from "./components/LedgerTab";
 import { PlantMonitor } from "./components/PlantMonitor";
@@ -91,6 +92,8 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<"cockpit" | "ledger" | "validation">(
     "cockpit"
   );
+  const [activeStep, setActiveStep] = useState<1 | 2 | 3>(1);
+
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [stateData, setStateData] = useState<StateResponse | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
@@ -272,8 +275,6 @@ export const App: React.FC = () => {
       ws.onclose = () => {
         if (closedByCleanup) return;
         setWsConnected(false);
-        // If WS opened previously (e.g., backend restart), auto-reconnect.
-        // If initial handshake was rejected (backend lacks websockets), stay on HTTP polling until Sync.
         if (openedThisAttempt || hasEverOpened) {
           reconnectTimer = window.setTimeout(connect, 1500);
         }
@@ -303,6 +304,7 @@ export const App: React.FC = () => {
       setRunError(null);
       setApprovedOrder(null);
       setApproveError(null);
+      setActiveStep(2);
       setProgress({
         scenario_id: spec.scenario_id,
         phase: "Phase A",
@@ -364,11 +366,27 @@ export const App: React.FC = () => {
     [syncHealthAndState]
   );
 
-  const handleCompileOnly = async (): Promise<CompileResponse | null> => {
+  // Ref-stabilized handlers keep React.memo step panels completely insulated from 5 Hz telemetry ticks
+  const latestStateRef = useRef({
+    queryText,
+    manualSpec,
+    runResponse,
+    selectedBranchId,
+    wsConnected,
+  });
+  latestStateRef.current = {
+    queryText,
+    manualSpec,
+    runResponse,
+    selectedBranchId,
+    wsConnected,
+  };
+
+  const handleCompileOnly = useCallback(async (): Promise<CompileResponse | null> => {
     setCompiling(true);
     setCompileError(null);
     try {
-      const comp = await compileScenario(queryText);
+      const comp = await compileScenario(latestStateRef.current.queryText);
       setCompileResult(comp);
       if (comp.scenario) {
         setManualSpec(comp.scenario);
@@ -380,46 +398,49 @@ export const App: React.FC = () => {
     } finally {
       setCompiling(false);
     }
-  };
+  }, []);
 
-  const handleCompileAndRun = async () => {
+  const handleCompileAndRun = useCallback(async () => {
     const comp = await handleCompileOnly();
     if (comp?.valid && comp.scenario) {
       await executeRun(comp.scenario);
     }
-  };
+  }, [handleCompileOnly, executeRun]);
 
-  const handleRunManual = async () => {
+  const handleRunManual = useCallback(async () => {
     const specToRun: ScenarioSpec = {
-      ...manualSpec,
+      ...latestStateRef.current.manualSpec,
       scenario_id: `manual_${Date.now().toString(36)}`,
     };
     setManualSpec(specToRun);
     await executeRun(specToRun);
-  };
+  }, [executeRun]);
 
-  const handleTriggerShock = async (
-    name: "rush_order" | "peak_tariff" | "inject_drift" | "sensor_fault",
-    faultOpts?: {
-      fault_type?: "stuck" | "dropout" | "spike";
-      clear?: boolean;
-    }
-  ) => {
-    setShockBusy(name);
-    setShockError(null);
-    setApprovedOrder(null);
-    try {
-      const res = await triggerShock(name, faultOpts);
-      setShockResult(res);
-      await syncHealthAndState();
-    } catch (err) {
-      setShockError(errText(err));
-    } finally {
-      setShockBusy(null);
-    }
-  };
+  const handleTriggerShock = useCallback(
+    async (
+      name: "rush_order" | "peak_tariff" | "inject_drift" | "sensor_fault",
+      faultOpts?: {
+        fault_type?: "stuck" | "dropout" | "spike";
+        clear?: boolean;
+      }
+    ) => {
+      setShockBusy(name);
+      setShockError(null);
+      setApprovedOrder(null);
+      try {
+        const res = await triggerShock(name, faultOpts);
+        setShockResult(res);
+        await syncHealthAndState();
+      } catch (err) {
+        setShockError(errText(err));
+      } finally {
+        setShockBusy(null);
+      }
+    },
+    [syncHealthAndState]
+  );
 
-  const handleRecalibrate = async () => {
+  const handleRecalibrate = useCallback(async () => {
     setRecalBusy(true);
     setRecalError(null);
     setRollbackResult(null);
@@ -434,9 +455,9 @@ export const App: React.FC = () => {
     } finally {
       setRecalBusy(false);
     }
-  };
+  }, [syncHealthAndState]);
 
-  const handleRollback = async () => {
+  const handleRollback = useCallback(async () => {
     setRollbackBusy(true);
     setRollbackError(null);
     try {
@@ -448,43 +469,66 @@ export const App: React.FC = () => {
     } finally {
       setRollbackBusy(false);
     }
-  };
+  }, [syncHealthAndState]);
 
-  const handleApprove = async (
-    operatorName: string,
-    acknowledgedWarnings: boolean
-  ) => {
-    if (!runResponse) return;
-    setApproveBusy(true);
-    setApproveError(null);
-    try {
-      const wo = await approveWorkOrder({
-        scenario_id: runResponse.scenario_id,
-        branch_id: selectedBranchId || runResponse.recommended_plan.branch_id,
-        operator: operatorName,
-        acknowledged_warnings: acknowledgedWarnings,
-        notes: "Approved from TwinPilot cockpit",
-      });
-      setApprovedOrder(wo);
-    } catch (err) {
-      setApproveError(errText(err));
-    } finally {
-      setApproveBusy(false);
-    }
-  };
+  const handleApprove = useCallback(
+    async (operatorName: string, acknowledgedWarnings: boolean) => {
+      const currentRun = latestStateRef.current.runResponse;
+      if (!currentRun) return;
+      setApproveBusy(true);
+      setApproveError(null);
+      try {
+        const wo = await approveWorkOrder({
+          scenario_id: currentRun.scenario_id,
+          branch_id:
+            latestStateRef.current.selectedBranchId ||
+            currentRun.recommended_plan.branch_id,
+          operator: operatorName,
+          acknowledged_warnings: acknowledgedWarnings,
+          notes: "Approved from TwinPilot cockpit",
+        });
+        setApprovedOrder(wo);
+      } catch (err) {
+        setApproveError(errText(err));
+      } finally {
+        setApproveBusy(false);
+      }
+    },
+    []
+  );
 
-  const handleToggleVirtualSensor = async (enabled: boolean) => {
-    setVirtualBusy(true);
-    setVirtualError(null);
-    try {
-      await toggleVirtualSensor(enabled);
-      await syncHealthAndState();
-    } catch (err) {
-      setVirtualError(errText(err));
-    } finally {
-      setVirtualBusy(false);
+  const handleToggleVirtualSensor = useCallback(
+    async (enabled: boolean) => {
+      setVirtualBusy(true);
+      setVirtualError(null);
+      try {
+        await toggleVirtualSensor(enabled);
+        await syncHealthAndState();
+      } catch (err) {
+        setVirtualError(errText(err));
+      } finally {
+        setVirtualBusy(false);
+      }
+    },
+    [syncHealthAndState]
+  );
+
+  const handleSelectBranch = useCallback((branchId: string) => {
+    setSelectedBranchId(branchId);
+    setActiveStep(3);
+  }, []);
+
+  const handleRefreshState = useCallback(() => {
+    void syncHealthAndState();
+    if (!latestStateRef.current.wsConnected) {
+      setWsProbeKey((k) => k + 1);
     }
-  };
+  }, [syncHealthAndState]);
+
+  const expandStep1 = useCallback(() => setActiveStep(1), []);
+  const expandStep2 = useCallback(() => setActiveStep(2), []);
+  const expandStep3 = useCallback(() => setActiveStep(3), []);
+  const openLedgerTab = useCallback(() => setActiveTab("ledger"), []);
 
   const selectedBranch: BranchResult | null = runResponse
     ? runResponse.branches.find((b) => b.branch_id === selectedBranchId) ??
@@ -493,7 +537,6 @@ export const App: React.FC = () => {
 
   const activeChips =
     runResponse?.trust_summary.chips ?? stateData?.trust_chips ?? DEFAULT_R_CHIPS;
-  // Always surface live R and SensorHealth from /state when live drift or sensor fault is active
   const mergedChips = activeChips.map((chip) => {
     if (chip.name === "R" && stateData) {
       const liveR = stateData.trust_chips.find((c) => c.name === "R");
@@ -502,8 +545,7 @@ export const App: React.FC = () => {
     return chip;
   });
 
-  const liveTrustStatus: OverallTrustStatus =
-    stateData?.trust_status ?? "Pass";
+  const liveTrustStatus: OverallTrustStatus = stateData?.trust_status ?? "Pass";
   const displayOverallStatus: OverallTrustStatus = (() => {
     const rank: Record<OverallTrustStatus, number> = {
       Pass: 0,
@@ -562,12 +604,7 @@ export const App: React.FC = () => {
         sensorHealth={stateData?.sensor_health ?? null}
         lastCompilePath={compileResult?.compile_path ?? null}
         offlineCached={Boolean(runResponse?.offline_cached)}
-        onRefreshState={() => {
-          void syncHealthAndState();
-          if (!wsConnected) {
-            setWsProbeKey((k) => k + 1);
-          }
-        }}
+        onRefreshState={handleRefreshState}
       />
 
       {globalError && (
@@ -584,64 +621,80 @@ export const App: React.FC = () => {
       )}
 
       {activeTab === "cockpit" && (
-        <main className="cockpit-main-grid">
-          <div className="left-column">
-            <PlantMonitor
-              snapshot={stateData?.snapshot ?? null}
-              summary={stateData?.snapshot_summary ?? null}
-              frames={liveFrames}
-              rHistory={rHistory}
-              overallTrustStatus={displayOverallStatus}
-              trustPolicyReason={displayPolicyReason}
-              sensorHealth={stateData?.sensor_health ?? null}
-              activeGateResult={activeGateResult}
-              runResponse={runResponse}
-              progress={progress}
-              running={running}
-            />
-          </div>
+        <div className="cockpit-layout">
+          <main className="cockpit-main-grid">
+            <div className="left-column">
+              <PlantMonitor
+                snapshot={stateData?.snapshot ?? null}
+                summary={stateData?.snapshot_summary ?? null}
+                frames={liveFrames}
+                overallTrustStatus={displayOverallStatus}
+                trustPolicyReason={displayPolicyReason}
+                sensorHealth={stateData?.sensor_health ?? null}
+                activeGateResult={activeGateResult}
+                runResponse={runResponse}
+                progress={progress}
+                running={running}
+              />
+            </div>
 
-          <div className="right-column">
-            <ScenarioPlanner
-              queryText={queryText}
-              onQueryTextChange={setQueryText}
-              manualSpec={manualSpec}
-              onManualSpecChange={setManualSpec}
-              compileResult={compileResult}
-              activeGateResult={activeGateResult}
-              gateSourceLabel={
-                compileMatchesRun && selectedBranch
-                  ? "Run Verdict"
-                  : "Compile Pre-check"
-              }
-              compiling={compiling}
-              running={running}
-              runElapsedMs={runElapsedMs}
-              lastRunWallMs={lastRunWallMs}
-              offlineCached={Boolean(runResponse?.offline_cached)}
-              goldenFallback={Boolean(
-                runResponse?.degradation_applied.includes("cached_golden_result")
-              )}
-              llmFallbackActive={Boolean(health?.llm_fallback_active)}
-              compileError={compileError}
-              runError={runError}
-              onCompileOnly={() => void handleCompileOnly()}
-              onCompileAndRun={() => void handleCompileAndRun()}
-              onRunManual={() => void handleRunManual()}
-            />
+            <div className="right-column steps-stack">
+              <ScenarioPlanner
+                expanded={activeStep === 1}
+                hasRun={Boolean(runResponse)}
+                onExpand={expandStep1}
+                queryText={queryText}
+                onQueryTextChange={setQueryText}
+                manualSpec={manualSpec}
+                onManualSpecChange={setManualSpec}
+                compileResult={compileResult}
+                activeGateResult={activeGateResult}
+                gateSourceLabel={
+                  compileMatchesRun && selectedBranch
+                    ? "Run Verdict"
+                    : "Compile Pre-check"
+                }
+                compiling={compiling}
+                running={running}
+                offlineCached={Boolean(runResponse?.offline_cached)}
+                goldenFallback={Boolean(
+                  runResponse?.degradation_applied.includes("cached_golden_result")
+                )}
+                llmFallbackActive={Boolean(health?.llm_fallback_active)}
+                compileError={compileError}
+                runError={runError}
+                onCompileOnly={handleCompileOnly}
+                onCompileAndRun={handleCompileAndRun}
+                onRunManual={handleRunManual}
+              />
 
-            <BranchDiffDeck
-              runResponse={runResponse}
-              progress={progress}
-              running={running}
-              selectedBranchId={selectedBranchId}
-              onSelectBranch={setSelectedBranchId}
-            />
+              <BranchDiffDeck
+                expanded={activeStep === 2}
+                onExpand={expandStep2}
+                runResponse={runResponse}
+                progress={progress}
+                running={running}
+                selectedBranchId={selectedBranchId}
+                onSelectBranch={handleSelectBranch}
+              />
 
-            <ActionControls
-              selectedBranch={selectedBranch}
-              liveTrustStatus={liveTrustStatus}
-              liveTrustReason={stateData?.trust_policy_reason ?? ""}
+              <ApprovePanel
+                expanded={activeStep === 3}
+                onExpand={expandStep3}
+                selectedBranch={selectedBranch}
+                liveTrustStatus={liveTrustStatus}
+                liveTrustReason={stateData?.trust_policy_reason ?? ""}
+                approveBusy={approveBusy}
+                approvedOrder={approvedOrder}
+                approveError={approveError}
+                onApprove={handleApprove}
+                onOpenLedger={openLedgerTab}
+              />
+            </div>
+          </main>
+
+          <div className="bottom-docks">
+            <DemoControlsDock
               driftFlag={Boolean(stateData?.drift_flag)}
               sensorHealthy={stateData?.sensor_health.healthy ?? true}
               virtualSensorActive={Boolean(
@@ -660,17 +713,27 @@ export const App: React.FC = () => {
               rollbackBusy={rollbackBusy}
               rollbackResult={rollbackResult}
               rollbackError={rollbackError}
-              approveBusy={approveBusy}
-              approvedOrder={approvedOrder}
-              approveError={approveError}
-              onTriggerShock={(name, opts) => void handleTriggerShock(name, opts)}
-              onRecalibrate={() => void handleRecalibrate()}
-              onRollback={() => void handleRollback()}
-              onApprove={(op, ack) => void handleApprove(op, ack)}
-              onToggleVirtualSensor={(en) => void handleToggleVirtualSensor(en)}
+              onTriggerShock={handleTriggerShock}
+              onRecalibrate={handleRecalibrate}
+              onRollback={handleRollback}
+              onToggleVirtualSensor={handleToggleVirtualSensor}
+            />
+
+            <DetailsDock
+              activeGateResult={activeGateResult}
+              gateSourceLabel={
+                compileMatchesRun && selectedBranch
+                  ? "Run Verdict"
+                  : "Compile Pre-check"
+              }
+              rHistory={rHistory}
+              runResponse={runResponse}
+              running={running}
+              runElapsedMs={runElapsedMs}
+              lastRunWallMs={lastRunWallMs}
             />
           </div>
-        </main>
+        </div>
       )}
 
       {activeTab === "ledger" && <LedgerTab />}

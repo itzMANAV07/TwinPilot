@@ -158,7 +158,16 @@ test.describe("Optional 3D Plant View (Check C)", () => {
     test("04. Press Rush Order: label or queue indicators change", async () => {
       const prsLabel = sharedPage.getByTestId("plant3d-label-PRS1");
       const preRushText = await prsLabel.innerText();
-      await sharedPage.getByRole("button", { name: "Rush Order" }).click();
+      const demoDockBtn = sharedPage.locator(
+        'section[aria-label="Demo controls"] button.dock-toggle'
+      );
+      if ((await demoDockBtn.getAttribute("aria-expanded")) !== "true") {
+        await demoDockBtn.click();
+      }
+      await sharedPage
+        .locator('section[aria-label="Demo controls"]')
+        .getByRole("button", { name: "Rush Order", exact: true })
+        .click();
       await expect(sharedPage.getByText(/Applied shock rush_order/)).toBeVisible();
       await expect(sharedPage.locator(".plant-panel")).toContainText("Order: 650 units");
       await expect
@@ -173,7 +182,7 @@ test.describe("Optional 3D Plant View (Check C)", () => {
       await sharedPage
         .locator("#nl-query-input")
         .fill("delay press maintenance 36 hours and run 15 percent faster");
-      await sharedPage.getByRole("button", { name: "Compile & Run" }).click();
+      await sharedPage.getByRole("button", { name: "Compile and run" }).click();
 
       let sawPhaseAOnly = false;
       const allForkLabels = sharedPage.locator('[data-testid^="plant3d-fork-"]');
@@ -224,7 +233,16 @@ test.describe("Optional 3D Plant View (Check C)", () => {
       const preDriftRingColor = await container.getAttribute("data-trust-ring-color");
       expect(preDriftRingColor).toBe("#16a34a");
 
-      await sharedPage.getByRole("button", { name: "Inject Drift" }).click();
+      const demoDockBtn = sharedPage.locator(
+        'section[aria-label="Demo controls"] button.dock-toggle'
+      );
+      if ((await demoDockBtn.getAttribute("aria-expanded")) !== "true") {
+        await demoDockBtn.click();
+      }
+      await sharedPage
+        .locator('section[aria-label="Demo controls"]')
+        .getByRole("button", { name: "Inject Drift", exact: true })
+        .click();
       await expect(sharedPage.getByTestId("plant3d-unverified-overlay")).toBeVisible({
         timeout: 25_000,
       });

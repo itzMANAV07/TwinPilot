@@ -32,6 +32,8 @@ logs/
 skills-lock.json
 test-results/
 frontend/test-results/
+data/work_orders/*
+!data/work_orders/.gitkeep
 
 # OS / IDE
 .DS_Store

@@ -187,7 +187,9 @@ export async function startTwinPilotServers(options?: {
   frontendProc.stderr?.on("data", (d) => frontendLogs.push(String(d)));
 
   try {
-    await waitForHttpOk("http://127.0.0.1:8000/health", 25_000);
+    // Allow 60s headroom for warmStart:true boots (20-worker SimPy pool + 1,440 warm-start ticks on Windows)
+    const healthTimeoutMs = warmStart ? 60_000 : 25_000;
+    await waitForHttpOk("http://127.0.0.1:8000/health", healthTimeoutMs);
     await waitForHttpOk("http://localhost:5173/", 20_000);
   } catch (err) {
     await killProcessTree(frontendProc);

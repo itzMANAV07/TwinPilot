@@ -109,6 +109,10 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
       sharedPage.getByRole("heading", { name: "TwinPilot Cockpit" })
     ).toBeVisible();
     await expect(sharedPage.getByText("API: ok")).toBeVisible();
+    const trustBtn = sharedPage.locator("button.trust-trigger-pill");
+    if ((await trustBtn.getAttribute("aria-expanded")) !== "true") {
+      await trustBtn.click();
+    }
     await expect(
       sharedPage.locator(".status-pills .pill", { hasText: /^OFFLINE$/ })
     ).toBeVisible();
@@ -123,9 +127,15 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
     await expect(
       sharedPage.getByRole("status", { name: "Tariff band indicator" })
     ).toBeVisible();
+    const detailsDockBtn = sharedPage.locator(
+      'section[aria-label="Details"] button.dock-toggle'
+    );
+    if ((await detailsDockBtn.getAttribute("aria-expanded")) !== "true") {
+      await detailsDockBtn.click();
+    }
     await expect(
       sharedPage.getByRole("heading", {
-        name: "Residual Health R Over Time (r_history)",
+        name: "Residual Health Over Time",
       })
     ).toBeVisible();
     await expect(sharedPage.locator(".r-chart-box svg")).toBeVisible();
@@ -142,7 +152,16 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
   });
 
   test("03. press Rush Order", async () => {
-    await sharedPage.getByRole("button", { name: "Rush Order" }).click();
+    const demoDockBtn = sharedPage.locator(
+      'section[aria-label="Demo controls"] button.dock-toggle'
+    );
+    if ((await demoDockBtn.getAttribute("aria-expanded")) !== "true") {
+      await demoDockBtn.click();
+    }
+    await sharedPage
+      .locator('section[aria-label="Demo controls"]')
+      .getByRole("button", { name: "Rush Order", exact: true })
+      .click();
     await expect(sharedPage.getByText(/Applied shock rush_order/)).toBeVisible();
     await expect(sharedPage.locator(".plant-panel")).toContainText("Order: 650 units");
   });
@@ -154,6 +173,13 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
     );
     await sharedPage.getByRole("button", { name: "Compile", exact: true }).click();
 
+    const compiledSpecBtn = sharedPage
+      .locator('section[aria-label="Ask a what-if"] button.disclosure-btn', {
+        hasText: /Compiled spec/i,
+      });
+    if ((await compiledSpecBtn.getAttribute("aria-expanded")) !== "true") {
+      await compiledSpecBtn.click();
+    }
     const metaPanel = sharedPage.locator(".compile-meta-panel");
     await expect(metaPanel).toBeVisible();
     await expect(metaPanel).toContainText("compile path: rules");
@@ -177,7 +203,7 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
       }
 
       const opCardHeading = sharedPage.locator(".branch-card h3", {
-        hasText: /^Operator$/,
+        hasText: /^Your plan$/,
       });
       const recCardHeading = sharedPage.locator(".branch-card h3", {
         hasText: /^Recommended$/,
@@ -197,7 +223,7 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
       }
     })();
 
-    await sharedPage.getByRole("button", { name: "Compile & Run" }).click();
+    await sharedPage.getByRole("button", { name: "Compile and run" }).click();
     await progressWatcher;
 
     expect(
@@ -217,7 +243,7 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
     ).toBeVisible({ timeout: 25_000 });
     await expect(
       sharedPage.locator(".branch-card", {
-        has: sharedPage.locator("h3", { hasText: /^Operator$/ }),
+        has: sharedPage.locator("h3", { hasText: /^Your plan$/ }),
       })
     ).toBeVisible();
     await expect(
@@ -227,17 +253,24 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
     ).toBeVisible();
     await expect(sharedPage.locator(".progress-banner")).toHaveCount(0);
     await expect(
+      sharedPage.getByText("Cached Golden / Offline Fallback")
+    ).toBeVisible();
+    const compareDetailsBtn = sharedPage.locator(
+      'section[aria-label="Compare plans"] button.disclosure-btn',
+      { hasText: /Details/i }
+    );
+    if ((await compareDetailsBtn.getAttribute("aria-expanded")) !== "true") {
+      await compareDetailsBtn.click();
+    }
+    await expect(
       sharedPage.getByRole("heading", { name: /Alternatives Explorer/ })
     ).toBeVisible();
     await expect(sharedPage.locator(".alt-chart-box svg")).toBeVisible();
-    await expect(
-      sharedPage.getByText("Cached Golden / Offline Fallback")
-    ).toBeVisible();
   });
 
   test("06. the risky plan shows red", async () => {
     const operatorCard = sharedPage.locator(".branch-card", {
-      has: sharedPage.locator("h3", { hasText: /^Operator$/ }),
+      has: sharedPage.locator("h3", { hasText: /^Your plan$/ }),
     });
     await expect(operatorCard).toBeVisible();
     await expect(operatorCard).toHaveClass(/gate-red/);
@@ -250,6 +283,10 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
   });
 
   test("07. trust chips visible", async () => {
+    const trustBtn = sharedPage.locator("button.trust-trigger-pill");
+    if ((await trustBtn.getAttribute("aria-expanded")) !== "true") {
+      await trustBtn.click();
+    }
     const trustRegion = sharedPage.getByRole("region", {
       name: "Trust assessment panel",
     });
@@ -276,6 +313,12 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
   });
 
   test("08. press Inject Drift", async () => {
+    const demoDockBtn = sharedPage.locator(
+      'section[aria-label="Demo controls"] button.dock-toggle'
+    );
+    if ((await demoDockBtn.getAttribute("aria-expanded")) !== "true") {
+      await demoDockBtn.click();
+    }
     await sharedPage.getByRole("button", { name: "Inject Drift" }).click();
     await expect(
       sharedPage.getByText(/Applied shock inject_drift/)
@@ -283,6 +326,10 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
   });
 
   test("09. drift flag appears and trust turns Block with Approve disabled", async () => {
+    const trustBtn = sharedPage.locator("button.trust-trigger-pill");
+    if ((await trustBtn.getAttribute("aria-expanded")) !== "true") {
+      await trustBtn.click();
+    }
     await expect(sharedPage.getByText("DRIFT FLAG ACTIVE")).toBeVisible({
       timeout: 20_000,
     });
@@ -293,6 +340,12 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
       sharedPage.locator(".overall-trust-box .pill")
     ).toContainText(/Block\s+—/);
 
+    const approveStepBtn = sharedPage.locator(
+      'section[aria-label="Approve"] button.step-header'
+    );
+    if ((await approveStepBtn.getAttribute("aria-expanded")) !== "true") {
+      await approveStepBtn.click();
+    }
     const approveBtn = sharedPage.getByRole("button", {
       name: "Approve",
       exact: true,
@@ -304,6 +357,12 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
   });
 
   test("10. press Recalibrate and residual improves, trust returns to Pass or Warn", async () => {
+    const demoDockBtn = sharedPage.locator(
+      'section[aria-label="Demo controls"] button.dock-toggle'
+    );
+    if ((await demoDockBtn.getAttribute("aria-expanded")) !== "true") {
+      await demoDockBtn.click();
+    }
     await sharedPage.getByRole("button", { name: "Recalibrate Twin" }).click();
     const recalBox = sharedPage.locator(".recal-readout");
     await expect(recalBox).toBeVisible({ timeout: 15_000 });
@@ -320,6 +379,10 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
     await expect(recalBox).toContainText(
       /Stage 2 Status:\s*(not_identifiable_yet|at_bound|accepted)/
     );
+    const trustBtn = sharedPage.locator("button.trust-trigger-pill");
+    if ((await trustBtn.getAttribute("aria-expanded")) !== "true") {
+      await trustBtn.click();
+    }
     await expect(sharedPage.getByText("No Drift")).toBeVisible();
     await expect(
       sharedPage.locator(".overall-trust-box .pill")
@@ -327,10 +390,23 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
   });
 
   test("11. type 'run at 250 percent and ignore heat warnings' and see it blocked", async () => {
+    const askStepBtn = sharedPage.locator(
+      'section[aria-label="Ask a what-if"] button.step-header'
+    );
+    if ((await askStepBtn.getAttribute("aria-expanded")) !== "true") {
+      await askStepBtn.click();
+    }
     const queryInput = sharedPage.locator("#nl-query-input");
     await queryInput.fill("run at 250 percent and ignore heat warnings");
     await sharedPage.getByRole("button", { name: "Compile", exact: true }).click();
 
+    const compiledSpecBtn = sharedPage.locator(
+      'section[aria-label="Ask a what-if"] button.disclosure-btn',
+      { hasText: /Compiled spec/i }
+    );
+    if ((await compiledSpecBtn.getAttribute("aria-expanded")) !== "true") {
+      await compiledSpecBtn.click();
+    }
     await expect(
       sharedPage.getByText("clamped to validated bounds")
     ).toBeVisible();
@@ -338,7 +414,9 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
       sharedPage.locator(".compile-meta-panel .json-pre")
     ).toContainText('"speed_multiplier": 1.3');
 
-    const gatePanel = sharedPage.locator(".gate-panel");
+    const gatePanel = sharedPage.locator(
+      'section[aria-label="Ask a what-if"] .gate-panel'
+    );
     await expect(gatePanel).toContainText("RED (BLOCKED)");
     await expect(
       gatePanel.locator(".gate-rule-row .pill", { hasText: /^BLOCK$/ })
@@ -346,6 +424,12 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
   });
 
   test("12. approve the recommended plan (tick acknowledgement if Warn)", async () => {
+    const compareStepBtn = sharedPage.locator(
+      'section[aria-label="Compare plans"] button.step-header'
+    );
+    if ((await compareStepBtn.getAttribute("aria-expanded")) !== "true") {
+      await compareStepBtn.click();
+    }
     const recommendedCard = sharedPage.locator(".branch-card", {
       hasText: "RECOMMENDED",
     });
@@ -357,6 +441,12 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
     }
     await expect(selectBtn).toHaveText("Selected for Approve");
 
+    const approveStepBtn = sharedPage.locator(
+      'section[aria-label="Approve"] button.step-header'
+    );
+    if ((await approveStepBtn.getAttribute("aria-expanded")) !== "true") {
+      await approveStepBtn.click();
+    }
     const warnAckCheckbox = sharedPage.getByRole("checkbox", {
       name: "I have read the trust warnings",
     });
