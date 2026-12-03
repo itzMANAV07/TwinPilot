@@ -166,3 +166,147 @@ export function shouldPulse(
   }
   return bufferLevel / capacity >= threshold - 1e-12;
 }
+
+export type IndicatorState = "normal" | "warm" | "hot" | "fault";
+
+export interface StructureHeatStyle {
+  colorHex: string;
+  emissiveHex: string;
+  emissiveIntensity: number;
+  heatRatio: number;
+}
+
+export interface TelemetryPulsePacket {
+  id: number;
+  source: [number, number, number];
+  startedAtMs: number;
+  colorHex: string;
+}
+
+function parseHexRgb(hex: string): [number, number, number] {
+  const clean = hex.trim().replace(/^#/, "");
+  if (clean.length !== 6) {
+    return [78, 92, 97];
+  }
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) {
+    return [78, 92, 97];
+  }
+  return [r, g, b];
+}
+
+/**
+ * Blend two `#rrggbb` hex colors with `weightA` in [0, 1] assigned to `hexA`.
+ */
+export function blendHexColors(
+  hexA: string,
+  hexB: string,
+  weightA: number
+): string {
+  const a = parseHexRgb(hexA);
+  const b = parseHexRgb(hexB);
+  const w = clamp01(weightA);
+  const inv = 1 - w;
+  return rgbToHex(
+    a[0] * w + b[0] * inv,
+    a[1] * w + b[1] * inv,
+    a[2] * w + b[2] * inv
+  );
+}
+
+/**
+ * Compute clamped heat ratio (`received temperature / limit`) in [0, 1].
+ */
+export function computeHeatRatio(
+  temp: number | null | undefined,
+  limit: number
+): number {
+  if (
+    temp === null ||
+    temp === undefined ||
+    !Number.isFinite(temp) ||
+    !Number.isFinite(limit) ||
+    limit <= 0
+  ) {
+    return 0;
+  }
+  return clamp01(temp / limit);
+}
+
+/**
+ * Blend 45% tempToColor with 55% base steel and scale emissive glow by heatRatio.
+ */
+export function computeStructureHeatStyle(
+  temp: number | null | undefined,
+  limit: number,
+  baseSteelHex: string
+): StructureHeatStyle {
+  const tempColor = tempToColor(temp, limit);
+  const heatRatio = computeHeatRatio(temp, limit);
+  const colorHex = blendHexColors(tempColor, baseSteelHex, 0.45);
+  const emissiveIntensity =
+    temp === null || temp === undefined || !Number.isFinite(temp)
+      ? 0.05
+      : 0.05 + 0.25 * heatRatio;
+  return {
+    colorHex,
+    emissiveHex: tempColor,
+    emissiveIntensity,
+    heatRatio,
+  };
+}
+
+/**
+ * Map live machine temperature vs limit and fault flag to an indicator state.
+ */
+export function classifyIndicatorState(
+  temp: number | null | undefined,
+  limit: number,
+  hasFault: boolean
+): IndicatorState {
+  if (hasFault || temp === null || temp === undefined || !Number.isFinite(temp)) {
+    return "fault";
+  }
+  const ratio = !Number.isFinite(limit) || limit <= 0 ? 1 : temp / limit;
+  if (ratio >= 0.9) return "hot";
+  if (ratio >= 0.75) return "warm";
+  return "normal";
+}
+
+/**
+ * Compute conveyor belt speed multiplier; stops (`0`) when no fresh frame exists.
+ */
+export function computeBeltSpeed(
+  rpmMultiplier: number | null | undefined,
+  hasFrame: boolean
+): number {
+  if (
+    !hasFrame ||
+    rpmMultiplier === null ||
+    rpmMultiplier === undefined ||
+    !Number.isFinite(rpmMultiplier) ||
+    rpmMultiplier <= 0
+  ) {
+    return 0;
+  }
+  return rpmMultiplier;
+}
+
+/**
+ * Append a telemetry pulse packet into a fixed-capacity list capped at `maxLive`.
+ */
+export function enqueuePulsePacket(
+  current: readonly TelemetryPulsePacket[],
+  nextPacket: TelemetryPulsePacket,
+  maxLive: number
+): TelemetryPulsePacket[] {
+  if (!Number.isFinite(maxLive) || maxLive <= 0) {
+    return [];
+  }
+  const cap = Math.floor(maxLive);
+  const combined = [...current, nextPacket];
+  return combined.length > cap ? combined.slice(combined.length - cap) : combined;
+}
+

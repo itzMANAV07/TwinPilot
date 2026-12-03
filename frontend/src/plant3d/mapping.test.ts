@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  classifyIndicatorState,
+  computeBeltSpeed,
+  computeHeatRatio,
+  computeStructureHeatStyle,
+  enqueuePulsePacket,
   queueToUnitCount,
   shouldPulse,
   tariffTierToColor,
@@ -7,6 +12,7 @@ import {
   trustToRingColor,
   verdictToColor,
   wearToBarHeight,
+  type TelemetryPulsePacket,
 } from "./mapping";
 
 function parseHexRgb(hex: string): { r: number; g: number; b: number } {
@@ -101,5 +107,53 @@ describe("plant3d pure visual mapping", () => {
     expect(wearToBarHeight(1)).toBe(1);
     expect(wearToBarHeight(-0.2)).toBe(0);
     expect(wearToBarHeight(1.7)).toBe(1);
+  });
+
+  it("computes 45/55 structure heat blend and emissive glow from temperature over limit", () => {
+    const baseSteel = "#4e5c61";
+    const cold = computeStructureHeatStyle(30, 90, baseSteel);
+    const hot = computeStructureHeatStyle(90, 90, baseSteel);
+    const missing = computeStructureHeatStyle(null, 90, baseSteel);
+
+    expect(computeHeatRatio(45, 90)).toBeCloseTo(0.5, 4);
+    expect(computeHeatRatio(120, 90)).toBe(1);
+    expect(computeHeatRatio(null, 90)).toBe(0);
+
+    expect(cold.heatRatio).toBeCloseTo(30 / 90, 4);
+    expect(cold.emissiveIntensity).toBeCloseTo(0.05 + 0.25 * (30 / 90), 4);
+    expect(hot.heatRatio).toBe(1);
+    expect(hot.emissiveIntensity).toBeCloseTo(0.3, 4);
+    expect(parseHexRgb(hot.colorHex).r).toBeGreaterThan(parseHexRgb(baseSteel).r);
+    expect(parseHexRgb(hot.colorHex).r).toBeLessThan(parseHexRgb(tempToColor(90, 90)).r);
+    expect(missing.emissiveIntensity).toBeCloseTo(0.05, 4);
+  });
+
+  it("maps indicator state across normal, warm, hot, and fault", () => {
+    expect(classifyIndicatorState(55, 90, false)).toBe("normal");
+    expect(classifyIndicatorState(72, 90, false)).toBe("warm");
+    expect(classifyIndicatorState(84, 90, false)).toBe("hot");
+    expect(classifyIndicatorState(55, 90, true)).toBe("fault");
+    expect(classifyIndicatorState(null, 90, false)).toBe("fault");
+  });
+
+  it("computes belt speed from rpm_multiplier and stops when no frame arrives", () => {
+    expect(computeBeltSpeed(1.15, true)).toBeCloseTo(1.15, 4);
+    expect(computeBeltSpeed(1.15, false)).toBe(0);
+    expect(computeBeltSpeed(null, true)).toBe(0);
+    expect(computeBeltSpeed(0, true)).toBe(0);
+  });
+
+  it("caps live telemetry pulse pool strictly at maxLive = 8", () => {
+    let pool: TelemetryPulsePacket[] = [];
+    for (let i = 1; i <= 14; i += 1) {
+      pool = enqueuePulsePacket(
+        pool,
+        { id: i, source: [0, 1, 0], startedAtMs: i * 50, colorHex: "#4fa5c1" },
+        8
+      );
+    }
+    expect(pool).toHaveLength(8);
+    expect(pool[0].id).toBe(7);
+    expect(pool[7].id).toBe(14);
   });
 });
