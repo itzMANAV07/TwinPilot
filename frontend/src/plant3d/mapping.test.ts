@@ -4,10 +4,13 @@ import {
   computeBeltSpeed,
   computeHeatRatio,
   computeStructureHeatStyle,
+  deriveMachineOperationalState,
   enqueuePulsePacket,
   queueToUnitCount,
   shouldPulse,
+  statusToIndicatorColor,
   tariffTierToColor,
+  tempToBodySteelTint,
   tempToColor,
   trustToRingColor,
   verdictToColor,
@@ -155,5 +158,64 @@ describe("plant3d pure visual mapping", () => {
     expect(pool).toHaveLength(8);
     expect(pool[0].id).toBe(7);
     expect(pool[7].id).toBe(14);
+  });
+
+  it("derives operational state and indicator colors for running, idle, down, and no data", () => {
+    const runState = deriveMachineOperationalState({
+      hasFrame: true,
+      rpmMultiplier: 1.0,
+      temperature: 62,
+      vibration: 2.1,
+      powerKw: 18,
+      snapshotRunning: true,
+    });
+    expect(runState).toBe("running");
+    expect(statusToIndicatorColor(runState).light).toBe("green");
+
+    const maintState = deriveMachineOperationalState({
+      hasFrame: true,
+      rpmMultiplier: 0,
+      temperature: 40,
+      vibration: 1.0,
+      powerKw: 3,
+      underMaintenance: true,
+    });
+    expect(maintState).toBe("idle");
+    expect(statusToIndicatorColor(maintState).light).toBe("yellow");
+
+    const downState = deriveMachineOperationalState({
+      hasFrame: true,
+      rpmMultiplier: 1.0,
+      temperature: null,
+      vibration: 2.0,
+      powerKw: 15,
+    });
+    expect(downState).toBe("down");
+    expect(statusToIndicatorColor(downState).light).toBe("red");
+
+    const missingState = deriveMachineOperationalState({
+      hasFrame: false,
+    });
+    expect(missingState).toBe("no_data");
+    expect(statusToIndicatorColor(missingState).light).toBe("dim");
+  });
+
+  it("tints only body_steel toward #c0392b and leaves missing temperature untinted", () => {
+    const baseHex = "#4e5c61";
+    const hotHex = "#c0392b";
+
+    const noTemp = tempToBodySteelTint(null, 90, baseHex, hotHex);
+    expect(noTemp.tinted).toBe(false);
+    expect(noTemp.colorHex).toBe(baseHex);
+    expect(noTemp.heatRatio).toBe(0);
+
+    const warm = tempToBodySteelTint(65, 90, baseHex, hotHex);
+    expect(warm.tinted).toBe(true);
+    expect(warm.heatRatio).toBeGreaterThan(0);
+    expect(warm.heatRatio).toBeLessThan(1);
+
+    const atLimit = tempToBodySteelTint(90, 90, baseHex, hotHex);
+    expect(atLimit.heatRatio).toBe(1);
+    expect(atLimit.colorHex).toBe(hotHex);
   });
 });

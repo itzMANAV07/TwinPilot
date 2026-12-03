@@ -5,32 +5,32 @@
  */
 
 const COOL_BLUE_RGB: readonly [number, number, number] = [37, 99, 235]; // #2563eb
-const NOMINAL_AMBER_RGB: readonly [number, number, number] = [245, 158, 11]; // #f59e0b
-const HOT_RED_RGB: readonly [number, number, number] = [220, 38, 38]; // #dc2626
+const NOMINAL_AMBER_RGB: readonly [number, number, number] = [154, 107, 0]; // #9a6b00
+const HOT_RED_RGB: readonly [number, number, number] = [192, 57, 43]; // #c0392b
 const FAULT_SLATE_HEX = "#64748b";
 
 const TRUST_RING_COLORS: Record<string, string> = {
-  pass: "#16a34a",
-  warn: "#d97706",
-  block: "#dc2626",
+  pass: "#1f8a5b",
+  warn: "#9a6b00",
+  block: "#c0392b",
 };
 
 const VERDICT_COLORS: Record<string, string> = {
-  pass: "#16a34a",
-  green: "#16a34a",
-  warning: "#d97706",
-  warn: "#d97706",
-  amber: "#d97706",
-  blocked: "#dc2626",
-  block: "#dc2626",
-  red: "#dc2626",
+  pass: "#1f8a5b",
+  green: "#1f8a5b",
+  warning: "#9a6b00",
+  warn: "#9a6b00",
+  amber: "#9a6b00",
+  blocked: "#c0392b",
+  block: "#c0392b",
+  red: "#c0392b",
 };
 
 const TARIFF_TIER_COLORS: Record<string, string> = {
-  off_peak: "#16a34a",
-  "off-peak": "#16a34a",
-  mid: "#d97706",
-  peak: "#dc2626",
+  off_peak: "#1f8a5b",
+  "off-peak": "#1f8a5b",
+  mid: "#9a6b00",
+  peak: "#c0392b",
 };
 
 function clamp01(value: number): number {
@@ -308,5 +308,123 @@ export function enqueuePulsePacket(
   const cap = Math.floor(maxLive);
   const combined = [...current, nextPacket];
   return combined.length > cap ? combined.slice(combined.length - cap) : combined;
+}
+
+export type MachineOperationalState = "running" | "idle" | "down" | "no_data";
+export type IndicatorLightKey = "green" | "yellow" | "red" | "dim";
+
+const INDICATOR_LIGHT_HEX: Record<IndicatorLightKey, string> = {
+  green: "#22c55e",
+  yellow: "#eab308",
+  red: "#ef4444",
+  dim: "#334155",
+};
+
+/**
+ * Derive operational indicator state strictly from received telemetry & snapshot state.
+ */
+export function deriveMachineOperationalState(params: {
+  hasFrame: boolean;
+  rpmMultiplier?: number | null;
+  temperature?: number | null;
+  vibration?: number | null;
+  powerKw?: number | null;
+  snapshotRunning?: boolean;
+  underMaintenance?: boolean;
+  underRepair?: boolean;
+  hasFault?: boolean;
+  isChiller?: boolean;
+  chillerOn?: boolean;
+}): MachineOperationalState {
+  const {
+    hasFrame,
+    rpmMultiplier,
+    temperature,
+    vibration,
+    powerKw,
+    snapshotRunning,
+    underMaintenance,
+    underRepair,
+    hasFault,
+    isChiller,
+    chillerOn,
+  } = params;
+
+  if (!hasFrame) {
+    return "no_data";
+  }
+  const missingTag =
+    temperature === null || vibration === null || powerKw === null;
+  if (hasFault || underRepair || missingTag) {
+    return "down";
+  }
+  if (isChiller) {
+    return chillerOn === false ? "idle" : "running";
+  }
+  if (
+    underMaintenance ||
+    rpmMultiplier === null ||
+    rpmMultiplier === undefined ||
+    !Number.isFinite(rpmMultiplier) ||
+    rpmMultiplier <= 0 ||
+    snapshotRunning === false
+  ) {
+    return "idle";
+  }
+  return "running";
+}
+
+/**
+ * Map operational state to semantic indicator light colour (`green`, `yellow`, `red`, `dim`).
+ */
+export function statusToIndicatorColor(status: MachineOperationalState): {
+  light: IndicatorLightKey;
+  colorHex: string;
+} {
+  if (status === "running") {
+    return { light: "green", colorHex: INDICATOR_LIGHT_HEX.green };
+  }
+  if (status === "idle") {
+    return { light: "yellow", colorHex: INDICATOR_LIGHT_HEX.yellow };
+  }
+  if (status === "down") {
+    return { light: "red", colorHex: INDICATOR_LIGHT_HEX.red };
+  }
+  return { light: "dim", colorHex: INDICATOR_LIGHT_HEX.dim };
+}
+
+export interface BodySteelTintStyle {
+  colorHex: string;
+  heatRatio: number;
+  tinted: boolean;
+}
+
+/**
+ * Ramp only `body_steel` from base steel `#4e5c61` toward hot `#c0392b`
+ * against API `limit`. Returns untinted base steel when temperature is absent.
+ */
+export function tempToBodySteelTint(
+  temp: number | null | undefined,
+  limit: number,
+  baseSteelHex = "#4e5c61",
+  hotRedHex = "#c0392b"
+): BodySteelTintStyle {
+  if (
+    temp === null ||
+    temp === undefined ||
+    !Number.isFinite(temp) ||
+    !Number.isFinite(limit) ||
+    limit <= 0
+  ) {
+    return { colorHex: baseSteelHex, heatRatio: 0, tinted: false };
+  }
+  const ambientFloor = limit * 0.5;
+  const span = limit - ambientFloor;
+  const ratio = span > 0 ? clamp01((temp - ambientFloor) / span) : 1;
+  return {
+    colorHex: blendHexColors(hotRedHex, baseSteelHex, ratio),
+    heatRatio: ratio,
+    tinted: true,
+  };
 }
 

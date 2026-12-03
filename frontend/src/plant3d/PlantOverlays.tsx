@@ -17,7 +17,7 @@ import {
   trustToRingColor,
   verdictToColor,
 } from "./mapping";
-import { ASSET_IDENTITY, ASSET_ORDER } from "./sceneTheme";
+import { ASSET_IDENTITY } from "./sceneTheme";
 
 export interface ForkEntry {
   key: string;
@@ -37,12 +37,7 @@ export interface PlantOverlaysProps {
   forkEntries: readonly ForkEntry[];
   tempLimitC: number;
   selectedTarget: SelectableTarget | null;
-  autoRotatePref: boolean;
-  prefersReducedMotion: boolean;
   usingPrimitiveFallback: boolean;
-  onSelectAssetChip: (id: AssetId) => void;
-  onToggleAutoRotate: () => void;
-  onResetView: () => void;
 }
 
 function fmtReceived(
@@ -51,7 +46,7 @@ function fmtReceived(
   suffix = ""
 ): string {
   if (value === null || value === undefined || !Number.isFinite(value)) {
-    return "-";
+    return "--";
   }
   return `${value.toFixed(digits)}${suffix}`;
 }
@@ -68,12 +63,7 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
   forkEntries,
   tempLimitC,
   selectedTarget,
-  autoRotatePref,
-  prefersReducedMotion,
   usingPrimitiveFallback,
-  onSelectAssetChip,
-  onToggleAutoRotate,
-  onResetView,
 }) => {
   const selectedAssetId =
     selectedTarget?.kind === "asset" ? selectedTarget.id : null;
@@ -184,7 +174,7 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
             <dd>
               {queueVal !== undefined && Number.isFinite(queueVal)
                 ? `${queueVal}`
-                : "-"}
+                : "--"}
             </dd>
           </div>
           <div>
@@ -242,11 +232,11 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
           >
             <div>
               <strong>Gate ({prs1GateRule.rule_id}):</strong>{" "}
-              {prs1GateRule.value !== null ? prs1GateRule.value.toFixed(2) : "-"} vs
-              limit{" "}
+              {prs1GateRule.value !== null ? prs1GateRule.value.toFixed(2) : "--"}{" "}
+              vs limit{" "}
               {prs1GateRule.threshold !== null
                 ? prs1GateRule.threshold.toFixed(2)
-                : "-"}
+                : "--"}
             </div>
           </div>
         )}
@@ -284,7 +274,8 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
             {entry.displayLabel}
           </span>
           <span className="plant3d-inspector-role">
-            Branch PRS1 Ghost · Gate {entry.branch.gate_result.status.toUpperCase()}
+            Branch PRS1 Ghost · Gate{" "}
+            {entry.branch.gate_result.status.toUpperCase()}
           </span>
         </div>
 
@@ -318,8 +309,8 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
         {prsRule && (
           <div className="plant3d-inspector-gate">
             <strong>{prsRule.rule_id}:</strong>{" "}
-            {prsRule.value !== null ? prsRule.value.toFixed(2) : "-"} vs limit{" "}
-            {prsRule.threshold !== null ? prsRule.threshold.toFixed(2) : "-"}
+            {prsRule.value !== null ? prsRule.value.toFixed(2) : "--"} vs limit{" "}
+            {prsRule.threshold !== null ? prsRule.threshold.toFixed(2) : "--"}
           </div>
         )}
       </aside>
@@ -328,68 +319,6 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
 
   return (
     <>
-      <div className="plant3d-hud">
-        <div
-          className="plant3d-selector-chips"
-          role="group"
-          aria-label="Inspect plant machine"
-        >
-          {ASSET_ORDER.map((id) => {
-            const meta = ASSET_IDENTITY[id];
-            const active = selectedAssetId === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`plant3d-chip ${active ? "active" : ""}`}
-                style={{
-                  borderColor: active ? meta.color : undefined,
-                }}
-                aria-pressed={active}
-                aria-label={`Inspect ${id} (${meta.roleText})`}
-                data-testid={`plant3d-chip-${id}`}
-                onClick={() => onSelectAssetChip(id)}
-              >
-                <span
-                  className="plant3d-chip-dot"
-                  style={{ backgroundColor: meta.color }}
-                  aria-hidden="true"
-                />
-                {id}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="plant3d-hud-actions">
-          <button
-            type="button"
-            className={`plant3d-btn ${autoRotatePref && !prefersReducedMotion ? "active" : ""}`}
-            aria-pressed={autoRotatePref && !prefersReducedMotion}
-            disabled={prefersReducedMotion}
-            title={
-              prefersReducedMotion
-                ? "Auto-rotate disabled by reduced-motion preference"
-                : "Toggle idle orbit auto-rotate"
-            }
-            data-testid="plant3d-autorotate-btn"
-            onClick={onToggleAutoRotate}
-          >
-            Auto-rotate
-          </button>
-
-          <button
-            type="button"
-            className="plant3d-btn"
-            aria-label="Reset view — Reset Camera"
-            data-testid="plant3d-reset-btn"
-            onClick={onResetView}
-          >
-            Reset view
-          </button>
-        </div>
-      </div>
-
       <div className="plant3d-status-stack">
         {overallTrustStatus === "Block" && (
           <div
@@ -457,8 +386,6 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
             </span>
           ))}
         </div>
-
-        <div className="plant3d-legend-item">pulse = telemetry frame</div>
       </div>
     </>
   );

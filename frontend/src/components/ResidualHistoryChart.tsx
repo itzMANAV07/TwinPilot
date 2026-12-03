@@ -13,10 +13,10 @@ import {
 import type { ResidualPoint } from "../types/api";
 
 const MARKER_COLORS: Record<string, string> = {
-  inject_drift: "#b91c1c",
-  sensor_fault: "#9333ea",
-  recalibrate: "#15803d",
-  rollback: "#b45309",
+  inject_drift: "#c0392b",
+  sensor_fault: "#5b50d6",
+  recalibrate: "#1f8a5b",
+  rollback: "#9a6b00",
 };
 
 const CHART_MARGIN = { top: 8, right: 12, left: -16, bottom: 4 };
@@ -57,16 +57,16 @@ export const ResidualHistoryChart: React.FC<{ rHistory: ResidualPoint[] }> =
           <h3>Residual Health Over Time</h3>
           <div className="marker-legend">
             <span className="legend-item">
-              <i className="dot" style={{ background: "#b91c1c" }} /> inject
+              <i className="dot" style={{ background: "#c0392b" }} /> inject
             </span>
             <span className="legend-item">
-              <i className="dot" style={{ background: "#9333ea" }} /> fault
+              <i className="dot" style={{ background: "#5b50d6" }} /> fault
             </span>
             <span className="legend-item">
-              <i className="dot" style={{ background: "#15803d" }} /> recalibrate
+              <i className="dot" style={{ background: "#1f8a5b" }} /> recalibrate
             </span>
             <span className="legend-item">
-              <i className="dot" style={{ background: "#b45309" }} /> rollback
+              <i className="dot" style={{ background: "#9a6b00" }} /> rollback
             </span>
           </div>
         </div>
@@ -92,8 +92,8 @@ export const ResidualHistoryChart: React.FC<{ rHistory: ResidualPoint[] }> =
                   formatter={formatRTooltipValue}
                   labelFormatter={formatRTooltipLabel}
                 />
-                <ReferenceLine y={0.7} stroke="#22c55e" strokeDasharray="4 4" />
-                <ReferenceLine y={0.4} stroke="#eab308" strokeDasharray="4 4" />
+                <ReferenceLine y={0.7} stroke="#1f8a5b" strokeDasharray="4 4" />
+                <ReferenceLine y={0.4} stroke="#9a6b00" strokeDasharray="4 4" />
                 {markerPoints.map((pt) => (
                   <ReferenceLine
                     key={`line-${pt.tick}-${pt.event_marker}`}

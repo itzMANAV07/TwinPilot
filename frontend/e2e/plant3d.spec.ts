@@ -39,9 +39,9 @@ function assertZeroErrors(logs: CollectedLogs, label: string): void {
 }
 
 function branchVerdictHexFromClass(classAttr: string): string {
-  if (classAttr.includes("gate-green")) return "#16a34a";
-  if (classAttr.includes("gate-amber")) return "#d97706";
-  if (classAttr.includes("gate-red")) return "#dc2626";
+  if (classAttr.includes("gate-green")) return "#1f8a5b";
+  if (classAttr.includes("gate-amber")) return "#9a6b00";
+  if (classAttr.includes("gate-red")) return "#c0392b";
   throw new Error(`Unexpected branch card gate class: ${classAttr}`);
 }
 
@@ -137,27 +137,30 @@ test.describe("Optional 3D Plant View (Check C)", () => {
       await sharedPage.getByRole("button", { name: "Reset Camera" }).click();
     });
 
-    test("03. Machine labels show changing telemetry values over time", async () => {
+    test("03. Machine labels show names only by default and inspector reveals live telemetry", async () => {
       for (const id of ["CNC1", "PRS1", "CNV1", "CHL1"]) {
         const lbl = sharedPage.getByTestId(`plant3d-label-${id}`);
         await expect(lbl).toBeVisible();
-        await expect(lbl).toContainText(id);
-        await expect(lbl).toContainText("Temp:");
-        await expect(lbl).toContainText("Power:");
+        await expect(lbl).toHaveText(id);
       }
-      const prsLabel = sharedPage.getByTestId("plant3d-label-PRS1");
-      const firstPrsText = await prsLabel.innerText();
+      await sharedPage.getByTestId("plant3d-chip-PRS1").click();
+      const inspector = sharedPage.getByTestId("plant3d-inspector");
+      await expect(inspector).toBeVisible();
+      const insTemp = sharedPage.getByTestId("inspector-temp");
+      const firstTemp = await insTemp.innerText();
       await expect
-        .poll(async () => await prsLabel.innerText(), {
+        .poll(async () => await insTemp.innerText(), {
           timeout: 12_000,
           intervals: [250],
         })
-        .not.toBe(firstPrsText);
+        .not.toBe(firstTemp);
+      await sharedPage.keyboard.press("Escape");
+      await expect(inspector).toHaveCount(0);
     });
 
-    test("04. Press Rush Order: label or queue indicators change", async () => {
+    test("04. Press Rush Order: order readout and live PRS1 temp color update", async () => {
       const prsLabel = sharedPage.getByTestId("plant3d-label-PRS1");
-      const preRushText = await prsLabel.innerText();
+      const preRushColor = await prsLabel.getAttribute("data-temp-color");
       const demoDockBtn = sharedPage.locator(
         'section[aria-label="Demo controls"] button.dock-toggle'
       );
@@ -169,13 +172,15 @@ test.describe("Optional 3D Plant View (Check C)", () => {
         .getByRole("button", { name: "Rush Order", exact: true })
         .click();
       await expect(sharedPage.getByText(/Applied shock rush_order/)).toBeVisible();
-      await expect(sharedPage.locator(".plant-panel")).toContainText("Order: 650 units");
+      await expect(sharedPage.getByLabel("Key plant readouts")).toContainText(
+        "Order: 650 units"
+      );
       await expect
-        .poll(async () => await prsLabel.innerText(), {
+        .poll(async () => await prsLabel.getAttribute("data-temp-color"), {
           timeout: 12_000,
           intervals: [250],
         })
-        .not.toBe(preRushText);
+        .not.toBe(preRushColor);
     });
 
     test("05. Run rush-order scenario: Phase A ghosts appear first, then full 3-branch set matching 2D cards", async () => {
@@ -212,17 +217,15 @@ test.describe("Optional 3D Plant View (Check C)", () => {
       await expect(cards).toHaveCount(3);
 
       for (const item of [
-        { ghost: baselineGhost, cardIndex: 0 },
-        { ghost: operatorGhost, cardIndex: 1 },
-        { ghost: recommendedGhost, cardIndex: 2 },
+        { ghost: baselineGhost, cardIndex: 0, name: "Baseline" },
+        { ghost: operatorGhost, cardIndex: 1, name: "Your plan" },
+        { ghost: recommendedGhost, cardIndex: 2, name: "Recommended" },
       ]) {
         const cardClass = (await cards.nth(item.cardIndex).getAttribute("class")) ?? "";
         const expectedHex = branchVerdictHexFromClass(cardClass);
         const ghostColor = await item.ghost.getAttribute("data-verdict-color");
         expect(ghostColor).toBe(expectedHex);
-        await expect(item.ghost).toContainText("On-time:");
-        await expect(item.ghost).toContainText("Breakdown:");
-        await expect(item.ghost).toContainText("Gate:");
+        await expect(item.ghost).toHaveText(item.name);
       }
     });
 
@@ -231,7 +234,7 @@ test.describe("Optional 3D Plant View (Check C)", () => {
       const prsLabel = sharedPage.getByTestId("plant3d-label-PRS1");
       const preDriftTempColor = await prsLabel.getAttribute("data-temp-color");
       const preDriftRingColor = await container.getAttribute("data-trust-ring-color");
-      expect(preDriftRingColor).toBe("#16a34a");
+      expect(preDriftRingColor).toBe("#1f8a5b");
 
       const demoDockBtn = sharedPage.locator(
         'section[aria-label="Demo controls"] button.dock-toggle'
@@ -250,7 +253,7 @@ test.describe("Optional 3D Plant View (Check C)", () => {
         "UNVERIFIED, advisory only"
       );
       await expect(container).toHaveAttribute("data-trust-status", "Block");
-      await expect(container).toHaveAttribute("data-trust-ring-color", "#dc2626");
+      await expect(container).toHaveAttribute("data-trust-ring-color", "#c0392b");
       await expect
         .poll(async () => await prsLabel.getAttribute("data-temp-color"), {
           timeout: 12_000,

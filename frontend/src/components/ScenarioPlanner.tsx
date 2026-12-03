@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type {
   CompileResponse,
   GateResult,
@@ -81,6 +81,14 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
   }) => {
     const [advancedOpen, setAdvancedOpen] = useState(false);
     const [specOpen, setSpecOpen] = useState(false);
+    const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+    useEffect(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.style.height = "auto";
+      el.style.height = `${Math.min(Math.max(el.scrollHeight, 48), 106)}px`;
+    }, [queryText, expanded]);
 
     const gateToShow = compileResult?.gate_precheck ?? activeGateResult ?? null;
 
@@ -133,8 +141,18 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
 
             <div className="query-section">
               <label htmlFor="nl-query-input" className="field-label">
-                Describe the schedule or speed change you want to test
+                Describe a change in plain words
               </label>
+
+              <textarea
+                ref={textareaRef}
+                id="nl-query-input"
+                className="nl-textarea"
+                rows={2}
+                value={queryText}
+                onChange={(e) => onQueryTextChange(e.target.value)}
+                placeholder='e.g. "delay press maintenance 36 hours and run 15 percent faster"'
+              />
 
               <div className="preset-row" aria-label="Example scenarios">
                 {EXAMPLE_CHIPS.map((chip) => (
@@ -148,15 +166,6 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
                   </button>
                 ))}
               </div>
-
-              <textarea
-                id="nl-query-input"
-                className="nl-textarea"
-                rows={2}
-                value={queryText}
-                onChange={(e) => onQueryTextChange(e.target.value)}
-                placeholder='e.g. "delay press maintenance 36 hours and run 15 percent faster"'
-              />
 
               <div className="query-actions">
                 <button

@@ -18,7 +18,7 @@ import { BranchDiffDeck } from "./components/BranchDiffDeck";
 import { DetailsDock } from "./components/DetailsDock";
 import { HeaderTrust } from "./components/HeaderTrust";
 import { LedgerTab } from "./components/LedgerTab";
-import { PlantMonitor } from "./components/PlantMonitor";
+import { LeftPlantRail, PlantMonitor } from "./components/PlantMonitor";
 import { ScenarioPlanner } from "./components/ScenarioPlanner";
 import { ValidationTab } from "./components/ValidationTab";
 import type {
@@ -92,7 +92,15 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<"cockpit" | "ledger" | "validation">(
     "cockpit"
   );
-  const [activeStep, setActiveStep] = useState<1 | 2 | 3>(1);
+  const [expandedSteps, setExpandedSteps] = useState<{
+    step1: boolean;
+    step2: boolean;
+    step3: boolean;
+  }>({
+    step1: true,
+    step2: true,
+    step3: true,
+  });
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [stateData, setStateData] = useState<StateResponse | null>(null);
@@ -304,7 +312,7 @@ export const App: React.FC = () => {
       setRunError(null);
       setApprovedOrder(null);
       setApproveError(null);
-      setActiveStep(2);
+      setExpandedSteps((prev) => ({ ...prev, step2: true }));
       setProgress({
         scenario_id: spec.scenario_id,
         phase: "Phase A",
@@ -515,7 +523,7 @@ export const App: React.FC = () => {
 
   const handleSelectBranch = useCallback((branchId: string) => {
     setSelectedBranchId(branchId);
-    setActiveStep(3);
+    setExpandedSteps((prev) => ({ ...prev, step3: true }));
   }, []);
 
   const handleRefreshState = useCallback(() => {
@@ -525,9 +533,18 @@ export const App: React.FC = () => {
     }
   }, [syncHealthAndState]);
 
-  const expandStep1 = useCallback(() => setActiveStep(1), []);
-  const expandStep2 = useCallback(() => setActiveStep(2), []);
-  const expandStep3 = useCallback(() => setActiveStep(3), []);
+  const toggleStep1 = useCallback(
+    () => setExpandedSteps((prev) => ({ ...prev, step1: !prev.step1 })),
+    []
+  );
+  const toggleStep2 = useCallback(
+    () => setExpandedSteps((prev) => ({ ...prev, step2: !prev.step2 })),
+    []
+  );
+  const toggleStep3 = useCallback(
+    () => setExpandedSteps((prev) => ({ ...prev, step3: !prev.step3 })),
+    []
+  );
   const openLedgerTab = useCallback(() => setActiveTab("ledger"), []);
 
   const selectedBranch: BranchResult | null = runResponse
@@ -623,7 +640,14 @@ export const App: React.FC = () => {
       {activeTab === "cockpit" && (
         <div className="cockpit-layout">
           <main className="cockpit-main-grid">
-            <div className="left-column">
+            <LeftPlantRail
+              snapshot={stateData?.snapshot ?? null}
+              summary={stateData?.snapshot_summary ?? null}
+              frames={liveFrames}
+              activeGateResult={activeGateResult}
+            />
+
+            <div className="center-column">
               <PlantMonitor
                 snapshot={stateData?.snapshot ?? null}
                 summary={stateData?.snapshot_summary ?? null}
@@ -640,9 +664,9 @@ export const App: React.FC = () => {
 
             <div className="right-column steps-stack">
               <ScenarioPlanner
-                expanded={activeStep === 1}
+                expanded={expandedSteps.step1}
                 hasRun={Boolean(runResponse)}
-                onExpand={expandStep1}
+                onExpand={toggleStep1}
                 queryText={queryText}
                 onQueryTextChange={setQueryText}
                 manualSpec={manualSpec}
@@ -669,8 +693,8 @@ export const App: React.FC = () => {
               />
 
               <BranchDiffDeck
-                expanded={activeStep === 2}
-                onExpand={expandStep2}
+                expanded={expandedSteps.step2}
+                onExpand={toggleStep2}
                 runResponse={runResponse}
                 progress={progress}
                 running={running}
@@ -679,8 +703,8 @@ export const App: React.FC = () => {
               />
 
               <ApprovePanel
-                expanded={activeStep === 3}
-                onExpand={expandStep3}
+                expanded={expandedSteps.step3}
+                onExpand={toggleStep3}
                 selectedBranch={selectedBranch}
                 liveTrustStatus={liveTrustStatus}
                 liveTrustReason={stateData?.trust_policy_reason ?? ""}

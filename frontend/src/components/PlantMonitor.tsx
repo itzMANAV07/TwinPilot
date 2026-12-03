@@ -1,6 +1,15 @@
-import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { resolveTemperatureLimitC } from "../plant3d/displayConfig";
+import type { SelectableTarget } from "../plant3d/GlbMachine";
 import type { Plant3DProps } from "../plant3d/Plant3D";
 import { Plant3DBoundary } from "../plant3d/Plant3DBoundary";
+import { ASSET_IDENTITY, ASSET_ORDER } from "../plant3d/sceneTheme";
 import { useFpsGuard } from "../plant3d/useFpsGuard";
 import { isNo3dRequested, isWebGLAvailable } from "../plant3d/webgl";
 import type {
@@ -41,14 +50,17 @@ const LazyPlant3D = ENABLE_3D_BUILD
     )
   : null;
 
-interface PlantMonitorProps {
+export interface LeftPlantRailProps {
   snapshot: TwinSnapshot | null;
   summary: SnapshotSummary | null;
   frames: Partial<Record<AssetId, TelemetryFrame>>;
+  activeGateResult?: GateResult | null;
+}
+
+export interface PlantMonitorProps extends LeftPlantRailProps {
   overallTrustStatus?: OverallTrustStatus;
   trustPolicyReason?: string;
   sensorHealth?: SensorHealth | null;
-  activeGateResult?: GateResult | null;
   runResponse?: RunResponse | null;
   progress?: ProgressResponse | null;
   running?: boolean;
@@ -59,6 +71,24 @@ function fmtNum(val: number | null | undefined, digits = 1): string {
     return "--";
   }
   return val.toFixed(digits);
+}
+
+function formatDueRemaining(
+  tick: number | undefined,
+  dueTick: number | undefined
+): string {
+  if (
+    tick === undefined ||
+    dueTick === undefined ||
+    !Number.isFinite(tick) ||
+    !Number.isFinite(dueTick)
+  ) {
+    return "--";
+  }
+  const remMins = Math.max(0, Math.round(dueTick - tick));
+  const hrs = Math.floor(remMins / 60);
+  const mins = remMins % 60;
+  return mins > 0 ? `due in ${hrs} h ${mins} min` : `due in ${hrs} h`;
 }
 
 interface PlantSvgViewProps {
@@ -88,11 +118,11 @@ function renderAssetBox(
       frame.vibration === null ||
       frame.power_kw === null);
   const stroke = missingReading
-    ? "#9333ea"
+    ? "#c0392b"
     : isBottleneck
-      ? "#38bdf8"
+      ? "#5b50d6"
       : isRunning
-        ? "#22c55e"
+        ? "#1f8a5b"
         : "#64748b";
   return (
     <g key={id} transform={`translate(${x}, ${y})`}>
@@ -252,6 +282,117 @@ const PlantSvgView: React.FC<PlantSvgViewProps> = React.memo(
 );
 PlantSvgView.displayName = "PlantSvgView";
 
+export const LeftPlantRail: React.FC<LeftPlantRailProps> = React.memo(
+  ({ snapshot, summary, frames, activeGateResult }) => {
+    const cnc = frames.CNC1;
+    const prs = frames.PRS1;
+    const cnv = frames.CNV1;
+
+    const orderQty = summary?.order_quantity ?? snapshot?.order_quantity;
+    const dueTick = summary?.order_due_tick ?? snapshot?.order_due_tick;
+    const nowTick = summary?.tick ?? snapshot?.tick ?? prs?.tick;
+
+    const tariffTier =
+      prs?.tariff_tier || cnc?.tariff_tier || cnv?.tariff_tier || "mid";
+    const peakShockActive = Boolean(summary?.peak_tariff_active);
+
+    const prsTempC = prs?.temperature ?? summary?.prs1_temp_c;
+    const prsWear = prs?.wear_index ?? summary?.prs1_wear;
+    const tempLimitC = resolveTemperatureLimitC(activeGateResult);
+    const tempPct =
+      prsTempC !== null &&
+      prsTempC !== undefined &&
+      Number.isFinite(prsTempC) &&
+      tempLimitC > 0
+        ? Math.min(100, Math.max(0, (prsTempC / tempLimitC) * 100))
+        : 0;
+    const tempFillColor =
+      prsTempC !== null && prsTempC !== undefined && prsTempC >= tempLimitC
+        ? "var(--status-block)"
+        : prsTempC !== null &&
+            prsTempC !== undefined &&
+            prsTempC >= tempLimitC * 0.85
+          ? "var(--status-warn)"
+          : "var(--accent)";
+
+    const tariffHeadline =
+      tariffTier === "off_peak"
+        ? "Off-peak"
+        : tariffTier === "peak"
+          ? "Peak"
+          : "Mid-peak";
+    const tariffWindow =
+      tariffTier === "off_peak"
+        ? "22:00 – 06:00"
+        : tariffTier === "peak"
+          ? "18:00 – 22:00"
+          : "06:00 – 18:00";
+    const tariffTone =
+      tariffTier === "off_peak"
+        ? "pass"
+        : tariffTier === "peak"
+          ? "block"
+          : "warn";
+
+    return (
+      <aside className="left-column" aria-label="Key plant readouts">
+        <div className="panel rail-card-stack">
+          <div className="readout-card">
+            <span className="readout-label">ORDER</span>
+            <strong className="readout-value">
+              Order: {orderQty ?? "--"} units
+            </strong>
+            <span className="muted-sm">
+              {formatDueRemaining(nowTick, dueTick)}
+            </span>
+          </div>
+
+          <div
+            className="readout-card"
+            role="status"
+            aria-label="Tariff band indicator"
+          >
+            <span className="readout-label">ENERGY TARIFF</span>
+            <div className="readout-pill-row">
+              <strong className="readout-value">{tariffHeadline}</strong>
+              <span className={`pill badge-${tariffTone}`}>
+                <StatusIcon tone={tariffTone} />
+                {tariffTier === "off_peak"
+                  ? "Off-peak"
+                  : tariffTier === "peak"
+                    ? "Peak"
+                    : "Mid"}
+              </span>
+              {peakShockActive && (
+                <span className="pill badge-block">
+                  <StatusIcon tone="block" />
+                  Peak Shock
+                </span>
+              )}
+            </div>
+            <span className="muted-sm">{tariffWindow}</span>
+          </div>
+
+          <div className="readout-card">
+            <span className="readout-label">PRESS TEMPERATURE</span>
+            <strong className="readout-value">{fmtNum(prsTempC, 1)} °C</strong>
+            <div className="rail-temp-track" aria-hidden="true">
+              <div
+                className="rail-temp-fill"
+                style={{ width: `${tempPct}%`, backgroundColor: tempFillColor }}
+              />
+            </div>
+            <span className="muted-sm">
+              limit {tempLimitC.toFixed(0)} °C · wear {fmtNum(prsWear, 3)}
+            </span>
+          </div>
+        </div>
+      </aside>
+    );
+  }
+);
+LeftPlantRail.displayName = "LeftPlantRail";
+
 export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
   ({
     snapshot,
@@ -277,8 +418,46 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
     const [chunkFailed, setChunkFailed] = useState(false);
     const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
 
+    const [selectedTarget, setSelectedTarget] =
+      useState<SelectableTarget | null>(null);
+    const [resetCounter, setResetCounter] = useState(0);
+    const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(
+      () =>
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+    const [autoRotatePref, setAutoRotatePref] = useState<boolean>(
+      () =>
+        !(
+          typeof window !== "undefined" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        )
+    );
+
+    const chipButtonRefs = useRef<(HTMLButtonElement | null)[]>([]);
     const viewModeRef = useRef(viewMode);
     viewModeRef.current = viewMode;
+
+    useEffect(() => {
+      if (typeof window === "undefined") return;
+      const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const onChange = () => {
+        setPrefersReducedMotion(mq.matches);
+        if (mq.matches) setAutoRotatePref(false);
+      };
+      mq.addEventListener("change", onChange);
+      return () => mq.removeEventListener("change", onChange);
+    }, []);
+
+    useEffect(() => {
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          setSelectedTarget(null);
+        }
+      };
+      window.addEventListener("keydown", onKey);
+      return () => window.removeEventListener("keydown", onKey);
+    }, []);
 
     const handleCanvasCreated = useCallback((warmupMs: number) => {
       if (viewModeRef.current === "3d") {
@@ -314,7 +493,11 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
 
     useFpsGuard({
       active:
-        ENABLE_3D_BUILD && !no3d && viewMode === "3d" && canvasWarmupMs !== null,
+        ENABLE_3D_BUILD &&
+        !no3d &&
+        viewMode === "3d" &&
+        canvasWarmupMs !== null &&
+        !running,
       canvasCreated,
       warmupMs: canvasWarmupMs ?? 0,
       minFps: 20,
@@ -326,6 +509,27 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
       },
     });
 
+    const handleSelectChip = useCallback((id: AssetId) => {
+      setSelectedTarget((prev) =>
+        prev?.kind === "asset" && prev.id === id ? null : { kind: "asset", id }
+      );
+    }, []);
+
+    const handleChipKeyDown = (
+      idx: number,
+      e: React.KeyboardEvent<HTMLButtonElement>
+    ) => {
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        const next = (idx + 1) % ASSET_ORDER.length;
+        chipButtonRefs.current[next]?.focus();
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        const prev = (idx - 1 + ASSET_ORDER.length) % ASSET_ORDER.length;
+        chipButtonRefs.current[prev]?.focus();
+      }
+    };
+
     const show3DToggle = ENABLE_3D_BUILD && !no3d;
 
     const cnc = frames.CNC1;
@@ -335,75 +539,114 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
 
     const buf1 = prs?.queue_length ?? snapshot?.buffer_cnc_to_prs ?? 0;
     const buf2 = cnv?.queue_length ?? snapshot?.buffer_prs_to_cnv ?? 0;
-    const orderQty = summary?.order_quantity ?? snapshot?.order_quantity;
-    const tariffTier =
-      prs?.tariff_tier || cnc?.tariff_tier || cnv?.tariff_tier || "mid";
     const ambientC =
       prs?.ambient_temp_c ?? summary?.ambient_temp_c ?? snapshot?.ambient_temp_c;
-    const prsTempC = prs?.temperature ?? summary?.prs1_temp_c;
-    const prsWear = prs?.wear_index ?? summary?.prs1_wear;
     const chillerOn = snapshot?.chiller_on ?? summary?.chiller_on ?? true;
-    const peakShockActive = Boolean(summary?.peak_tariff_active);
 
-    const tariffLabel =
-      tariffTier === "off_peak"
-        ? "Off-peak (22–06)"
-        : tariffTier === "peak"
-          ? "Peak (18–22)"
-          : "Mid (06–18)";
-    const tariffTone =
-      tariffTier === "off_peak"
-        ? "pass"
-        : tariffTier === "peak"
-          ? "block"
-          : "warn";
+    const selectedAsset2D =
+      viewMode === "2d" && selectedTarget?.kind === "asset"
+        ? selectedTarget.id
+        : null;
+    const frame2D = selectedAsset2D ? frames[selectedAsset2D] : undefined;
 
     return (
       <section className="panel plant-panel" aria-label="Live plant telemetry">
-        <div className="panel-header">
+        <div className="panel-header plant-tile-header">
           <div>
-            <h2>Live Cell</h2>
+            <h2>Live cell</h2>
             <p className="muted-sm">
-              Read-only telemetry · Ambient {fmtNum(ambientC, 1)} °C
+              Read-only view of the plant · Ambient {fmtNum(ambientC, 1)} °C
             </p>
           </div>
-          {show3DToggle && (
-            <div className="segmented-toggle" role="group" aria-label="Plant view mode">
-              <button
-                type="button"
-                className={`tab-btn ${viewMode === "2d" ? "active" : ""}`}
-                onClick={() => {
-                  setCanvasCreated(false);
-                  setCanvasWarmupMs(null);
-                  setViewMode("2d");
-                }}
+
+          <div className="plant-tile-actions">
+            {show3DToggle && (
+              <>
+                <button
+                  type="button"
+                  className={`plant-link-btn ${
+                    viewMode === "3d" && autoRotatePref && !prefersReducedMotion
+                      ? "active"
+                      : ""
+                  }`}
+                  aria-pressed={
+                    viewMode === "3d" && autoRotatePref && !prefersReducedMotion
+                  }
+                  disabled={viewMode !== "3d" || prefersReducedMotion}
+                  title={
+                    prefersReducedMotion
+                      ? "Auto-rotate disabled by reduced-motion preference"
+                      : viewMode !== "3d"
+                        ? "Switch to 3D view for auto-rotate"
+                        : "Toggle idle ±15° camera sweep"
+                  }
+                  data-testid="plant3d-autorotate-btn"
+                  onClick={() => setAutoRotatePref((v) => !v)}
+                >
+                  Auto-rotate
+                </button>
+
+                <button
+                  type="button"
+                  className="plant-link-btn"
+                  aria-label="Reset view — Reset Camera"
+                  data-testid="plant3d-reset-btn"
+                  onClick={() => {
+                    setSelectedTarget(null);
+                    setResetCounter((c) => c + 1);
+                  }}
+                >
+                  Reset view
+                </button>
+              </>
+            )}
+
+            {show3DToggle && (
+              <div
+                className="segmented-toggle"
+                role="group"
+                aria-label="Plant view mode"
               >
-                2D
-              </button>
-              <button
-                type="button"
-                className={`tab-btn ${viewMode === "3d" ? "active" : ""}`}
-                disabled={!webglAvailable || chunkFailed}
-                title={
-                  !webglAvailable
-                    ? "WebGL unavailable in this browser"
-                    : "Switch to optional 3D cell visualization"
-                }
-                onClick={() => {
-                  setFallbackNotice(null);
-                  setCanvasCreated(false);
-                  setCanvasWarmupMs(null);
-                  setViewMode("3d");
-                }}
-              >
-                3D
-              </button>
-            </div>
-          )}
+                <button
+                  type="button"
+                  className={`tab-btn ${viewMode === "2d" ? "active" : ""}`}
+                  onClick={() => {
+                    setCanvasCreated(false);
+                    setCanvasWarmupMs(null);
+                    setViewMode("2d");
+                  }}
+                >
+                  2D
+                </button>
+                <button
+                  type="button"
+                  className={`tab-btn ${viewMode === "3d" ? "active" : ""}`}
+                  disabled={!webglAvailable || chunkFailed}
+                  title={
+                    !webglAvailable
+                      ? "WebGL unavailable in this browser"
+                      : "Switch to optional 3D cell visualization"
+                  }
+                  onClick={() => {
+                    setFallbackNotice(null);
+                    setCanvasCreated(false);
+                    setCanvasWarmupMs(null);
+                    setViewMode("3d");
+                  }}
+                >
+                  3D
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {show3DToggle && !webglAvailable && (
-          <p className="notice-info" role="status" data-testid="webgl-unavailable-notice">
+          <p
+            className="notice-info"
+            role="status"
+            data-testid="webgl-unavailable-notice"
+          >
             3D view unavailable: WebGL context could not be initialized (staying in 2D).
           </p>
         )}
@@ -432,7 +675,9 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
         <div className="svg-wrap plant-screen">
           {show3DToggle && viewMode === "3d" && LazyPlant3D ? (
             <Plant3DBoundary onError={(reason) => handle3DFallback(reason)}>
-              <Suspense fallback={<p className="plant-loading">Loading 3D view...</p>}>
+              <Suspense
+                fallback={<p className="plant-loading">Loading 3D view...</p>}
+              >
                 <LazyPlant3D
                   snapshot={snapshot}
                   summary={summary}
@@ -446,59 +691,90 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
                   running={running}
                   hidden={viewMode !== "3d"}
                   onCanvasCreated={handleCanvasCreated}
+                  selectedTarget={selectedTarget}
+                  onSelectTarget={setSelectedTarget}
+                  autoRotatePref={autoRotatePref}
+                  onAutoRotateChange={setAutoRotatePref}
+                  resetCounter={resetCounter}
                 />
               </Suspense>
             </Plant3DBoundary>
           ) : (
-            <PlantSvgView
-              cnc={cnc}
-              prs={prs}
-              cnv={cnv}
-              chl={chl}
-              buf1={buf1}
-              buf2={buf2}
-              chillerOn={chillerOn}
-            />
+            <div className="plant2d-viewport">
+              <PlantSvgView
+                cnc={cnc}
+                prs={prs}
+                cnv={cnv}
+                chl={chl}
+                buf1={buf1}
+                buf2={buf2}
+                chillerOn={chillerOn}
+              />
+              {selectedAsset2D && (
+                <aside
+                  className="plant2d-inspector"
+                  role="region"
+                  aria-label={`${selectedAsset2D} inspector`}
+                >
+                  <div className="plant2d-inspector-head">
+                    <strong>{selectedAsset2D}</strong>
+                    <span className="muted-sm-dark">
+                      {ASSET_IDENTITY[selectedAsset2D].roleText}
+                    </span>
+                  </div>
+                  <div className="plant2d-inspector-stats">
+                    <span>Temp: {fmtNum(frame2D?.temperature, 1)} °C</span>
+                    <span>Power: {fmtNum(frame2D?.power_kw, 1)} kW</span>
+                    <span>Wear: {fmtNum(frame2D?.wear_index, 3)}</span>
+                  </div>
+                </aside>
+              )}
+            </div>
           )}
         </div>
 
-        <div className="plant-readouts-grid" aria-label="Key plant readouts">
-          <div className="readout-card">
-            <span className="readout-label">Order quantity</span>
-            <strong className="readout-value">
-              Order: {orderQty ?? "--"} units
-            </strong>
-          </div>
-
+        <div className="plant-tile-footer">
           <div
-            className="readout-card"
-            role="status"
-            aria-label="Tariff band indicator"
+            className="plant-chip-strip"
+            role="group"
+            aria-label="Inspect plant machine"
           >
-            <span className="readout-label">Tariff tier</span>
-            <div className="readout-pill-row">
-              <span className={`pill badge-${tariffTone}`}>
-                <StatusIcon tone={tariffTone} />
-                {tariffLabel}
-              </span>
-              {peakShockActive && (
-                <span className="pill badge-block">
-                  <StatusIcon tone="block" />
-                  Peak Shock
-                </span>
-              )}
-            </div>
+            {ASSET_ORDER.map((id, idx) => {
+              const meta = ASSET_IDENTITY[id];
+              const active =
+                selectedTarget?.kind === "asset" && selectedTarget.id === id;
+              return (
+                <button
+                  key={id}
+                  ref={(el) => {
+                    chipButtonRefs.current[idx] = el;
+                  }}
+                  type="button"
+                  className={`plant-selector-chip ${active ? "active" : ""}`}
+                  style={
+                    active
+                      ? { borderColor: meta.color }
+                      : undefined
+                  }
+                  aria-pressed={active}
+                  aria-label={`Inspect ${id} (${meta.roleText})`}
+                  data-testid={`plant3d-chip-${id}`}
+                  onClick={() => handleSelectChip(id)}
+                  onKeyDown={(e) => handleChipKeyDown(idx, e)}
+                >
+                  <span
+                    className="plant3d-chip-dot"
+                    style={{ backgroundColor: meta.color }}
+                    aria-hidden="true"
+                  />
+                  {id}
+                </button>
+              );
+            })}
           </div>
-
-          <div className="readout-card">
-            <span className="readout-label">PRS1 temperature</span>
-            <strong className="readout-value">{fmtNum(prsTempC, 1)} °C</strong>
-          </div>
-
-          <div className="readout-card">
-            <span className="readout-label">PRS1 wear</span>
-            <strong className="readout-value">{fmtNum(prsWear, 3)}</strong>
-          </div>
+          <p className="muted-sm">
+            Click a machine to see its live details. Press Esc to close.
+          </p>
         </div>
       </section>
     );

@@ -163,7 +163,9 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
       .getByRole("button", { name: "Rush Order", exact: true })
       .click();
     await expect(sharedPage.getByText(/Applied shock rush_order/)).toBeVisible();
-    await expect(sharedPage.locator(".plant-panel")).toContainText("Order: 650 units");
+    await expect(sharedPage.getByLabel("Key plant readouts")).toContainText(
+      "Order: 650 units"
+    );
   });
 
   test("04. type 'delay press maintenance 36 hours and run 15 percent faster'", async () => {
@@ -253,7 +255,9 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
     ).toBeVisible();
     await expect(sharedPage.locator(".progress-banner")).toHaveCount(0);
     await expect(
-      sharedPage.getByText("Cached Golden / Offline Fallback")
+      sharedPage
+        .locator('section[aria-label="Compare plans"]')
+        .getByText("Cached Golden / Offline Fallback")
     ).toBeVisible();
     const compareDetailsBtn = sharedPage.locator(
       'section[aria-label="Compare plans"] button.disclosure-btn',

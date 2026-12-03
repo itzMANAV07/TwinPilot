@@ -17,37 +17,38 @@ import type {
 import {
   BUFFER_CNC_TO_PRS_CAPACITY,
   BUFFER_PRS_TO_CNV_CAPACITY,
-  BUFFER_PULSE_THRESHOLD,
-  MAX_QUEUE_BOXES,
   WARMUP_MS,
-  WEAR_MAX,
-  WEAR_MIN,
   resolveTemperatureLimitC,
 } from "./displayConfig";
 import {
   GlbCellMachines,
   GlbErrorBoundary,
   PrimitiveCellMachines,
+  type CnvBeltMetrics,
   type SelectableTarget,
 } from "./GlbMachine";
 import { preloadCellModelsOnOpen } from "./glbLoader";
 import {
+  FALLBACK_MACHINE_SIZES,
+  computeAutoFitCamera,
+  computeProductionLineLayout,
+  type ProductionLineLayout,
+} from "./lineLayout";
+import {
   computeBeltSpeed,
-  enqueuePulsePacket,
+  deriveMachineOperationalState,
   queueToUnitCount,
-  shouldPulse,
   tariffTierToColor,
   tempToColor,
   trustToRingColor,
   verdictToColor,
-  wearToBarHeight,
-  type TelemetryPulsePacket,
 } from "./mapping";
+import { loadModelReport, type ModelSpecEntry } from "./modelSpec";
 import { PlantOverlays, type ForkEntry } from "./PlantOverlays";
 import {
   ASSET_IDENTITY,
   ASSET_ORDER,
-  CELL_LAYOUT,
+  LINE_STAGE_LAYOUT,
   SCENE_THEME,
 } from "./sceneTheme";
 import "./plant3d.css";
@@ -65,40 +66,11 @@ export interface Plant3DProps {
   running?: boolean;
   hidden?: boolean;
   onCanvasCreated?: (warmupMs: number) => void;
-}
-
-interface SharedPlantResources {
-  unitGeo: THREE.BoxGeometry;
-  unitMat: THREE.MeshStandardMaterial;
-  wearGeo: THREE.BoxGeometry;
-  wearMat: THREE.MeshStandardMaterial;
-  pulseGeo: THREE.SphereGeometry;
-  pulseMat: THREE.MeshBasicMaterial;
-  disposed: boolean;
-}
-
-function createSharedPlantResources(): SharedPlantResources {
-  return {
-    unitGeo: new THREE.BoxGeometry(0.18, 0.18, 0.18),
-    unitMat: new THREE.MeshStandardMaterial({
-      color: SCENE_THEME.utility.unitBox,
-      emissive: SCENE_THEME.utility.unitBoxEmissive,
-      emissiveIntensity: 0.35,
-      roughness: 0.4,
-      metalness: 0.2,
-    }),
-    wearGeo: new THREE.BoxGeometry(0.14, 1, 0.14),
-    wearMat: new THREE.MeshStandardMaterial({
-      color: SCENE_THEME.utility.wearFill,
-      roughness: 0.45,
-      metalness: 0.15,
-    }),
-    pulseGeo: new THREE.SphereGeometry(0.09, 10, 10),
-    pulseMat: new THREE.MeshBasicMaterial({
-      color: SCENE_THEME.utility.pulsePacket,
-    }),
-    disposed: false,
-  };
+  selectedTarget?: SelectableTarget | null;
+  onSelectTarget?: (target: SelectableTarget | null) => void;
+  autoRotatePref?: boolean;
+  onAutoRotateChange?: (enabled: boolean) => void;
+  resetCounter?: number;
 }
 
 interface Plant3DDebugStats {
@@ -108,6 +80,8 @@ interface Plant3DDebugStats {
   activeTextures: number;
   lastUnmountGeometries: number;
   lastUnmountTextures: number;
+  drawCalls: number;
+  triangles: number;
 }
 
 declare global {
@@ -118,30 +92,81 @@ declare global {
 
 type OrbitControlsInstance = ComponentRef<typeof OrbitControls>;
 
-function fmtVal(val: number | null | undefined, digits = 1): string {
-  if (val === null || val === undefined || !Number.isFinite(val)) {
-    return "--";
-  }
-  return val.toFixed(digits);
+const NOOP_RAYCAST: THREE.Object3D["raycast"] = () => {};
+const MAX_BAY_CUBES = BUFFER_CNC_TO_PRS_CAPACITY;
+const TOTAL_INSTANCED_CUBES =
+  MAX_BAY_CUBES + MAX_BAY_CUBES + SCENE_THEME.motion.cnvBeltCubesCount;
+
+function createRoundedRectRingGeometry(
+  width: number,
+  depth: number,
+  radius: number,
+  thickness: number
+): THREE.ShapeGeometry {
+  const hw = width / 2;
+  const hd = depth / 2;
+  const r = Math.min(radius, hw * 0.4, hd * 0.4);
+
+  const outer = new THREE.Shape();
+  outer.moveTo(-hw + r, -hd);
+  outer.lineTo(hw - r, -hd);
+  outer.quadraticCurveTo(hw, -hd, hw, -hd + r);
+  outer.lineTo(hw, hd - r);
+  outer.quadraticCurveTo(hw, hd, hw - r, hd);
+  outer.lineTo(-hw + r, hd);
+  outer.quadraticCurveTo(-hw, hd, -hw, hd - r);
+  outer.lineTo(-hw, -hd + r);
+  outer.quadraticCurveTo(-hw, -hd, -hw + r, -hd);
+
+  const ihw = Math.max(0.2, hw - thickness);
+  const ihd = Math.max(0.2, hd - thickness);
+  const ir = Math.max(0.05, r - thickness * 0.5);
+  const inner = new THREE.Path();
+  inner.moveTo(-ihw + ir, -ihd);
+  inner.lineTo(-ihw, -ihd + ir);
+  inner.lineTo(-ihw, ihd - ir);
+  inner.quadraticCurveTo(-ihw, ihd, -ihw + ir, ihd);
+  inner.lineTo(ihw - ir, ihd);
+  inner.quadraticCurveTo(ihw, ihd, ihw, ihd - ir);
+  inner.lineTo(ihw, -ihd + ir);
+  inner.quadraticCurveTo(ihw, -ihd, ihw - ir, -ihd);
+  inner.lineTo(-ihw + ir, -ihd);
+
+  outer.holes.push(inner);
+  const geom = new THREE.ShapeGeometry(outer, 12);
+  geom.rotateX(-Math.PI / 2);
+  return geom;
 }
 
-function clampCameraPosition(
+function createSharedChevronGeometry(): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.14, 0.12);
+  shape.lineTo(0.16, 0.0);
+  shape.lineTo(-0.14, -0.12);
+  shape.lineTo(-0.04, 0.0);
+  shape.closePath();
+  const geo = new THREE.ShapeGeometry(shape);
+  geo.rotateX(-Math.PI / 2);
+  return geo;
+}
+
+function clampSphericalPosition(
   pos: THREE.Vector3,
-  target: THREE.Vector3
+  target: THREE.Vector3,
+  minDist: number,
+  maxDist: number,
+  minAzimuth: number,
+  maxAzimuth: number
 ): THREE.Vector3 {
   const offset = pos.clone().sub(target);
-  const dist = THREE.MathUtils.clamp(
-    offset.length(),
-    SCENE_THEME.camera.minDistance,
-    SCENE_THEME.camera.maxDistance
-  );
   const sph = new THREE.Spherical().setFromVector3(offset);
-  sph.radius = dist;
+  sph.radius = THREE.MathUtils.clamp(sph.radius, minDist, maxDist);
   sph.phi = THREE.MathUtils.clamp(
     sph.phi,
     SCENE_THEME.camera.minPolarAngle,
     SCENE_THEME.camera.maxPolarAngle
   );
+  sph.theta = THREE.MathUtils.clamp(sph.theta, minAzimuth, maxAzimuth);
   return new THREE.Vector3().setFromSpherical(sph).add(target);
 }
 
@@ -175,15 +200,9 @@ function disposeSceneResources(
     }
   });
 
-  for (const tex of disposableTextures) {
-    tex.dispose();
-  }
-  for (const mat of disposableMaterials) {
-    mat.dispose();
-  }
-  for (const geom of disposableGeometries) {
-    geom.dispose();
-  }
+  for (const tex of disposableTextures) tex.dispose();
+  for (const mat of disposableMaterials) mat.dispose();
+  for (const geom of disposableGeometries) geom.dispose();
   scene.clear();
   gl.renderLists.dispose();
   gl.dispose();
@@ -196,27 +215,56 @@ function disposeSceneResources(
 
 interface SceneLifecycleHelperProps {
   controlsRef: React.RefObject<OrbitControlsInstance | null>;
+  layout: ProductionLineLayout;
   resetCounter: number;
   isPaused: boolean;
   modelsReadyRef: React.MutableRefObject<boolean>;
   selectedTarget: SelectableTarget | null;
   forkEntries: readonly ForkEntry[];
+  autoRotateActive: boolean;
+  hasForks: boolean;
+  userOrbitedRef: React.MutableRefObject<boolean>;
   onCancelTransitionRef: React.MutableRefObject<boolean>;
 }
 
 const SceneLifecycleHelper: React.FC<SceneLifecycleHelperProps> = ({
   controlsRef,
+  layout,
   resetCounter,
   isPaused,
   modelsReadyRef,
   selectedTarget,
   forkEntries,
+  autoRotateActive,
+  hasForks,
+  userOrbitedRef,
   onCancelTransitionRef,
 }) => {
   const { gl, scene, camera, invalidate, size } = useThree();
   const hasCountedMountRef = useRef(false);
   const seenPostCommitFrameRef = useRef(false);
   const isActiveRef = useRef(false);
+  const sweepPhaseRef = useRef(0);
+
+  const fittedCamera = useMemo(() => {
+    const aspect = size.height > 0 ? size.width / size.height : 16 / 7;
+    return computeAutoFitCamera({
+      layout,
+      fovDeg: SCENE_THEME.camera.fov,
+      aspect,
+      elevationDeg: SCENE_THEME.camera.elevationDeg,
+      azimuthDeg: SCENE_THEME.camera.azimuthDeg,
+      marginRatio: SCENE_THEME.camera.fitMarginRatio,
+      rearIncludeZ: hasForks ? LINE_STAGE_LAYOUT.forkPlatformPosition[2] - 1.2 : -layout.maxDepthM / 2,
+      targetY: hasForks ? 1.5 : 1.35,
+      targetZ: hasForks ? -0.95 : -0.15,
+    });
+  }, [layout, size.width, size.height, hasForks]);
+
+  const minAzimuth =
+    fittedCamera.defaultAzimuthRad - SCENE_THEME.camera.azimuthLimitDeltaRad;
+  const maxAzimuth =
+    fittedCamera.defaultAzimuthRad + SCENE_THEME.camera.azimuthLimitDeltaRad;
 
   const transitionRef = useRef<{
     active: boolean;
@@ -224,13 +272,12 @@ const SceneLifecycleHelper: React.FC<SceneLifecycleHelperProps> = ({
     desiredTarget: THREE.Vector3;
   }>({
     active: false,
-    desiredPos: new THREE.Vector3(...SCENE_THEME.camera.defaultPosition),
-    desiredTarget: new THREE.Vector3(...SCENE_THEME.camera.defaultTarget),
+    desiredPos: new THREE.Vector3(...fittedCamera.position),
+    desiredTarget: new THREE.Vector3(...fittedCamera.target),
   });
 
   useEffect(() => {
     isActiveRef.current = true;
-
     return () => {
       isActiveRef.current = false;
       queueMicrotask(() => {
@@ -246,22 +293,65 @@ const SceneLifecycleHelper: React.FC<SceneLifecycleHelperProps> = ({
           activeTextures: remaining.textures,
           lastUnmountGeometries: remaining.geometries,
           lastUnmountTextures: remaining.textures,
+          drawCalls: cur?.drawCalls ?? 0,
+          triangles: cur?.triangles ?? 0,
         };
       });
     };
   }, [gl, scene]);
 
-  // Ease camera smoothly toward selected machine or ghost press within OrbitControls bounds
+  // Apply fitted default view on mount, resize, or layout measurement unless user manually orbited or selected
+  useEffect(() => {
+    if (selectedTarget !== null || userOrbitedRef.current) return;
+    const controls = controlsRef.current;
+    if (controls) {
+      controls.minDistance = fittedCamera.minDistance;
+      controls.maxDistance = fittedCamera.maxDistance;
+      controls.minAzimuthAngle = minAzimuth;
+      controls.maxAzimuthAngle = maxAzimuth;
+      controls.minPolarAngle = SCENE_THEME.camera.minPolarAngle;
+      controls.maxPolarAngle = SCENE_THEME.camera.maxPolarAngle;
+      controls.target.set(...fittedCamera.target);
+      camera.position.set(...fittedCamera.position);
+      controls.update();
+    } else {
+      camera.position.set(...fittedCamera.position);
+      camera.lookAt(...fittedCamera.target);
+    }
+    invalidate();
+  }, [
+    fittedCamera,
+    minAzimuth,
+    maxAzimuth,
+    selectedTarget,
+    userOrbitedRef,
+    controlsRef,
+    camera,
+    invalidate,
+  ]);
+
+  // Smooth camera transition toward clicked/selected machine or fork ghost
   useEffect(() => {
     if (!selectedTarget) return;
     onCancelTransitionRef.current = false;
 
     if (selectedTarget.kind === "asset") {
-      const meta = ASSET_IDENTITY[selectedTarget.id];
-      const rawTarget = new THREE.Vector3(...meta.cameraTarget);
-      const rawPos = clampCameraPosition(
-        new THREE.Vector3(...meta.cameraPos),
-        rawTarget
+      const id = selectedTarget.id;
+      const meta = ASSET_IDENTITY[id];
+      const xCenter = layout.centers[id];
+      const h = layout.sizes[id].height;
+      const rawTarget = new THREE.Vector3(xCenter, h * 0.46, 0);
+      const rawPos = clampSphericalPosition(
+        new THREE.Vector3(
+          xCenter + meta.inspectDistanceOffset[0],
+          meta.inspectDistanceOffset[1],
+          meta.inspectDistanceOffset[2]
+        ),
+        rawTarget,
+        fittedCamera.minDistance,
+        fittedCamera.maxDistance,
+        minAzimuth,
+        maxAzimuth
       );
       transitionRef.current = {
         active: true,
@@ -275,13 +365,18 @@ const SceneLifecycleHelper: React.FC<SceneLifecycleHelperProps> = ({
     const idx = forkEntries.findIndex((f) => f.key === selectedTarget.key);
     if (idx >= 0) {
       const startX =
-        -((forkEntries.length - 1) * CELL_LAYOUT.forkSpacing) / 2;
-      const ghostX = startX + idx * CELL_LAYOUT.forkSpacing;
-      const ghostZ = CELL_LAYOUT.forkPlatformPosition[2];
-      const rawTarget = new THREE.Vector3(ghostX + 0.85, 1.0, ghostZ);
-      const rawPos = clampCameraPosition(
-        new THREE.Vector3(ghostX + 1.2, 4.4, ghostZ + 6.2),
-        rawTarget
+        LINE_STAGE_LAYOUT.forkPlatformPosition[0] -
+        ((forkEntries.length - 1) * LINE_STAGE_LAYOUT.forkSpacing) / 2;
+      const ghostX = startX + idx * LINE_STAGE_LAYOUT.forkSpacing;
+      const ghostZ = LINE_STAGE_LAYOUT.forkPlatformPosition[2];
+      const rawTarget = new THREE.Vector3(ghostX, 1.1, ghostZ);
+      const rawPos = clampSphericalPosition(
+        new THREE.Vector3(ghostX - 1.2, 4.9, ghostZ + 7.4),
+        rawTarget,
+        fittedCamera.minDistance,
+        fittedCamera.maxDistance,
+        minAzimuth,
+        maxAzimuth
       );
       transitionRef.current = {
         active: true,
@@ -290,21 +385,38 @@ const SceneLifecycleHelper: React.FC<SceneLifecycleHelperProps> = ({
       };
       invalidate();
     }
-  }, [selectedTarget, forkEntries, invalidate, onCancelTransitionRef]);
+  }, [
+    selectedTarget,
+    layout,
+    forkEntries,
+    fittedCamera,
+    minAzimuth,
+    maxAzimuth,
+    invalidate,
+    onCancelTransitionRef,
+  ]);
 
   useEffect(() => {
     if (resetCounter === 0) return;
     onCancelTransitionRef.current = false;
-    const rawTarget = new THREE.Vector3(...SCENE_THEME.camera.defaultTarget);
-    const rawPos = new THREE.Vector3(...SCENE_THEME.camera.defaultPosition);
-    camera.position.copy(rawPos);
+    userOrbitedRef.current = false;
+    sweepPhaseRef.current = 0;
+    camera.position.set(...fittedCamera.position);
     if (controlsRef.current) {
-      controlsRef.current.target.copy(rawTarget);
+      controlsRef.current.target.set(...fittedCamera.target);
       controlsRef.current.update();
     }
     transitionRef.current.active = false;
     invalidate();
-  }, [resetCounter, camera, controlsRef, invalidate, onCancelTransitionRef]);
+  }, [
+    resetCounter,
+    fittedCamera,
+    camera,
+    controlsRef,
+    userOrbitedRef,
+    onCancelTransitionRef,
+    invalidate,
+  ]);
 
   useEffect(() => {
     if (!isPaused) {
@@ -316,7 +428,6 @@ const SceneLifecycleHelper: React.FC<SceneLifecycleHelperProps> = ({
     if (modelsReadyRef.current && !hasCountedMountRef.current) {
       if (!seenPostCommitFrameRef.current) {
         seenPostCommitFrameRef.current = true;
-        // Read gl.info right after this frame's synchronous gl.render completes
         window.setTimeout(() => {
           if (!isActiveRef.current || hasCountedMountRef.current) return;
           hasCountedMountRef.current = true;
@@ -328,6 +439,8 @@ const SceneLifecycleHelper: React.FC<SceneLifecycleHelperProps> = ({
             activeTextures: gl.info.memory.textures,
             lastUnmountGeometries: prev?.lastUnmountGeometries ?? 0,
             lastUnmountTextures: prev?.lastUnmountTextures ?? 0,
+            drawCalls: gl.info.render.calls,
+            triangles: gl.info.render.triangles,
           };
         }, 0);
       }
@@ -336,30 +449,57 @@ const SceneLifecycleHelper: React.FC<SceneLifecycleHelperProps> = ({
       if (cur) {
         cur.activeGeometries = gl.info.memory.geometries;
         cur.activeTextures = gl.info.memory.textures;
+        cur.drawCalls = gl.info.render.calls;
+        cur.triangles = gl.info.render.triangles;
       }
     }
+
+    const controls = controlsRef.current;
+    if (!controls) return;
+
     if (onCancelTransitionRef.current) {
       transitionRef.current.active = false;
+    }
+
+    const tr = transitionRef.current;
+    if (tr.active) {
+      const alpha =
+        1 - Math.exp(-SCENE_THEME.camera.easeSpeed * Math.min(delta, 0.1));
+      camera.position.lerp(tr.desiredPos, alpha);
+      controls.target.lerp(tr.desiredTarget, alpha);
+      controls.update();
+
+      if (
+        camera.position.distanceTo(tr.desiredPos) < 0.03 &&
+        controls.target.distanceTo(tr.desiredTarget) < 0.03
+      ) {
+        camera.position.copy(tr.desiredPos);
+        controls.target.copy(tr.desiredTarget);
+        controls.update();
+        tr.active = false;
+      } else {
+        invalidate();
+      }
       return;
     }
-    const tr = transitionRef.current;
-    if (!tr.active || !controlsRef.current) return;
 
-    const alpha = 1 - Math.exp(-SCENE_THEME.camera.easeSpeed * Math.min(delta, 0.1));
-    camera.position.lerp(tr.desiredPos, alpha);
-    controlsRef.current.target.lerp(tr.desiredTarget, alpha);
-    controlsRef.current.update();
-
-    if (
-      camera.position.distanceTo(tr.desiredPos) < 0.03 &&
-      controlsRef.current.target.distanceTo(tr.desiredTarget) < 0.03
-    ) {
-      camera.position.copy(tr.desiredPos);
-      controlsRef.current.target.copy(tr.desiredTarget);
-      controlsRef.current.update();
-      tr.active = false;
-    } else {
-      invalidate();
+    // Gentle +/- 15 deg horizontal sweep around default camera when idle and Auto-rotate enabled
+    if (autoRotateActive && selectedTarget === null) {
+      sweepPhaseRef.current +=
+        Math.min(delta, 0.15) * SCENE_THEME.motion.autoRotateSweepFreqRadPerS;
+      const az =
+        fittedCamera.defaultAzimuthRad +
+        Math.sin(sweepPhaseRef.current) * SCENE_THEME.motion.autoRotateSweepRad;
+      const polar = fittedCamera.defaultPolarRad;
+      const r = fittedCamera.distance;
+      const [tx, ty, tz] = fittedCamera.target;
+      camera.position.set(
+        tx + r * Math.sin(polar) * Math.sin(az),
+        ty + r * Math.cos(polar),
+        tz + r * Math.sin(polar) * Math.cos(az)
+      );
+      controls.target.set(tx, ty, tz);
+      controls.update();
     }
   });
 
@@ -377,7 +517,10 @@ interface PlantSceneContentProps extends Plant3DProps {
   hoveredId: string | null;
   autoRotateActive: boolean;
   hasFreshFrame: boolean;
+  prefersReducedMotion: boolean;
   forkEntries: readonly ForkEntry[];
+  reportEntries: readonly ModelSpecEntry[] | null;
+  userOrbitedRef: React.MutableRefObject<boolean>;
   onHoverChange: (id: string | null) => void;
   onSelectAsset: (id: AssetId) => void;
   onSelectGhost: (key: string) => void;
@@ -385,18 +528,15 @@ interface PlantSceneContentProps extends Plant3DProps {
   onUserInteraction: () => void;
   onModelsReady: () => void;
   onGlbFallback: () => void;
-  onActivePulsesChange: (count: number) => void;
   cancelTransitionRef: React.MutableRefObject<boolean>;
 }
 
 const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
   snapshot,
-  summary,
   frames,
   overallTrustStatus,
   sensorHealth,
   activeGateResult,
-  runResponse,
   progress,
   running = false,
   isPaused,
@@ -409,7 +549,10 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
   hoveredId,
   autoRotateActive,
   hasFreshFrame,
+  prefersReducedMotion,
   forkEntries,
+  reportEntries,
+  userOrbitedRef,
   onHoverChange,
   onSelectAsset,
   onSelectGhost,
@@ -417,10 +560,39 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
   onUserInteraction,
   onModelsReady,
   onGlbFallback,
-  onActivePulsesChange,
   cancelTransitionRef,
 }) => {
   const { invalidate } = useThree();
+
+  const [lineLayout, setLineLayout] = useState<ProductionLineLayout>(() =>
+    computeProductionLineLayout(FALLBACK_MACHINE_SIZES)
+  );
+  const [prs1GhostGeo, setPrs1GhostGeo] = useState<THREE.BufferGeometry | null>(
+    null
+  );
+  const [cnvBeltMetrics, setCnvBeltMetrics] = useState<CnvBeltMetrics>({
+    beltTopY: 0.96,
+    beltSpanX: 2.55,
+    beltCenterOffsetX: 0,
+  });
+
+  const handleLayoutComputed = useCallback(
+    (
+      nextLayout: ProductionLineLayout,
+      nextGhostGeo: THREE.BufferGeometry | null,
+      nextBeltMetrics: CnvBeltMetrics | null
+    ) => {
+      setLineLayout(nextLayout);
+      if (nextGhostGeo) {
+        setPrs1GhostGeo(nextGhostGeo);
+      }
+      if (nextBeltMetrics) {
+        setCnvBeltMetrics(nextBeltMetrics);
+      }
+    },
+    []
+  );
+
   const cnc = frames.CNC1;
   const prs = frames.PRS1;
   const cnv = frames.CNV1;
@@ -429,36 +601,38 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
   const tempLimitC = resolveTemperatureLimitC(activeGateResult);
   const buf1 = prs?.queue_length ?? snapshot?.buffer_cnc_to_prs ?? 0;
   const buf2 = cnv?.queue_length ?? snapshot?.buffer_prs_to_cnv ?? 0;
+  const chillerOn = snapshot?.chiller_on ?? true;
   const tariffTier =
     prs?.tariff_tier || cnc?.tariff_tier || cnv?.tariff_tier || "mid";
-  const peakShockActive = Boolean(summary?.peak_tariff_active);
 
-  const buf1BoxCount = queueToUnitCount(
+  const buf1CubeCount = queueToUnitCount(
     buf1,
     BUFFER_CNC_TO_PRS_CAPACITY,
-    MAX_QUEUE_BOXES
+    BUFFER_CNC_TO_PRS_CAPACITY
   );
-  const buf2BoxCount = queueToUnitCount(
+  const buf2CubeCount = queueToUnitCount(
     buf2,
     BUFFER_PRS_TO_CNV_CAPACITY,
-    MAX_QUEUE_BOXES
-  );
-
-  const prs1Pulsing = shouldPulse(
-    buf1,
-    BUFFER_CNC_TO_PRS_CAPACITY,
-    BUFFER_PULSE_THRESHOLD
-  );
-  const cnv1Pulsing = shouldPulse(
-    buf2,
-    BUFFER_PRS_TO_CNV_CAPACITY,
-    BUFFER_PULSE_THRESHOLD
+    BUFFER_PRS_TO_CNV_CAPACITY
   );
 
   const ringColor = trustToRingColor(overallTrustStatus);
   const tariffColor = tariffTierToColor(tariffTier);
 
-  const beltSpeed = computeBeltSpeed(cnv?.rpm_multiplier, hasFreshFrame);
+  const cnvOpState = deriveMachineOperationalState({
+    hasFrame: Boolean(cnv) && hasFreshFrame,
+    rpmMultiplier: cnv?.rpm_multiplier,
+    temperature: cnv?.temperature,
+    vibration: cnv?.vibration,
+    powerKw: cnv?.power_kw,
+    snapshotRunning: snapshot?.assets.CNV1?.running,
+    underMaintenance: snapshot?.assets.CNV1?.under_maintenance,
+    underRepair: snapshot?.assets.CNV1?.under_repair,
+  });
+  const beltSpeed = computeBeltSpeed(
+    cnv?.rpm_multiplier,
+    hasFreshFrame && cnvOpState === "running"
+  );
 
   const faultByAsset = useMemo<Record<AssetId, boolean>>(() => {
     const checkAsset = (assetId: AssetId, frame: TelemetryFrame | undefined) => {
@@ -480,113 +654,62 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
     };
   }, [cnc, prs, cnv, chl, sensorHealth]);
 
-  // Pooled geometry & materials guarded against StrictMode double-mount
-  const sharedMountedRef = useRef(false);
-  const sharedBundleRef = useRef<SharedPlantResources | null>(null);
-  if (!sharedBundleRef.current || sharedBundleRef.current.disposed) {
-    sharedBundleRef.current = createSharedPlantResources();
-  }
-  const sharedBundle = sharedBundleRef.current;
+  // Single instanced cube mesh for Bay 1, Bay 2, and CNV1 belt stream (1 draw call)
+  const instancedCubesRef = useRef<THREE.InstancedMesh | null>(null);
+  const sharedUnitCubeGeo = useMemo(
+    () => new THREE.BoxGeometry(0.16, 0.16, 0.16),
+    []
+  );
+  const sharedUnitCubeMat = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: SCENE_THEME.utility.unitBox,
+        emissive: SCENE_THEME.utility.unitBoxEmissive,
+        emissiveIntensity: 0.35,
+        roughness: 0.38,
+        metalness: 0.24,
+      }),
+    []
+  );
+  const chevronGeo = useMemo(() => createSharedChevronGeometry(), []);
 
   useEffect(() => {
-    sharedMountedRef.current = true;
-    const bundle = sharedBundle;
     return () => {
-      sharedMountedRef.current = false;
-      queueMicrotask(() => {
-        if (!sharedMountedRef.current && !bundle.disposed) {
-          bundle.disposed = true;
-          bundle.unitGeo.dispose();
-          bundle.unitMat.dispose();
-          bundle.wearGeo.dispose();
-          bundle.wearMat.dispose();
-          bundle.pulseGeo.dispose();
-          bundle.pulseMat.dispose();
-          if (sharedBundleRef.current === bundle) {
-            sharedBundleRef.current = null;
-          }
-        }
-      });
+      sharedUnitCubeGeo.dispose();
+      sharedUnitCubeMat.dispose();
+      chevronGeo.dispose();
     };
-  }, [sharedBundle]);
+  }, [sharedUnitCubeGeo, sharedUnitCubeMat, chevronGeo]);
 
-  // Spawn 1 telemetry pulse per received frame per asset toward Twin node (max 8 pooled)
-  const pulsesRef = useRef<TelemetryPulsePacket[]>([]);
-  const pulseIdCounterRef = useRef(1);
-  const lastSeenFrameTicksRef = useRef<Partial<Record<AssetId, number>>>({});
-  const lastReportedPulseCountRef = useRef(0);
+  // Rounded-rectangle trust ring geometry rebuilt cleanly when layout bounds stabilize
+  const ringWidth = lineLayout.totalLengthM + LINE_STAGE_LAYOUT.trustRingPaddingX * 2;
+  const ringDepth = lineLayout.maxDepthM + LINE_STAGE_LAYOUT.trustRingPaddingZ * 2;
+  const trustRingGeo = useMemo(
+    () => createRoundedRectRingGeometry(ringWidth, ringDepth, 0.72, 0.11),
+    [ringWidth, ringDepth]
+  );
 
   useEffect(() => {
-    const now = performance.now();
-    let spawned = false;
-    for (const id of ASSET_ORDER) {
-      const f = frames[id];
-      if (!f) continue;
-      if (lastSeenFrameTicksRef.current[id] !== f.tick) {
-        lastSeenFrameTicksRef.current[id] = f.tick;
-        const meta = ASSET_IDENTITY[id];
-        const nextId = pulseIdCounterRef.current;
-        pulseIdCounterRef.current += 1;
-        pulsesRef.current = enqueuePulsePacket(
-          pulsesRef.current,
-          {
-            id: nextId,
-            source: [
-              meta.position[0] + meta.beaconOffset[0],
-              meta.position[1] + meta.beaconOffset[1],
-              meta.position[2] + meta.beaconOffset[2],
-            ],
-            startedAtMs: now,
-            colorHex: meta.color,
-          },
-          SCENE_THEME.motion.maxLivePulses
-        );
-        spawned = true;
-      }
-    }
-    if (spawned) {
-      const cnt = pulsesRef.current.length;
-      if (cnt !== lastReportedPulseCountRef.current) {
-        lastReportedPulseCountRef.current = cnt;
-        onActivePulsesChange(cnt);
-      }
-      if (!isPaused) {
-        invalidate();
-      }
-    }
-  }, [frames, isPaused, invalidate, onActivePulsesChange]);
+    return () => {
+      trustRingGeo.dispose();
+    };
+  }, [trustRingGeo]);
 
-  // Trigger demand invalidate when state props change
-  useEffect(() => {
-    if (!isPaused) {
-      invalidate();
-    }
-  }, [
-    isPaused,
-    frames,
-    snapshot,
-    summary,
-    overallTrustStatus,
-    sensorHealth,
-    activeGateResult,
-    runResponse,
-    progress,
-    running,
-    selectedTarget,
-    invalidate,
-  ]);
+  const dummyMatrix = useMemo(() => new THREE.Object3D(), []);
+  const conveyorOffsetRef = useRef(0);
+  const pipeMat1Ref = useRef<THREE.MeshStandardMaterial | null>(null);
+  const pipeMat2Ref = useRef<THREE.MeshStandardMaterial | null>(null);
 
-  // Consolidate active animations (belt motion, buffer pulse, active telemetry pulses,
-  // autoRotate) onto a single <= 30 Hz ticker only when motion is actually active and visible.
-  const hasPulses = hasFreshFrame && pulsesRef.current.length > 0;
+  const chlRunning = Boolean(chillerOn && hasFreshFrame);
   const anyMotionActive =
     !isPaused &&
+    !prefersReducedMotion &&
     (autoRotateActive ||
-      (beltSpeed > 0 && buf2BoxCount > 0) ||
-      prs1Pulsing ||
-      cnv1Pulsing ||
-      hasPulses);
+      beltSpeed > 0 ||
+      hasFreshFrame ||
+      chlRunning);
 
+  // Cap animated invalidate loop strictly at <= 30 Hz when any motion is active
   useEffect(() => {
     if (!anyMotionActive || typeof window === "undefined") {
       return;
@@ -600,209 +723,152 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
     };
   }, [anyMotionActive, invalidate]);
 
-  const bufferPulseGroup1Ref = useRef<THREE.Group | null>(null);
-  const bufferPulseGroup2Ref = useRef<THREE.Group | null>(null);
-  const conveyorMeshRefs = useRef<(THREE.Mesh | null)[]>([]);
-  const pulseMeshRefs = useRef<(THREE.Mesh | null)[]>([]);
-  const conveyorOffsetRef = useRef(0);
+  useEffect(() => {
+    if (!isPaused) {
+      invalidate();
+    }
+  }, [
+    isPaused,
+    frames,
+    snapshot,
+    overallTrustStatus,
+    activeGateResult,
+    forkEntries,
+    selectedTarget,
+    progress,
+    running,
+    invalidate,
+  ]);
 
   useFrame((_state, delta) => {
-    const now = performance.now();
-    const safeDelta = Math.min(delta, 0.25);
+    const safeDelta = Math.min(delta, 0.15);
+    const nowSec = performance.now() / 1000;
 
-    if (bufferPulseGroup1Ref.current) {
-      const s = prs1Pulsing ? 1 + Math.sin((now / 1000) * 6) * 0.05 : 1;
-      bufferPulseGroup1Ref.current.scale.set(s, s, s);
+    // Update coolant pipe pulse when chiller is on
+    const pipePulse =
+      chlRunning && !prefersReducedMotion
+        ? 0.25 + 0.35 * (0.5 + 0.5 * Math.sin(nowSec * 3.8))
+        : chlRunning
+          ? 0.3
+          : 0.04;
+    if (pipeMat1Ref.current) {
+      pipeMat1Ref.current.emissiveIntensity = pipePulse;
     }
-    if (bufferPulseGroup2Ref.current) {
-      const s = cnv1Pulsing ? 1 + Math.sin((now / 1000) * 6) * 0.05 : 1;
-      bufferPulseGroup2Ref.current.scale.set(s, s, s);
+    if (pipeMat2Ref.current) {
+      pipeMat2Ref.current.emissiveIntensity = pipePulse;
     }
 
-    // Conveyor belt unit movement strictly driven by CNV1 rpm_multiplier & fresh telemetry
-    if (beltSpeed > 0 && buf2BoxCount > 0) {
+    // Update InstancedMesh (Bay 1 cubes 0..19, Bay 2 cubes 20..39, CNV1 belt cubes 40..45)
+    const inst = instancedCubesRef.current;
+    if (!inst) return;
+
+    const placeBayCube = (
+      instanceIdx: number,
+      bayCenterX: number,
+      slotIdx: number,
+      visible: boolean
+    ) => {
+      if (!visible) {
+        dummyMatrix.position.set(0, -10, 0);
+        dummyMatrix.scale.set(0, 0, 0);
+      } else {
+        const col = slotIdx % 5;
+        const row = Math.floor(slotIdx / 5) % 2;
+        const layer = Math.floor(slotIdx / 10);
+        dummyMatrix.position.set(
+          bayCenterX - 0.44 + col * 0.22,
+          0.14 + layer * 0.19,
+          -0.16 + row * 0.32
+        );
+        dummyMatrix.scale.set(1, 1, 1);
+      }
+      dummyMatrix.updateMatrix();
+      inst.setMatrixAt(instanceIdx, dummyMatrix.matrix);
+    };
+
+    for (let i = 0; i < MAX_BAY_CUBES; i += 1) {
+      placeBayCube(i, lineLayout.bay1X, i, i < buf1CubeCount);
+      placeBayCube(MAX_BAY_CUBES + i, lineLayout.bay2X, i, i < buf2CubeCount);
+    }
+
+    const beltSpan = cnvBeltMetrics.beltSpanX;
+    if (beltSpeed > 0 && !prefersReducedMotion) {
       conveyorOffsetRef.current =
         (conveyorOffsetRef.current +
-          safeDelta * beltSpeed * SCENE_THEME.motion.beltBaseSpeed) %
-        SCENE_THEME.motion.beltSpan;
+          safeDelta * beltSpeed * SCENE_THEME.motion.cnvBeltBaseSpeedMps) %
+        beltSpan;
     }
-    const beltStartX = ASSET_IDENTITY.CNV1.position[0] - SCENE_THEME.motion.beltSpan / 2;
-    for (let i = 0; i < MAX_QUEUE_BOXES; i += 1) {
-      const boxMesh = conveyorMeshRefs.current[i];
-      if (!boxMesh) continue;
-      if (i < buf2BoxCount) {
-        boxMesh.visible = true;
-        const offset =
-          ((i / MAX_QUEUE_BOXES) * SCENE_THEME.motion.beltSpan +
-            conveyorOffsetRef.current) %
-          SCENE_THEME.motion.beltSpan;
-        boxMesh.position.set(beltStartX + offset, 0.94, 0);
+    const beltStartX =
+      lineLayout.centers.CNV1 + cnvBeltMetrics.beltCenterOffsetX - beltSpan / 2;
+    const beltCubeY = cnvBeltMetrics.beltTopY + 0.085;
+    const beltCubesCount = SCENE_THEME.motion.cnvBeltCubesCount;
+    const showBeltStream = cnvOpState === "running" && hasFreshFrame;
+
+    for (let i = 0; i < beltCubesCount; i += 1) {
+      const idx = MAX_BAY_CUBES * 2 + i;
+      if (!showBeltStream) {
+        dummyMatrix.position.set(0, -10, 0);
+        dummyMatrix.scale.set(0, 0, 0);
       } else {
-        boxMesh.visible = false;
+        const u =
+          ((i / beltCubesCount) * beltSpan + conveyorOffsetRef.current) %
+          beltSpan;
+        dummyMatrix.position.set(beltStartX + u, beltCubeY, 0);
+        dummyMatrix.scale.set(1, 1, 1);
       }
+      dummyMatrix.updateMatrix();
+      inst.setMatrixAt(idx, dummyMatrix.matrix);
     }
 
-    // Update pooled telemetry pulses traveling toward Twin node
-    const travelMs = SCENE_THEME.motion.pulseTravelSeconds * 1000;
-    const remaining: TelemetryPulsePacket[] = [];
-    const targetX = CELL_LAYOUT.twinNodePosition[0];
-    const targetY = CELL_LAYOUT.twinCoreHeight;
-    const targetZ = CELL_LAYOUT.twinNodePosition[2];
-
-    for (const pkt of pulsesRef.current) {
-      const u = (now - pkt.startedAtMs) / travelMs;
-      if (u < 1) {
-        remaining.push(pkt);
-      }
-    }
-    pulsesRef.current = remaining;
-    if (remaining.length !== lastReportedPulseCountRef.current) {
-      lastReportedPulseCountRef.current = remaining.length;
-      onActivePulsesChange(remaining.length);
-    }
-
-    for (let i = 0; i < SCENE_THEME.motion.maxLivePulses; i += 1) {
-      const mesh = pulseMeshRefs.current[i];
-      if (!mesh) continue;
-      const pkt = remaining[i];
-      if (!pkt) {
-        mesh.visible = false;
-      } else {
-        const u = Math.min(1, Math.max(0, (now - pkt.startedAtMs) / travelMs));
-        const arcY = Math.sin(u * Math.PI) * 0.65;
-        mesh.visible = true;
-        mesh.position.set(
-          pkt.source[0] + (targetX - pkt.source[0]) * u,
-          pkt.source[1] + (targetY - pkt.source[1]) * u + arcY,
-          pkt.source[2] + (targetZ - pkt.source[2]) * u
-        );
-      }
-    }
+    inst.instanceMatrix.needsUpdate = true;
   });
 
-  const isGoldenCached = Boolean(
-    runResponse?.degradation_applied.includes("cached_golden_result")
-  );
-  const isOfflineCached = Boolean(runResponse?.offline_cached);
+  const guideStartX = lineLayout.centers.CNC1;
+  const guideEndX = lineLayout.centers.CNV1;
+  const guideLen = Math.max(2, guideEndX - guideStartX);
+  const guideCenterX = (guideStartX + guideEndX) / 2;
+  const guideZ = SCENE_THEME.motion.floorGuideZ;
+  const chevronXs = [
+    lineLayout.bay1X,
+    (lineLayout.bay1X + lineLayout.bay2X) / 2,
+    lineLayout.bay2X,
+  ];
 
-  const renderWearBar = (id: AssetId, wearVal: number | undefined) => {
-    const meta = ASSET_IDENTITY[id];
-    const h = Math.max(
-      0.04,
-      wearToBarHeight(wearVal ?? 0, WEAR_MIN, WEAR_MAX) * 1.5
-    );
-    return (
-      <group
-        position={[
-          meta.position[0] + meta.wearOffset[0],
-          0,
-          meta.position[2] + meta.wearOffset[2],
-        ]}
-      >
-        <mesh position={[0, 0.75, 0]}>
-          <boxGeometry args={[0.15, 1.5, 0.15]} />
-          <meshStandardMaterial color={SCENE_THEME.utility.wearTrack} />
-        </mesh>
-        <mesh
-          geometry={sharedBundle.wearGeo}
-          material={sharedBundle.wearMat}
-          position={[0, h / 2, 0]}
-          scale={[1, h, 1]}
-        />
-      </group>
-    );
-  };
+  // Two rear floor coolant pipes from CHL1 to PRS1 and to CNC1
+  const chlX = lineLayout.centers.CHL1;
+  const prsX = lineLayout.centers.PRS1;
+  const cncX = lineLayout.centers.CNC1;
+  const pipe1Z = SCENE_THEME.motion.coolantPipeZ1;
+  const pipe2Z = SCENE_THEME.motion.coolantPipeZ2;
+  const pipe1Len = Math.max(1, chlX - prsX);
+  const pipe2Len = Math.max(1, chlX - cncX);
 
-  const renderMachineLabel = (
-    id: AssetId,
-    frame: TelemetryFrame | undefined,
-    faultActive: boolean
-  ) => {
-    const meta = ASSET_IDENTITY[id];
-    const colorHex = tempToColor(frame?.temperature, tempLimitC);
-    const isSelected = selectedTarget?.kind === "asset" && selectedTarget.id === id;
-    const offset = meta.labelOffset ?? ([0, meta.labelY, 0] as const);
-    return (
-      <Html
-        position={[
-          meta.position[0] + offset[0],
-          meta.position[1] + offset[1],
-          meta.position[2] + offset[2],
-        ]}
-        center
-        portal={htmlPortalRef}
-        zIndexRange={[3, 0]}
-      >
-        <div
-          className={`plant3d-label ${isSelected ? "selected" : ""}`}
-          style={{ borderColor: meta.color }}
-          data-testid={`plant3d-label-${id}`}
-          data-temp-color={colorHex}
-        >
-          <div className="plant3d-label-title">
-            <span>
-              {id} · Temp: {fmtVal(frame?.temperature, 1)} °C
-            </span>
-            {faultActive && (
-              <span
-                className="plant3d-label-fault"
-                data-testid={`plant3d-fault-${id}`}
-              >
-                FAULT
-              </span>
-            )}
-          </div>
-          <div className="plant3d-label-meta">
-            Power: {fmtVal(frame?.power_kw, 1)} kW
-          </div>
-        </div>
-      </Html>
-    );
-  };
-
-  const renderBufferTray = (
-    x: number,
-    count: number,
-    groupRef: React.RefObject<THREE.Group | null>
-  ) => (
-    <group ref={groupRef} position={[x, 0, 0]}>
-      <mesh position={[0, 0.05, 0]}>
-        <boxGeometry args={[1.05, 0.1, 0.95]} />
+  const renderOpenBayTray = (x: number, key: string) => (
+    <group key={key} position={[x, 0, 0]}>
+      <mesh position={[0, 0.03, 0]} raycast={NOOP_RAYCAST}>
+        <boxGeometry args={[1.28, 0.06, 0.86]} />
         <meshStandardMaterial color={SCENE_THEME.utility.trayBase} />
       </mesh>
-      <mesh position={[0, 0.16, -0.44]}>
-        <boxGeometry args={[1.05, 0.14, 0.06]} />
+      <mesh position={[0, 0.085, -0.4]} raycast={NOOP_RAYCAST}>
+        <boxGeometry args={[1.28, 0.05, 0.05]} />
         <meshStandardMaterial color={SCENE_THEME.utility.trayRail} />
       </mesh>
-      <mesh position={[0, 0.16, 0.44]}>
-        <boxGeometry args={[1.05, 0.14, 0.06]} />
+      <mesh position={[0, 0.085, 0.4]} raycast={NOOP_RAYCAST}>
+        <boxGeometry args={[1.28, 0.05, 0.05]} />
         <meshStandardMaterial color={SCENE_THEME.utility.trayRail} />
       </mesh>
-      <mesh position={[-0.49, 0.16, 0]}>
-        <boxGeometry args={[0.06, 0.14, 0.84]} />
-        <meshStandardMaterial color={SCENE_THEME.utility.trayRail} />
-      </mesh>
-      {Array.from({ length: MAX_QUEUE_BOXES }, (_, idx) => {
-        const col = idx % 3;
-        const row = Math.floor(idx / 3) % 2;
-        const layer = Math.floor(idx / 6);
-        return (
-          <mesh
-            key={idx}
-            geometry={sharedBundle.unitGeo}
-            material={sharedBundle.unitMat}
-            visible={idx < count}
-            position={[-0.26 + col * 0.26, 0.2 + layer * 0.2, -0.14 + row * 0.28]}
-          />
-        );
-      })}
     </group>
   );
 
   const cellProps = {
     frames,
+    snapshotAssets: snapshot?.assets,
+    chillerOn,
+    hasFreshFrame,
+    prefersReducedMotion,
     tempLimitC,
     faultByAsset,
+    layout: lineLayout,
     hoveredId,
     selectedTarget,
     onHoverChange,
@@ -818,7 +884,7 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
         args={[SCENE_THEME.fogColor, SCENE_THEME.fogNear, SCENE_THEME.fogFar]}
       />
 
-      {/* Three-light industrial rig (no shadows, no env presets) */}
+      {/* Three-light rig (no shadows, no env presets) */}
       <hemisphereLight
         args={[
           SCENE_THEME.lights.hemisphere.sky,
@@ -852,14 +918,13 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
           SCENE_THEME.camera.defaultTarget[1],
           SCENE_THEME.camera.defaultTarget[2],
         ]}
-        minDistance={SCENE_THEME.camera.minDistance}
-        maxDistance={SCENE_THEME.camera.maxDistance}
         minPolarAngle={SCENE_THEME.camera.minPolarAngle}
         maxPolarAngle={SCENE_THEME.camera.maxPolarAngle}
-        autoRotate={autoRotateActive}
-        autoRotateSpeed={SCENE_THEME.motion.autoRotateSpeed}
+        minDistance={SCENE_THEME.camera.minDistance}
+        maxDistance={SCENE_THEME.camera.maxDistance}
         onStart={() => {
           cancelTransitionRef.current = true;
+          userOrbitedRef.current = true;
           onUserInteraction();
         }}
         onChange={() => invalidate()}
@@ -867,15 +932,19 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
 
       <SceneLifecycleHelper
         controlsRef={controlsRef}
+        layout={lineLayout}
         resetCounter={resetCounter}
         isPaused={isPaused}
         modelsReadyRef={modelsReadyRef}
         selectedTarget={selectedTarget}
         forkEntries={forkEntries}
+        autoRotateActive={autoRotateActive}
+        hasForks={forkEntries.length > 0}
+        userOrbitedRef={userOrbitedRef}
         onCancelTransitionRef={cancelTransitionRef}
       />
 
-      {/* Control-room floor & grid (clicking floor deselects) */}
+      {/* Dark industrial floor & grid (clicking floor closes inspector) */}
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
         position={[0, 0, 0]}
@@ -888,8 +957,8 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
         <planeGeometry args={[SCENE_THEME.floorSize[0], SCENE_THEME.floorSize[1]]} />
         <meshStandardMaterial
           color={SCENE_THEME.floorColor}
-          roughness={0.85}
-          metalness={0.1}
+          roughness={0.86}
+          metalness={0.08}
         />
       </mesh>
       <gridHelper
@@ -902,58 +971,107 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
         position={[0, 0.005, 0]}
       />
 
-      {/* Overall trust ring */}
+      {/* Rounded-rectangle trust ring framing the entire single line */}
       <mesh
-        position={[
-          CELL_LAYOUT.trustRingCenter[0],
-          CELL_LAYOUT.trustRingCenter[1],
-          CELL_LAYOUT.trustRingCenter[2],
-        ]}
+        geometry={trustRingGeo}
+        position={[0, 0.018, 0.15]}
+        raycast={NOOP_RAYCAST}
       >
-        <cylinderGeometry
-          args={[
-            CELL_LAYOUT.trustRingRadius,
-            CELL_LAYOUT.trustRingRadius,
-            0.08,
-            64,
-            1,
-            true,
-          ]}
-        />
-        <meshStandardMaterial color={ringColor} side={THREE.DoubleSide} />
+        <meshBasicMaterial color={ringColor} side={THREE.DoubleSide} />
       </mesh>
 
-      {/* Tariff tier strip & tag */}
-      <group
-        position={[
-          CELL_LAYOUT.tariffStripCenter[0],
-          CELL_LAYOUT.tariffStripCenter[1],
-          CELL_LAYOUT.tariffStripCenter[2],
-        ]}
+      {/* Tariff tier strip along the front floor edge (no floor text) */}
+      <mesh
+        position={[0, 0.025, LINE_STAGE_LAYOUT.tariffStripZ]}
+        raycast={NOOP_RAYCAST}
       >
-        <mesh>
-          <boxGeometry
-            args={[
-              CELL_LAYOUT.tariffStripSize[0],
-              CELL_LAYOUT.tariffStripSize[1],
-              CELL_LAYOUT.tariffStripSize[2],
-            ]}
-          />
-          <meshStandardMaterial color={tariffColor} />
-        </mesh>
-        <Html position={[0, 0.35, 0]} center portal={htmlPortalRef} zIndexRange={[3, 0]}>
-          <div
-            className="plant3d-tariff-tag"
-            data-testid="plant3d-tariff-label"
-            data-tariff-color={tariffColor}
-          >
-            Tariff: {tariffTier}
-            {peakShockActive ? " (PEAK TARIFF SHOCK)" : ""}
-          </div>
-        </Html>
-      </group>
+        <boxGeometry
+          args={[
+            lineLayout.totalLengthM + 1.0,
+            LINE_STAGE_LAYOUT.tariffStripHeight,
+            LINE_STAGE_LAYOUT.tariffStripDepth,
+          ]}
+        />
+        <meshStandardMaterial color={tariffColor} />
+      </mesh>
 
-      {/* Bundled GLB cell machines with automatic primitive fallback */}
+      {/* Flow guide line + 3 directional chevrons CNC1 -> PRS1 -> CNV1 */}
+      <mesh
+        position={[guideCenterX, 0.014, guideZ]}
+        raycast={NOOP_RAYCAST}
+      >
+        <boxGeometry args={[guideLen, 0.01, 0.05]} />
+        <meshBasicMaterial color={SCENE_THEME.utility.flowGuide} />
+      </mesh>
+      {chevronXs.map((cx, idx) => (
+        <mesh
+          key={`chevron-${idx}`}
+          geometry={chevronGeo}
+          position={[cx, 0.02, guideZ]}
+          raycast={NOOP_RAYCAST}
+        >
+          <meshBasicMaterial
+            color={SCENE_THEME.utility.flowGuide}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      ))}
+
+      {/* Two rear coolant pipes: CHL1 -> PRS1 and CHL1 -> CNC1 */}
+      <mesh
+        position={[(chlX + prsX) / 2, 0.055, pipe1Z]}
+        raycast={NOOP_RAYCAST}
+      >
+        <boxGeometry args={[pipe1Len, 0.075, 0.075]} />
+        <meshStandardMaterial
+          ref={pipeMat1Ref}
+          color={
+            chlRunning
+              ? SCENE_THEME.utility.pipeCoolant
+              : SCENE_THEME.utility.pipeCoolantOff
+          }
+          emissive={
+            chlRunning
+              ? SCENE_THEME.utility.pipeCoolant
+              : SCENE_THEME.utility.pipeCoolantOff
+          }
+          emissiveIntensity={chlRunning ? 0.4 : 0.04}
+        />
+      </mesh>
+      <mesh
+        position={[(chlX + cncX) / 2, 0.055, pipe2Z]}
+        raycast={NOOP_RAYCAST}
+      >
+        <boxGeometry args={[pipe2Len, 0.075, 0.075]} />
+        <meshStandardMaterial
+          ref={pipeMat2Ref}
+          color={
+            chlRunning
+              ? SCENE_THEME.utility.pipeCoolant
+              : SCENE_THEME.utility.pipeCoolantOff
+          }
+          emissive={
+            chlRunning
+              ? SCENE_THEME.utility.pipeCoolant
+              : SCENE_THEME.utility.pipeCoolantOff
+          }
+          emissiveIntensity={chlRunning ? 0.4 : 0.04}
+        />
+      </mesh>
+
+      {/* Low open buffer bays */}
+      {renderOpenBayTray(lineLayout.bay1X, "bay1")}
+      {renderOpenBayTray(lineLayout.bay2X, "bay2")}
+
+      {/* Single shared instanced mesh for Bay 1, Bay 2, and CNV1 belt cubes */}
+      <instancedMesh
+        ref={instancedCubesRef}
+        args={[sharedUnitCubeGeo, sharedUnitCubeMat, TOTAL_INSTANCED_CUBES]}
+        frustumCulled={false}
+        raycast={NOOP_RAYCAST}
+      />
+
+      {/* Bundled Step 15 GLBs in single X row, with primitive fallback */}
       <GlbErrorBoundary
         onErrorFallback={onGlbFallback}
         fallback={<PrimitiveCellMachines {...cellProps} />}
@@ -962,132 +1080,71 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
           {usingPrimitiveFallback ? (
             <PrimitiveCellMachines {...cellProps} />
           ) : (
-            <GlbCellMachines {...cellProps} onGlbFallback={onGlbFallback} />
+            <GlbCellMachines
+              {...cellProps}
+              reportEntries={reportEntries}
+              onLayoutComputed={handleLayoutComputed}
+              onGlbFallback={onGlbFallback}
+            />
           )}
         </React.Suspense>
       </GlbErrorBoundary>
 
-      {/* Coolant floor pipes between CHL1, CNC1, and PRS1 */}
-      <mesh position={[-3.15, 0.14, 1.45]} rotation={[0, -0.7, 0]}>
-        <boxGeometry args={[0.1, 0.1, 3.3]} />
-        <meshStandardMaterial color={SCENE_THEME.utility.pipeCoolant} />
-      </mesh>
-      <mesh position={[-0.95, 0.14, 1.45]} rotation={[0, 0.62, 0]}>
-        <boxGeometry args={[0.1, 0.1, 3.2]} />
-        <meshStandardMaterial color={SCENE_THEME.utility.pipeCoolant} />
-      </mesh>
+      {/* Clean-by-default machine name pills ONLY anchored above each machine */}
+      {ASSET_ORDER.map((id) => {
+        const dims = lineLayout.sizes[id];
+        const meta = ASSET_IDENTITY[id];
+        const xCenter = lineLayout.centers[id];
+        const frame = frames[id];
+        const tempHex = tempToColor(frame?.temperature, tempLimitC);
+        const isSelected =
+          selectedTarget?.kind === "asset" && selectedTarget.id === id;
 
-      {/* Buffers 1 & 2 */}
-      {renderBufferTray(CELL_LAYOUT.buf1X, buf1BoxCount, bufferPulseGroup1Ref)}
-      {renderBufferTray(CELL_LAYOUT.buf2X, buf2BoxCount, bufferPulseGroup2Ref)}
+        return (
+          <Html
+            key={`lbl-${id}`}
+            position={[xCenter, dims.height + meta.labelPaddingAboveBox, 0]}
+            center
+            portal={htmlPortalRef}
+            zIndexRange={[3, 0]}
+          >
+            <div
+              className={`plant3d-label ${isSelected ? "selected" : ""}`}
+              style={{ borderColor: meta.color }}
+              data-testid={`plant3d-label-${id}`}
+              data-temp-color={tempHex}
+            >
+              {id}
+            </div>
+          </Html>
+        );
+      })}
 
-      {/* Pre-allocated conveyor unit boxes above CNV1 */}
-      {Array.from({ length: MAX_QUEUE_BOXES }, (_, idx) => (
-        <mesh
-          key={idx}
-          ref={(el) => {
-            conveyorMeshRefs.current[idx] = el;
-          }}
-          geometry={sharedBundle.unitGeo}
-          material={sharedBundle.unitMat}
-          visible={false}
-          position={[ASSET_IDENTITY.CNV1.position[0] - 1.0, 0.94, 0]}
-        />
-      ))}
-
-      {/* Wear bars & machine labels */}
-      {ASSET_ORDER.map((id) => (
-        <React.Fragment key={`meta-${id}`}>
-          {renderWearBar(id, frames[id]?.wear_index)}
-          {renderMachineLabel(id, frames[id], faultByAsset[id])}
-        </React.Fragment>
-      ))}
-
-      {/* Twin target hub + pooled telemetry packet spheres (max 8 live) */}
-      <group
-        position={[
-          CELL_LAYOUT.twinNodePosition[0],
-          0,
-          CELL_LAYOUT.twinNodePosition[2],
-        ]}
-      >
-        <mesh position={[0, 0.72, 0]}>
-          <cylinderGeometry args={[0.18, 0.24, 1.44, 16]} />
-          <meshStandardMaterial color={SCENE_THEME.utility.twinNodeBody} />
-        </mesh>
-        <mesh position={[0, CELL_LAYOUT.twinCoreHeight, 0]}>
-          <octahedronGeometry args={[0.24, 0]} />
-          <meshStandardMaterial
-            color={SCENE_THEME.utility.twinNodeCore}
-            emissive={SCENE_THEME.utility.twinNodeCore}
-            emissiveIntensity={0.65}
-          />
-        </mesh>
-        <mesh
-          geometry={sharedBundle.pulseGeo}
-          material={sharedBundle.pulseMat}
-          position={[0, CELL_LAYOUT.twinCoreHeight + 0.3, 0]}
-          scale={[0.8, 0.8, 0.8]}
-        />
-        {/* Keep pooled unitGeo deterministically bound on frame 1 even when buffers start at 0 */}
-        <mesh
-          geometry={sharedBundle.unitGeo}
-          material={sharedBundle.unitMat}
-          position={[0, 0.25, 0]}
-          scale={[0.001, 0.001, 0.001]}
-        />
-        <Html
-          position={[0, CELL_LAYOUT.twinCoreHeight + 0.48, 0]}
-          center
-          portal={htmlPortalRef}
-          zIndexRange={[3, 0]}
-        >
-          <div className="plant3d-twin-tag">TWIN</div>
-        </Html>
-      </group>
-
-      {Array.from({ length: SCENE_THEME.motion.maxLivePulses }, (_, idx) => (
-        <mesh
-          key={`pulse-${idx}`}
-          ref={(el) => {
-            pulseMeshRefs.current[idx] = el;
-          }}
-          geometry={sharedBundle.pulseGeo}
-          material={sharedBundle.pulseMat}
-          visible={false}
-        />
-      ))}
-
-      {/* Fork view platform for scenario branch ghost presses (clickable to inspect) */}
+      {/* Translucent PRS1 GLB fork ghosts behind the row on a low platform */}
       {forkEntries.length > 0 && (
         <group
           position={[
-            CELL_LAYOUT.forkPlatformPosition[0],
-            CELL_LAYOUT.forkPlatformPosition[1],
-            CELL_LAYOUT.forkPlatformPosition[2],
+            LINE_STAGE_LAYOUT.forkPlatformPosition[0],
+            LINE_STAGE_LAYOUT.forkPlatformPosition[1],
+            LINE_STAGE_LAYOUT.forkPlatformPosition[2],
           ]}
         >
-          <mesh position={[0, 0.08, 0]}>
+          <mesh position={[0, 0.08, 0]} raycast={NOOP_RAYCAST}>
             <boxGeometry
               args={[
-                CELL_LAYOUT.forkPlatformSize[0],
-                CELL_LAYOUT.forkPlatformSize[1],
-                CELL_LAYOUT.forkPlatformSize[2],
+                LINE_STAGE_LAYOUT.forkPlatformSize[0],
+                LINE_STAGE_LAYOUT.forkPlatformSize[1],
+                LINE_STAGE_LAYOUT.forkPlatformSize[2],
               ]}
             />
             <meshStandardMaterial color={SCENE_THEME.utility.forkPlatform} />
           </mesh>
+
           {forkEntries.map((entry, idx) => {
             const startX =
-              -((forkEntries.length - 1) * CELL_LAYOUT.forkSpacing) / 2;
-            const ghostX = startX + idx * CELL_LAYOUT.forkSpacing;
+              -((forkEntries.length - 1) * LINE_STAGE_LAYOUT.forkSpacing) / 2;
+            const ghostX = startX + idx * LINE_STAGE_LAYOUT.forkSpacing;
             const ghostColor = verdictToColor(entry.branch.gate_result.status);
-            const onTimePct = (
-              entry.branch.sim_result.kpis.on_time_probability.value * 100
-            ).toFixed(1);
-            const breakdownPct = (
-              entry.branch.sim_result.kpis.breakdown_probability.value * 100
-            ).toFixed(1);
             const isSelected =
               selectedTarget?.kind === "ghost" &&
               selectedTarget.key === entry.key;
@@ -1109,54 +1166,73 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
                   onSelectGhost(entry.key);
                 }}
               >
-                <mesh position={[0, 0.65, 0]}>
-                  <boxGeometry args={[1.35, 1.3, 1.35]} />
-                  <meshStandardMaterial
-                    color={ghostColor}
-                    emissive={ghostColor}
-                    emissiveIntensity={isSelected ? 0.35 : 0.15}
-                    transparent
-                    opacity={isSelected ? 0.82 : 0.62}
-                  />
-                </mesh>
-                <mesh position={[0, 1.58, 0]}>
-                  <cylinderGeometry args={[0.35, 0.35, 0.56, 20]} />
-                  <meshStandardMaterial
-                    color={ghostColor}
-                    emissive={ghostColor}
-                    emissiveIntensity={isSelected ? 0.35 : 0.15}
-                    transparent
-                    opacity={isSelected ? 0.82 : 0.62}
-                  />
-                </mesh>
+                {prs1GhostGeo && !usingPrimitiveFallback ? (
+                  <mesh
+                    geometry={prs1GhostGeo}
+                    scale={[
+                      SCENE_THEME.utility.forkScale,
+                      SCENE_THEME.utility.forkScale,
+                      SCENE_THEME.utility.forkScale,
+                    ]}
+                  >
+                    <meshStandardMaterial
+                      color={ghostColor}
+                      emissive={ghostColor}
+                      emissiveIntensity={isSelected ? 0.38 : 0.16}
+                      transparent
+                      opacity={
+                        isSelected
+                          ? SCENE_THEME.utility.ghostSelectedOpacity
+                          : SCENE_THEME.utility.ghostOpacity
+                      }
+                      roughness={0.45}
+                    />
+                  </mesh>
+                ) : (
+                  <mesh position={[0, 1.0, 0]}>
+                    <boxGeometry args={[1.8, 2.0, 1.1]} />
+                    <meshStandardMaterial
+                      color={ghostColor}
+                      emissive={ghostColor}
+                      emissiveIntensity={isSelected ? 0.35 : 0.16}
+                      transparent
+                      opacity={
+                        isSelected
+                          ? SCENE_THEME.utility.ghostSelectedOpacity
+                          : SCENE_THEME.utility.ghostOpacity
+                      }
+                    />
+                  </mesh>
+                )}
+
                 {isSelected && (
-                  <mesh position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                    <ringGeometry args={[1.0, 1.12, 32]} />
+                  <mesh
+                    position={[0, 0.03, 0]}
+                    rotation={[-Math.PI / 2, 0, 0]}
+                    raycast={NOOP_RAYCAST}
+                  >
+                    <ringGeometry args={[1.15, 1.28, 32]} />
                     <meshBasicMaterial
                       color={SCENE_THEME.utility.selectHighlight}
                       side={THREE.DoubleSide}
                     />
                   </mesh>
                 )}
-                <Html position={[0, 2.35, 0]} center portal={htmlPortalRef} zIndexRange={[3, 0]}>
+
+                <Html
+                  position={[0, 2.38, 0]}
+                  center
+                  portal={htmlPortalRef}
+                  zIndexRange={[3, 0]}
+                >
                   <div
-                    className="plant3d-fork-label"
+                    className={`plant3d-fork-label ${isSelected ? "selected" : ""}`}
+                    style={{ borderColor: ghostColor }}
                     data-testid={`plant3d-fork-${entry.key}`}
                     data-verdict={entry.branch.gate_result.status}
                     data-verdict-color={ghostColor}
                   >
-                    <div>
-                      <strong>{entry.displayLabel}</strong>{" "}
-                      {isGoldenCached
-                        ? "(CACHED GOLDEN RESULT)"
-                        : isOfflineCached
-                          ? "(cached)"
-                          : ""}
-                      {" · "}Gate: {entry.branch.gate_result.status}
-                    </div>
-                    <div>
-                      On-time: {onTimePct}% · Breakdown: {breakdownPct}%
-                    </div>
+                    {entry.displayLabel}
                   </div>
                 </Html>
               </group>
@@ -1182,34 +1258,74 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
     progress,
     running = false,
     onCanvasCreated,
+    selectedTarget: controlledTarget,
+    onSelectTarget: onControlledSelectTarget,
+    autoRotatePref: controlledAutoRotate,
+    onAutoRotateChange,
+    resetCounter: controlledResetCounter,
   } = props;
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const controlsRef = useRef<OrbitControlsInstance | null>(null);
   const htmlPortalRef = useRef<HTMLDivElement>(null!);
   const cancelTransitionRef = useRef(false);
+  const userOrbitedRef = useRef(false);
 
-  const [resetCounter, setResetCounter] = useState(0);
+  const [internalResetCounter, setInternalResetCounter] = useState(0);
+  const resetCounter =
+    controlledResetCounter !== undefined
+      ? controlledResetCounter
+      : internalResetCounter;
+
   const modelsReadyRef = useRef(false);
   const [usingPrimitiveFallback, setUsingPrimitiveFallback] = useState(false);
-  const [selectedTarget, setSelectedTarget] = useState<SelectableTarget | null>(
-    null
+  const [reportEntries, setReportEntries] = useState<
+    readonly ModelSpecEntry[] | null
+  >(null);
+
+  const [internalSelectedTarget, setInternalSelectedTarget] =
+    useState<SelectableTarget | null>(null);
+  const selectedTarget =
+    controlledTarget !== undefined ? controlledTarget : internalSelectedTarget;
+  const setSelectedTarget = useCallback(
+    (
+      updater:
+        | SelectableTarget
+        | null
+        | ((prev: SelectableTarget | null) => SelectableTarget | null)
+    ) => {
+      if (onControlledSelectTarget) {
+        const nextVal =
+          typeof updater === "function"
+            ? updater(controlledTarget ?? null)
+            : updater;
+        onControlledSelectTarget(nextVal);
+      } else {
+        setInternalSelectedTarget(updater);
+      }
+    },
+    [controlledTarget, onControlledSelectTarget]
   );
+
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [activePulsesCount, setActivePulsesCount] = useState(0);
 
   const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(
     () =>
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
   );
-  const [autoRotatePref, setAutoRotatePref] = useState<boolean>(
+  const [internalAutoRotate, setInternalAutoRotate] = useState<boolean>(
     () =>
       !(
         typeof window !== "undefined" &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches
       )
   );
+  const autoRotatePref =
+    controlledAutoRotate !== undefined
+      ? controlledAutoRotate
+      : internalAutoRotate;
+
   const [idleReady, setIdleReady] = useState(false);
   const [tabHidden, setTabHidden] = useState<boolean>(() =>
     typeof document !== "undefined" ? document.visibilityState === "hidden" : false
@@ -1221,7 +1337,6 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
   );
   const lastFrameSignatureRef = useRef<string>("");
 
-  // Detect fresh telemetry arrivals vs backend stoppage (> 2.5s without tick changes)
   useEffect(() => {
     const sig = `${frames.CNC1?.tick ?? ""}|${frames.PRS1?.tick ?? ""}|${
       frames.CNV1?.tick ?? ""
@@ -1245,14 +1360,15 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
     const onChange = () => {
       setPrefersReducedMotion(mq.matches);
       if (mq.matches) {
-        setAutoRotatePref(false);
+        setInternalAutoRotate(false);
+        onAutoRotateChange?.(false);
       }
     };
     mq.addEventListener("change", onChange);
     return () => {
       mq.removeEventListener("change", onChange);
     };
-  }, []);
+  }, [onAutoRotateChange]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -1283,7 +1399,6 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
     };
   }, []);
 
-  // Auto-rotate idle timer (engages after 4500ms without user interaction or selection)
   const idleTimerRef = useRef<number | null>(null);
   const scheduleIdleTimer = useCallback(() => {
     if (typeof window === "undefined") return;
@@ -1325,13 +1440,14 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setSelectedTarget(null);
+        setInternalResetCounter((c) => c + 1);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, []);
+  }, [setSelectedTarget]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -1365,7 +1481,7 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
         },
         {
           key: "operator",
-          displayLabel: "Operator plan",
+          displayLabel: "Your plan",
           branch: runResponse.operator_plan,
         },
         {
@@ -1386,26 +1502,29 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
     return out;
   }, [running, progress, runResponse]);
 
-  const handleSelectAsset = useCallback((id: AssetId) => {
-    setSelectedTarget((prev) =>
-      prev?.kind === "asset" && prev.id === id ? null : { kind: "asset", id }
-    );
-  }, []);
+  const handleSelectAsset = useCallback(
+    (id: AssetId) => {
+      setSelectedTarget((prev) =>
+        prev?.kind === "asset" && prev.id === id ? null : { kind: "asset", id }
+      );
+    },
+    [setSelectedTarget]
+  );
 
-  const handleSelectGhost = useCallback((key: string) => {
-    setSelectedTarget((prev) =>
-      prev?.kind === "ghost" && prev.key === key ? null : { kind: "ghost", key }
-    );
-  }, []);
+  const handleSelectGhost = useCallback(
+    (key: string) => {
+      setSelectedTarget((prev) =>
+        prev?.kind === "ghost" && prev.key === key
+          ? null
+          : { kind: "ghost", key }
+      );
+    },
+    [setSelectedTarget]
+  );
 
   const handleDeselect = useCallback(() => {
     setSelectedTarget(null);
-  }, []);
-
-  const handleResetView = useCallback(() => {
-    setSelectedTarget(null);
-    setResetCounter((c) => c + 1);
-  }, []);
+  }, [setSelectedTarget]);
 
   const handleModelsReady = useCallback(() => {
     modelsReadyRef.current = true;
@@ -1415,10 +1534,17 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
     setUsingPrimitiveFallback(true);
   }, []);
 
-  // Trigger useGLTF loading after Plant3D mounts so fallback state never drops pre-commit
+  // Load GLBs + local model_report.json strictly at runtime when 3D view mounts
   useEffect(() => {
     if (!usingPrimitiveFallback) {
       preloadCellModelsOnOpen(handleGlbFallback);
+      void loadModelReport()
+        .then((entries) => {
+          setReportEntries(entries);
+        })
+        .catch(() => {
+          handleGlbFallback();
+        });
     }
   }, [usingPrimitiveFallback, handleGlbFallback]);
 
@@ -1437,6 +1563,10 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
     hasFreshFrame
   );
 
+  const activePulseCount = hasFreshFrame
+    ? ASSET_ORDER.filter((id) => Boolean(frames[id])).length
+    : 0;
+
   return (
     <div
       ref={containerRef}
@@ -1446,7 +1576,7 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
       data-trust-ring-color={trustToRingColor(overallTrustStatus)}
       data-autorotate={autoRotateActive ? "true" : "false"}
       data-belt-speed={currentBeltSpeed.toFixed(2)}
-      data-active-pulses={String(activePulsesCount)}
+      data-active-pulses={String(activePulseCount)}
       data-model-mode={usingPrimitiveFallback ? "primitive" : "glb"}
     >
       <div className="plant3d-stage">
@@ -1464,61 +1594,58 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
           forkEntries={forkEntries}
           tempLimitC={tempLimitC}
           selectedTarget={selectedTarget}
-          autoRotatePref={autoRotatePref}
-          prefersReducedMotion={prefersReducedMotion}
           usingPrimitiveFallback={usingPrimitiveFallback}
-          onSelectAssetChip={handleSelectAsset}
-          onToggleAutoRotate={() => setAutoRotatePref((v) => !v)}
-          onResetView={handleResetView}
         />
 
         <Canvas
-            shadows={false}
-            dpr={SCENE_THEME.gl.dpr}
-            frameloop={frameloopMode}
-            gl={{
-              antialias: SCENE_THEME.gl.antialias,
-              powerPreference: "high-performance",
-            }}
-            camera={{
-              position: [
-                SCENE_THEME.camera.defaultPosition[0],
-                SCENE_THEME.camera.defaultPosition[1],
-                SCENE_THEME.camera.defaultPosition[2],
-              ],
-              fov: SCENE_THEME.camera.fov,
-              near: SCENE_THEME.camera.near,
-              far: SCENE_THEME.camera.far,
-            }}
-            onCreated={(state) => {
-              state.invalidate();
-              onCanvasCreated?.(WARMUP_MS);
-            }}
-          >
-            <PlantSceneContent
-              {...props}
-              isPaused={isPaused}
-              controlsRef={controlsRef}
-              htmlPortalRef={htmlPortalRef}
-              resetCounter={resetCounter}
-              modelsReadyRef={modelsReadyRef}
-              usingPrimitiveFallback={usingPrimitiveFallback}
-              selectedTarget={selectedTarget}
-              hoveredId={hoveredId}
-              autoRotateActive={autoRotateActive}
-              hasFreshFrame={hasFreshFrame}
-              forkEntries={forkEntries}
-              onHoverChange={setHoveredId}
-              onSelectAsset={handleSelectAsset}
-              onSelectGhost={handleSelectGhost}
-              onDeselect={handleDeselect}
-              onUserInteraction={handleUserInteraction}
-              onModelsReady={handleModelsReady}
-              onGlbFallback={handleGlbFallback}
-              onActivePulsesChange={setActivePulsesCount}
-              cancelTransitionRef={cancelTransitionRef}
-            />
-          </Canvas>
+          shadows={false}
+          dpr={SCENE_THEME.gl.dpr}
+          frameloop={frameloopMode}
+          gl={{
+            antialias: SCENE_THEME.gl.antialias,
+            powerPreference: "high-performance",
+          }}
+          camera={{
+            position: [
+              SCENE_THEME.camera.defaultPosition[0],
+              SCENE_THEME.camera.defaultPosition[1],
+              SCENE_THEME.camera.defaultPosition[2],
+            ],
+            fov: SCENE_THEME.camera.fov,
+            near: SCENE_THEME.camera.near,
+            far: SCENE_THEME.camera.far,
+          }}
+          onCreated={(state) => {
+            state.invalidate();
+            onCanvasCreated?.(WARMUP_MS);
+          }}
+        >
+          <PlantSceneContent
+            {...props}
+            isPaused={isPaused}
+            controlsRef={controlsRef}
+            htmlPortalRef={htmlPortalRef}
+            resetCounter={resetCounter}
+            modelsReadyRef={modelsReadyRef}
+            usingPrimitiveFallback={usingPrimitiveFallback}
+            selectedTarget={selectedTarget}
+            hoveredId={hoveredId}
+            autoRotateActive={autoRotateActive}
+            hasFreshFrame={hasFreshFrame}
+            prefersReducedMotion={prefersReducedMotion}
+            forkEntries={forkEntries}
+            reportEntries={reportEntries}
+            userOrbitedRef={userOrbitedRef}
+            onHoverChange={setHoveredId}
+            onSelectAsset={handleSelectAsset}
+            onSelectGhost={handleSelectGhost}
+            onDeselect={handleDeselect}
+            onUserInteraction={handleUserInteraction}
+            onModelsReady={handleModelsReady}
+            onGlbFallback={handleGlbFallback}
+            cancelTransitionRef={cancelTransitionRef}
+          />
+        </Canvas>
       </div>
     </div>
   );

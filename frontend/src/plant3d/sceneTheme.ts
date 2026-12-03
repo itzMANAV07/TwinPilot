@@ -2,7 +2,7 @@ import type { AssetId } from "../types/api";
 import type { IndicatorState } from "./mapping";
 
 /**
- * Central display-only visual theme and geometry layout constants for the
+ * Central display-only visual theme and single-line scene configuration for the
  * dark industrial control-room 3D view. No magic theme literals belong in JSX.
  */
 
@@ -13,110 +13,124 @@ export const MODEL_PATHS: Record<AssetId, string> = {
   CHL1: "/models/chl1.glb",
 };
 
-/** All four GLBs share the same metre-scale Y-up convention with front facing -Z. */
-export const UNIFORM_MODEL_SCALE = 0.72;
-export const MODEL_FRONT_ROTATION_Y = Math.PI;
+/** Validated Step 15 GLBs are 1:1 metre scale with Y-up and fronts facing +Z. */
+export const UNIFORM_MODEL_SCALE = 1.0;
+export const MODEL_FRONT_ROTATION_Y = 0;
 
 export const SCENE_THEME = {
   background: "#142027",
   fogColor: "#142027",
-  fogNear: 21,
-  fogFar: 40,
-  floorColor: "#172126",
-  floorSize: [28, 28] as const,
-  gridPrimary: "#31505a",
-  gridSecondary: "#26383f",
-  gridSize: 28,
-  gridDivisions: 28,
+  fogNear: 34,
+  fogFar: 68,
+  floorColor: "#1b2830",
+  floorSize: [40, 28] as const,
+  gridPrimary: "#355863",
+  gridSecondary: "#263942",
+  gridSize: 36,
+  gridDivisions: 36,
   lights: {
     hemisphere: {
-      sky: "#ddeef2",
-      ground: "#1e262a",
-      intensity: 2.2,
+      sky: "#e2f1f5",
+      ground: "#243036",
+      intensity: 2.45,
     },
     key: {
       color: "#ffffff",
-      intensity: 2.6,
-      position: [6, 10, 8] as const,
+      intensity: 3.15,
+      position: [10, 14, 14] as const,
     },
     rim: {
-      color: "#6eb6c4",
-      intensity: 1.2,
-      position: [-7, 4, -6] as const,
+      color: "#7dd3df",
+      intensity: 1.85,
+      position: [-11, 7, -12] as const,
     },
   },
   materials: {
-    // Without a cubemap envMap, keep metalness <= 0.30 so dark steel never clips to black.
-    structure: {
+    bodySteel: {
       color: "#4e5c61",
-      roughness: 0.52,
-      metalness: 0.28,
+      hotColor: "#c0392b",
+      roughness: 0.56,
+      metalness: 0.36,
     },
-    dark: {
+    darkBase: {
       color: "#26343a",
       roughness: 0.62,
-      metalness: 0.22,
+      metalness: 0.28,
     },
-    bright: {
+    brightMetal: {
       color: "#8fa3ab",
-      roughness: 0.35,
-      metalness: 0.3,
+      roughness: 0.3,
+      metalness: 0.52,
     },
-    screen: {
-      color: "#0b1e24",
-      emissive: "#4dc0aa",
-      emissiveIntensity: 0.32,
-      roughness: 0.2,
-      metalness: 0.12,
+    glassDark: {
+      color: "#1a2630",
+      emissive: "#0f2933",
+      emissiveIntensity: 0.22,
+      roughness: 0.24,
+      metalness: 0.18,
     },
-    accentFallback: {
-      color: "#dc8f38",
-      roughness: 0.65,
-      metalness: 0.12,
+    accentAmber: {
+      color: "#d9822b",
+      roughness: 0.62,
+      metalness: 0.18,
+    },
+    indicatorBase: {
+      color: "#e34b3f",
+      roughness: 0.45,
+      metalness: 0.18,
     },
   },
   utility: {
-    trayBase: "#1c282e",
-    trayRail: "#394c54",
-    unitBox: "#4fa5c1",
+    trayBase: "#1e2c33",
+    trayRail: "#405660",
+    unitBox: "#55adc9",
     unitBoxEmissive: "#164e63",
-    wearTrack: "#1f2e35",
-    wearFill: "#e39a3b",
-    pipeCoolant: "#3e8aa1",
-    twinNodeBody: "#273b44",
-    twinNodeCore: "#4dc0aa",
-    pulsePacket: "#67e8f9",
-    forkPlatform: "#1d2b32",
+    flowGuide: "#4dc0aa",
+    pipeCoolant: "#38bdf8",
+    pipeCoolantOff: "#3b4c54",
+    forkPlatform: "#203038",
+    forkScale: 0.6,
     hoverOutline: "#e2f1f5",
     selectHighlight: "#ffffff",
+    ghostOpacity: 0.52,
+    ghostSelectedOpacity: 0.78,
   },
   indicators: {
-    normal: "#16a34a",
-    warm: "#d97706",
-    hot: "#dc2626",
+    normal: "#1f8a5b",
+    warm: "#9a6b00",
+    hot: "#c0392b",
     fault: "#ef4444",
   } satisfies Record<IndicatorState, string>,
   camera: {
-    fov: 42,
+    fov: 28,
     near: 0.1,
-    far: 100,
-    defaultPosition: [0, 9.2, 16.2] as const,
-    defaultTarget: [0, 0.75, -0.3] as const,
-    minDistance: 4.5,
-    maxDistance: 25,
-    minPolarAngle: 0.15,
-    maxPolarAngle: Math.PI / 2 - 0.08,
+    far: 120,
+    elevationDeg: 26,
+    azimuthDeg: -15,
+    fitMarginRatio: 0.06,
+    azimuthLimitDeltaRad: (35 * Math.PI) / 180,
+    minPolarAngle: (55 * Math.PI) / 180,
+    maxPolarAngle: (80 * Math.PI) / 180,
+    defaultPosition: [-6.1, 10.6, 22.8] as const,
+    defaultTarget: [0, 1.45, -0.45] as const,
+    minDistance: 8.5,
+    maxDistance: 38,
     easeSpeed: 6,
   },
   motion: {
     maxRenderFps: 30,
     autoRotateIdleMs: 4500,
-    autoRotateSpeed: 0.75,
-    maxLivePulses: 8,
-    pulseTravelSeconds: 0.65,
+    autoRotateSweepRad: (15 * Math.PI) / 180,
+    autoRotateSweepFreqRadPerS: 0.45,
     frameStaleMs: 2500,
-    beltSpan: 2.3,
-    beltBaseSpeed: 0.9,
+    prsStrokeMeters: 0.38,
+    cncSpindleBaseRadPerS: 7.5,
+    chlFanBaseRadPerS: 6.2,
+    cnvBeltCubesCount: 6,
+    cnvBeltBaseSpeedMps: 1.15,
+    floorGuideZ: 1.38,
+    coolantPipeZ1: -1.32,
+    coolantPipeZ2: -1.48,
   },
   gl: {
     antialias: true,
@@ -128,79 +142,62 @@ export interface AssetIdentityMeta {
   id: AssetId;
   color: string;
   roleText: string;
-  position: readonly [number, number, number];
-  labelY: number;
-  labelOffset?: readonly [number, number, number];
-  beaconOffset: readonly [number, number, number];
-  wearOffset: readonly [number, number, number];
-  cameraPos: readonly [number, number, number];
-  cameraTarget: readonly [number, number, number];
+  labelPaddingAboveBox: number;
+  inspectDistanceOffset: readonly [number, number, number];
 }
 
 /**
- * Identity palette (chips, label outlines, inspector header ONLY — never for status)
- * paired with world cell placements and bounded camera focus presets.
+ * Display identity & camera offset hints per asset (world X centers are ALWAYS
+ * computed from actual Box3 bounds at runtime, never hard-coded).
  */
 export const ASSET_IDENTITY: Record<AssetId, AssetIdentityMeta> = {
   CNC1: {
     id: "CNC1",
     color: "#4fa5c1",
     roleText: "3-Axis CNC Milling Center",
-    position: [-4.3, 0, 0],
-    labelY: 2.6,
-    cameraPos: [-3.1, 4.1, 6.4],
-    cameraTarget: [-3.4, 1.15, 0],
-    beaconOffset: [0, 2.38, 0.65],
-    wearOffset: [-1.18, 0, 0.72],
+    labelPaddingAboveBox: 0.35,
+    inspectDistanceOffset: [-1.4, 3.8, 8.6],
   },
   PRS1: {
     id: "PRS1",
     color: "#9b7bd1",
     roleText: "Hydraulic Forming Press (Bottleneck)",
-    position: [0, 0, 0],
-    labelY: 3.18,
-    beaconOffset: [0, 2.66, 0.62],
-    wearOffset: [-1.45, 0, 0.78],
-    cameraPos: [1.3, 4.3, 6.8],
-    cameraTarget: [1.05, 1.2, 0],
+    labelPaddingAboveBox: 0.35,
+    inspectDistanceOffset: [-1.5, 4.1, 9.2],
   },
   CNV1: {
     id: "CNV1",
     color: "#4dc0aa",
     roleText: "Outfeed Roller Conveyor",
-    position: [4.45, 0, 0],
-    labelY: 1.78,
-    beaconOffset: [0, 1.25, 0.55],
-    wearOffset: [0, 0, 0.85],
-    cameraPos: [5.25, 3.6, 6.2],
-    cameraTarget: [5.25, 0.75, 0],
+    labelPaddingAboveBox: 0.42,
+    inspectDistanceOffset: [-1.4, 3.2, 8.2],
   },
   CHL1: {
     id: "CHL1",
     color: "#668bd0",
     roleText: "Closed-Loop Chiller Utility",
-    position: [-1.95, 0, 2.9],
-    labelY: 2.05,
-    labelOffset: [-0.2, 0.42, 1.0],
-    beaconOffset: [0, 1.78, 0.56],
-    wearOffset: [-1.15, 0, 0],
-    cameraPos: [-0.95, 3.7, 8.2],
-    cameraTarget: [-1.15, 0.9, 2.9],
+    labelPaddingAboveBox: 0.35,
+    inspectDistanceOffset: [-1.4, 3.5, 8.4],
   },
 };
 
-export const ASSET_ORDER: readonly AssetId[] = ["CNC1", "PRS1", "CNV1", "CHL1"] as const;
+export const ASSET_ORDER: readonly AssetId[] = [
+  "CNC1",
+  "PRS1",
+  "CNV1",
+  "CHL1",
+] as const;
 
-export const CELL_LAYOUT = {
-  buf1X: -2.15,
-  buf2X: 2.1,
-  trustRingCenter: [0.1, 0.04, 0.35] as const,
-  trustRingRadius: 6.35,
-  tariffStripCenter: [0.1, 0.04, 5.15] as const,
-  tariffStripSize: [14.5, 0.08, 0.42] as const,
-  twinNodePosition: [2.4, 0, -1.95] as const,
-  twinCoreHeight: 1.65,
-  forkPlatformPosition: [0, 0, -4.65] as const,
-  forkPlatformSize: [12.4, 0.16, 2.4] as const,
-  forkSpacing: 4.4,
+export const LINE_STAGE_LAYOUT = {
+  bayGapM: 1.6,
+  utilityGapM: 1.2,
+  tariffStripZ: 1.95,
+  tariffStripHeight: 0.06,
+  tariffStripDepth: 0.34,
+  trustRingPaddingX: 1.15,
+  trustRingPaddingZ: 1.55,
+  trustRingTubeRadius: 0.055,
+  forkPlatformPosition: [3.6, 0, -5.75] as const,
+  forkPlatformSize: [10.8, 0.16, 2.3] as const,
+  forkSpacing: 3.6,
 } as const;

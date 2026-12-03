@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import type {
   CompilePath,
   HealthResponse,
@@ -50,6 +50,17 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
   }) => {
     const [drawerOpen, setDrawerOpen] = useState(false);
 
+    useEffect(() => {
+      if (!drawerOpen) return;
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          setDrawerOpen(false);
+        }
+      };
+      window.addEventListener("keydown", onKey);
+      return () => window.removeEventListener("keydown", onKey);
+    }, [drawerOpen]);
+
     const isOffline = Boolean(health?.offline_mode);
     const llmFallback =
       Boolean(health?.llm_fallback_active) ||
@@ -76,59 +87,10 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
     return (
       <header className="cockpit-header">
         <div className="header-top-row">
-          <div className="brand-group">
-            <div className="brand-title-wrap">
-              <h1 className="brand-title">TwinPilot Cockpit</h1>
-              <span
-                className="schema-pill"
-                title={`Frozen contract: ${SCHEMA_BUNDLE_TITLE}`}
-              >
-                {SCHEMA_BUNDLE_TITLE}
-              </span>
-            </div>
-
-            <div className="status-pills">
-              <span
-                className={`pill ${statusToClass(health?.status ?? "na")}`}
-                title={
-                  health?.pool_status
-                    ? `Pool: ${health.pool_status} | Surrogate: ${health.surrogate_status ?? "disabled"}`
-                    : undefined
-                }
-              >
-                <StatusIcon tone={statusToTone(health?.status ?? "na")} />
-                API: {health?.status ?? "connecting"}
-              </span>
-
-              <span className={`pill ${wsConnected ? "badge-pass" : "badge-warn"}`}>
-                <StatusIcon tone={wsConnected ? "pass" : "warn"} />
-                WS: {wsConnected ? "LIVE" : "RECONNECTING"}
-              </span>
-
-              <span className="pill badge-neutral">
-                Tick {health?.tick ?? "--"}
-              </span>
-            </div>
-          </div>
-
-          <div className="header-right-cluster">
-            <div className="overall-trust-box">
-              <button
-                type="button"
-                className={`pill trust-trigger-pill ${statusToClass(overallStatus)}`}
-                aria-expanded={drawerOpen}
-                aria-controls="model-health-drawer"
-                onClick={() => setDrawerOpen((v) => !v)}
-              >
-                <StatusIcon tone={overallTone} />
-                <span>
-                  {overallStatus} — {resultLabel}
-                </span>
-                <span className="drawer-caret" aria-hidden="true">
-                  {drawerOpen ? "▴" : "▾"}
-                </span>
-              </button>
-            </div>
+          <div className="brand-nav-group">
+            <h1 className="brand-title" title={`Contract: ${SCHEMA_BUNDLE_TITLE}`}>
+              TwinPilot <span className="brand-title-sub">Cockpit</span>
+            </h1>
 
             <nav className="tab-nav" aria-label="Main sections">
               <button
@@ -152,15 +114,50 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
               >
                 Validation
               </button>
+            </nav>
+          </div>
+
+          <div className="header-right-cluster">
+            <div className="status-pills">
+              <span
+                className={`pill pill-subtle ${statusToClass(health?.status ?? "na")}`}
+                title={
+                  health?.pool_status
+                    ? `Pool: ${health.pool_status} | Surrogate: ${health.surrogate_status ?? "disabled"}`
+                    : undefined
+                }
+              >
+                <StatusIcon tone={statusToTone(health?.status ?? "na")} />
+                API: {health?.status ?? "connecting"}
+              </span>
+
+              <span className={`pill pill-subtle ${wsConnected ? "badge-pass" : "badge-warn"}`}>
+                <StatusIcon tone={wsConnected ? "pass" : "warn"} />
+                WS: {wsConnected ? "LIVE" : "RECONNECTING"}
+              </span>
+
+              <span className="pill badge-neutral">
+                Tick {health?.tick ?? "--"}
+              </span>
+            </div>
+
+            <div className="overall-trust-box">
               <button
                 type="button"
-                className="btn-secondary btn-sm"
-                onClick={onRefreshState}
-                title="Refresh live state snapshot"
+                className={`pill trust-trigger-pill ${statusToClass(overallStatus)}`}
+                aria-expanded={drawerOpen}
+                aria-controls="model-health-drawer"
+                onClick={() => setDrawerOpen((v) => !v)}
               >
-                Sync
+                <StatusIcon tone={overallTone} />
+                <span>
+                  {overallStatus} — {resultLabel}
+                </span>
+                <span className="drawer-caret" aria-hidden="true">
+                  {drawerOpen ? "▴" : "▾"}
+                </span>
               </button>
-            </nav>
+            </div>
           </div>
         </div>
 
@@ -172,7 +169,17 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
             aria-label="Trust assessment panel"
           >
             <div className="drawer-head-row">
-              <h2 className="drawer-heading">Model health</h2>
+              <div className="drawer-head-left">
+                <h2 className="drawer-heading">Model health</h2>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={onRefreshState}
+                  title="Refresh live state snapshot"
+                >
+                  Sync
+                </button>
+              </div>
               <div className="status-pills flag-group">
                 <span
                   className={`pill ${driftFlag ? "badge-block" : "badge-pass"}`}

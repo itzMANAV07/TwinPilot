@@ -115,11 +115,11 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
             >
               {approvedOrder ? "✓" : "3"}
             </span>
-            <span className="step-heading">Approve</span>
+            <span className="step-heading">Decide</span>
           </span>
           {!expanded && <span className="step-summary">{summaryText}</span>}
           <span className="step-chevron" aria-hidden="true">
-            {expanded ? "Active ▾" : "Open ▸"}
+            {expanded ? "▾" : "▸"}
           </span>
         </button>
 
@@ -127,7 +127,7 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
           <div className="step-body">
             <div className="subpanel-header">
               <span className="muted-sm">
-                Produces a read-only work order recorded in the tamper-evident ledger.
+                Creates a work order. Nothing is sent to the machines.
               </span>
               {selectedBranch && (
                 <span className="pill badge-neutral">

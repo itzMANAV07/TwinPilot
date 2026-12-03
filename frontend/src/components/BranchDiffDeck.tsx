@@ -42,6 +42,12 @@ function cardTitleForBranch(branch: BranchResult): string {
   return branch.branch_id === "operator" ? "Your plan" : branch.label;
 }
 
+function gateVerdictWord(status: string): string {
+  if (status === "green") return "Safe";
+  if (status === "amber") return "Caution";
+  return "High risk";
+}
+
 /**
  * Assemble a plain-language verdict strictly from fields returned by RunResponse
  * (gate statuses/violations, code-computed deltas, display_facts). Never computes KPIs.
@@ -205,11 +211,11 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
             >
               {runResponse && !expanded ? "✓" : "2"}
             </span>
-            <span className="step-heading">Compare plans</span>
+            <span className="step-heading">Compare</span>
           </span>
           {!expanded && <span className="step-summary">{stepSummary}</span>}
           <span className="step-chevron" aria-hidden="true">
-            {expanded ? "Active ▾" : "Open ▸"}
+            {expanded ? "▾" : "▸"}
           </span>
         </button>
 
@@ -304,6 +310,11 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                     branch.gate_result.borderline_rules.length > 0;
                   const cardTitle = cardTitleForBranch(branch);
                   const gateVerdictLabel = branch.gate_result.status.toUpperCase();
+                  const gateWord = gateVerdictWord(branch.gate_result.status);
+                  const onTimeShort = `${Math.round(
+                    k.on_time_probability.value * 100
+                  )}% on time`;
+                  const rowTooltip = `${cardTitle} — shift ${branch.scenario.shift_hours.toFixed(0)}h, speed ${branch.scenario.speed_multiplier.toFixed(2)}x, batch +${branch.scenario.batch_offset_hours.toFixed(0)}h · On-time ${pctStr(k.on_time_probability.value)} · Breakdown ${pctStr(k.breakdown_probability.value)} · Units P50 ${k.units_completed.p50.toFixed(0)} · Cost P50 ${k.energy_cost.p50.toFixed(0)}`;
 
                   return (
                     <article
@@ -311,83 +322,46 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                       className={`branch-card gate-${branch.gate_result.status} ${
                         isSelected ? "selected-branch" : ""
                       }`}
+                      title={rowTooltip}
                     >
-                      <div className="branch-card-head">
-                        <div>
-                          <h3>{cardTitle}</h3>
-                          <div className="branch-sched">
-                            shift {branch.scenario.shift_hours.toFixed(0)}h · speed{" "}
-                            {branch.scenario.speed_multiplier.toFixed(2)}x · batch +
-                            {branch.scenario.batch_offset_hours.toFixed(0)}h
-                          </div>
-                        </div>
-                        <div className="branch-flags">
-                          <span
-                            className={`pill ${gatePillClass(branch.gate_result.status)}`}
-                          >
-                            <StatusIcon tone={statusToTone(branch.gate_result.status)} />
+                      <div className="branch-row-main">
+                        <h3 className="branch-row-name">{cardTitle}</h3>
+                        <span className="branch-ontime-nowrap">
+                          {onTimeShort}
+                        </span>
+                        <span
+                          className={`pill branch-verdict-nowrap ${gatePillClass(
+                            branch.gate_result.status
+                          )}`}
+                        >
+                          <StatusIcon
+                            tone={statusToTone(branch.gate_result.status)}
+                          />
+                          {gateWord}
+                        </span>
+                      </div>
+
+                      <div className="branch-row-sub">
+                        <div className="branch-sub-meta">
+                          <span className="branch-gate-code">
                             {gateVerdictLabel}
                           </span>
+                          <span>units {k.units_completed.p50.toFixed(0)}</span>
+                          <span>bd {pctStr(k.breakdown_probability.value)}</span>
                           {branch.is_recommended && (
-                            <span className="pill badge-pass">
-                              <StatusIcon tone="pass" />
-                              RECOMMENDED
-                            </span>
+                            <span className="pill badge-pass">RECOMMENDED</span>
                           )}
                           {isBorderline && (
                             <span className="pill badge-warn">
-                              <StatusIcon tone="warn" />
+                              <StatusIcon tone="warn" size={11} />
                               Borderline
                             </span>
                           )}
                         </div>
-                      </div>
-
-                      <div className="card-kpis-grid">
-                        <div className="kpi-cell">
-                          <span className="kpi-title">On-time chance</span>
-                          <strong className="kpi-numeral">
-                            {pctStr(k.on_time_probability.value)}
-                          </strong>
-                          <span className="muted-sm">
-                            CI [{pctStr(k.on_time_probability.wilson_low)},{" "}
-                            {pctStr(k.on_time_probability.wilson_high)}]
-                          </span>
-                        </div>
-
-                        <div className="kpi-cell">
-                          <span className="kpi-title">Units completed</span>
-                          <strong className="kpi-numeral">
-                            {k.units_completed.p50.toFixed(0)}
-                          </strong>
-                          <span className="muted-sm">P50 by due time</span>
-                        </div>
-
-                        <div className="kpi-cell">
-                          <span className="kpi-title">Energy cost</span>
-                          <strong className="kpi-numeral">
-                            {k.energy_cost.p50.toFixed(0)}
-                          </strong>
-                          <span className="muted-sm">P50 cost</span>
-                        </div>
-
-                        <div className="kpi-cell">
-                          <span className="kpi-title">Breakdown risk</span>
-                          <strong className="kpi-numeral">
-                            {pctStr(k.breakdown_probability.value)}
-                          </strong>
-                          <span className="muted-sm">
-                            CI [{pctStr(k.breakdown_probability.wilson_low)},{" "}
-                            {pctStr(k.breakdown_probability.wilson_high)}]
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="branch-card-actions">
                         <button
                           type="button"
                           className={
-                            isSelected ? "btn-primary btn-sm" : "btn-secondary btn-sm"
+                            isSelected ? "btn-primary btn-xs" : "btn-secondary btn-xs"
                           }
                           onClick={() => onSelectBranch(branch.branch_id)}
                         >
@@ -559,12 +533,12 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                               <Scatter
                                 name="Gate Passed"
                                 data={scatterPass}
-                                fill="#22c55e"
+                                fill="#1f8a5b"
                               />
                               <Scatter
                                 name="Gate Blocked"
                                 data={scatterWarnOrBlock}
-                                fill="#ef4444"
+                                fill="#c0392b"
                               />
                             </ScatterChart>
                           </ResponsiveContainer>
