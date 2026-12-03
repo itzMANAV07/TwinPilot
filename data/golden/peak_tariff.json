@@ -2257,7 +2257,7 @@
       }
     }
   ],
-  "budget_exceeded": true,
+  "budget_exceeded": false,
   "counterfactual": {
     "available": true,
     "gate_result": {

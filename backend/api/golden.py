@@ -154,7 +154,7 @@ def build_golden_cache_files(
         explained = explain_run_response(res, provider=provider).model_copy(
             update={
                 "offline_cached": True,
-                "budget_exceeded": True,
+                "budget_exceeded": False,
                 "degradation_applied": ["cached_golden_result", f"golden_scenario:{key}"],
             }
         )
@@ -191,7 +191,7 @@ def load_golden_run_response(
         update={
             "scenario_id": scenario_id,
             "offline_cached": True,
-            "budget_exceeded": True,
+            "budget_exceeded": False,
             "partial": False,
             "degradation_applied": tags,
         }

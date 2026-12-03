@@ -420,6 +420,17 @@ class TwinState:
             self._last_telemetry_tick = tick_num
             self._ambient_temp_c = frames[0].ambient_temp_c
 
+            order_horizon_ticks = round(DEFAULT_ORDER_DUE_HOURS * MINUTES_PER_HOUR)
+            maint_horizon_ticks = round(DEFAULT_MAINTENANCE_START_HOURS * MINUTES_PER_HOUR)
+            batch_horizon_ticks = round(DEFAULT_BATCH_START_HOURS * MINUTES_PER_HOUR)
+            if self._tick >= self._order_due_tick:
+                self._order_completed_units = 0
+                self._order_due_tick = self._tick + order_horizon_ticks
+            if self._tick > self._maintenance_start_tick:
+                self._maintenance_start_tick = self._tick + maint_horizon_ticks
+            if self._tick > self._batch_start_tick:
+                self._batch_start_tick = self._tick + batch_horizon_ticks
+
             for frame in frames:
                 asset_id = frame.asset_id
                 self._latest_frames[asset_id] = frame

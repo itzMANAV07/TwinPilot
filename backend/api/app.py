@@ -40,6 +40,7 @@ from backend.config import (
     ASSET_PRS1,
     DEFAULT_HORIZON_HOURS,
     DEFAULT_MASTER_SEED,
+    DEFAULT_ORDER_DUE_HOURS,
     DEFAULT_ORDER_QTY,
     DEMO_TELEMETRY_SLEEP_FLOOR_S,
     DEMO_TIME_WARP,
@@ -48,6 +49,7 @@ from backend.config import (
     GOLDEN_CACHE_DIR,
     LEDGER_DB_PATH,
     LOG_FILE_PATH,
+    MINUTES_PER_HOUR,
     N_RUNS_FINAL,
     N_RUNS_SCREENING,
     OPTUNA_BUDGET_S,
@@ -70,7 +72,7 @@ from backend.llm.providers import (
 )
 from backend.ml.router import route_and_optimize
 from backend.api.golden import load_golden_run_response, resolve_golden_scenario_key
-from backend.plans.runner import run_scenario
+from backend.plans.runner import OrderDuePassedError, run_scenario
 from backend.schemas import (
     AssetId,
     ApproveRequest,
@@ -443,17 +445,21 @@ def _run_scenario_sync(
             partial_branches=list(partial_branches),
         )
 
-    run_res = run_scenario(
-        snap,
-        req.scenario,
-        base_seed=DEFAULT_MASTER_SEED,
-        progress_cb=_on_progress,
-        state=runtime.twin_state,
-        budget_s=runtime.planner_budget_s,
-        use_pool=True,
-        n_runs_final=n_runs_final,
-        n_runs_screening=N_RUNS_SCREENING,
-    )
+    try:
+        run_res = run_scenario(
+            snap,
+            req.scenario,
+            base_seed=DEFAULT_MASTER_SEED,
+            progress_cb=_on_progress,
+            state=runtime.twin_state,
+            budget_s=runtime.planner_budget_s,
+            use_pool=True,
+            n_runs_final=n_runs_final,
+            n_runs_screening=N_RUNS_SCREENING,
+        )
+    except OrderDuePassedError as exc:
+        runtime.progress_by_id.pop(sid, None)
+        raise ApiDomainError(409, exc.code, exc.message) from exc
     if run_res.budget_exceeded and offline:
         golden_key = resolve_golden_scenario_key(req.scenario, snap)
         golden_resp = load_golden_run_response(
@@ -925,9 +931,19 @@ def create_app(
             new_qty = round(
                 DEFAULT_ORDER_QTY * (1.0 + RUSH_ORDER_DELTA_PCT / PCT_SCALE)
             )
-            runtime.twin_state.set_order(order_quantity=new_qty)
+            new_due = runtime.twin_state.tick + round(
+                DEFAULT_ORDER_DUE_HOURS * MINUTES_PER_HOUR
+            )
+            runtime.twin_state.set_order(
+                order_quantity=new_qty,
+                order_due_tick=new_due,
+            )
             details.update(
-                {"order_quantity": new_qty, "delta_pct": RUSH_ORDER_DELTA_PCT}
+                {
+                    "order_quantity": new_qty,
+                    "order_due_tick": new_due,
+                    "delta_pct": RUSH_ORDER_DELTA_PCT,
+                }
             )
         elif name == ShockName.PEAK_TARIFF.value:
             runtime.twin_state.set_flags(peak_tariff_active=True)

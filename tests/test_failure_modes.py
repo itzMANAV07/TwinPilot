@@ -218,7 +218,7 @@ def test_failure_mode_budget_exceeded_partial_online_and_golden_offline(
                 json={"scenario": comp_off.scenario.model_dump(mode="json")},
             ).json()
         )
-        assert rr_off.budget_exceeded is True
+        assert rr_off.budget_exceeded is False
         assert rr_off.offline_cached is True
         assert "cached_golden_result" in rr_off.degradation_applied
         assert "golden_scenario:rush_order" in rr_off.degradation_applied

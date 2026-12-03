@@ -58,6 +58,21 @@ ProgressCallback = Callable[[str, int, int, list[BranchResult]], None]
 EvaluatedCandidate = tuple[ScenarioSpec, SimResult, GateResult]
 
 
+class OrderDuePassedError(ValueError):
+    """Raised when snapshot.order_due_tick is not strictly after snapshot.tick."""
+
+    def __init__(self, snapshot_tick: int, order_due_tick: int) -> None:
+        self.code = "order_due_passed"
+        self.snapshot_tick = int(snapshot_tick)
+        self.order_due_tick = int(order_due_tick)
+        self.message = (
+            f"Order due tick ({self.order_due_tick}) is not after snapshot tick "
+            f"({self.snapshot_tick}); roll the order cycle forward or trigger "
+            "rush_order before planning."
+        )
+        super().__init__(self.message)
+
+
 def compute_kpi_delta(target: SimResult, reference: SimResult) -> KPIDelta:
     """Compute signed KPI differences (target - reference) in pure code."""
     tk = target.kpis
@@ -456,6 +471,8 @@ def run_scenario(
     grid_size: int = CANDIDATE_GRID_SIZE_FULL,
 ) -> RunResponse:
     """Run two-phase Monte Carlo comparison, safety gate, trust assessment, and counterfactual."""
+    if snapshot.order_due_tick <= snapshot.tick:
+        raise OrderDuePassedError(snapshot.tick, snapshot.order_due_tick)
     t_start = time.perf_counter()
     env = envelope if envelope is not None else get_default_envelope()
 
