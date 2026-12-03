@@ -3,10 +3,13 @@ import type {
   CompilePath,
   HealthResponse,
   OverallTrustStatus,
+  ResidualPoint,
   SensorHealth,
   TrustChip,
 } from "../types/api";
 import { SCHEMA_BUNDLE_TITLE } from "../types/api";
+import { formatGroupedInt, WAITING_FOR_DATA } from "../utils/format";
+import { ResidualHistoryChart } from "./ResidualHistoryChart";
 import { StatusIcon } from "./StatusBadge";
 import { statusToClass, statusToTone } from "./statusUtils";
 
@@ -24,9 +27,16 @@ interface HeaderTrustProps {
   driftFlag: boolean;
   consecutiveNonPassTicks: number;
   sensorHealth: SensorHealth | null;
+  rHistory: ResidualPoint[];
   lastCompilePath: CompilePath | null;
   offlineCached: boolean;
   onRefreshState: () => void;
+}
+
+function trustPillDisplayText(status: OverallTrustStatus): string {
+  if (status === "Block") return "Unverified";
+  if (status === "Warn") return "Caution";
+  return "Model verified";
 }
 
 export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
@@ -44,6 +54,7 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
     driftFlag,
     consecutiveNonPassTicks,
     sensorHealth,
+    rHistory,
     lastCompilePath,
     offlineCached,
     onRefreshState,
@@ -80,9 +91,10 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
       : (health?.sensor_healthy ?? true);
     const sensorTitle = sensorHealth
       ? sensorHealth.reasons.join("; ")
-      : "Waiting for telemetry";
+      : WAITING_FOR_DATA;
 
     const overallTone = statusToTone(overallStatus);
+    const trustPillText = trustPillDisplayText(overallStatus);
 
     return (
       <header className="cockpit-header">
@@ -131,13 +143,26 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
                 API: {health?.status ?? "connecting"}
               </span>
 
-              <span className={`pill pill-subtle ${wsConnected ? "badge-pass" : "badge-warn"}`}>
+              <span
+                className={`pill pill-subtle ${wsConnected ? "badge-pass" : "badge-warn"}`}
+                role="status"
+                aria-label={
+                  wsConnected
+                    ? "Telemetry stream connected"
+                    : "Reconnecting to telemetry stream"
+                }
+              >
                 <StatusIcon tone={wsConnected ? "pass" : "warn"} />
-                WS: {wsConnected ? "LIVE" : "RECONNECTING"}
+                {wsConnected ? "WS: LIVE" : "WS: Reconnecting"}
               </span>
 
               <span className="pill badge-neutral">
-                Tick {health?.tick ?? "--"}
+                Tick{" "}
+                {health?.tick !== undefined ? (
+                  formatGroupedInt(health.tick)
+                ) : (
+                  <span className="waiting-data">{WAITING_FOR_DATA}</span>
+                )}
               </span>
             </div>
 
@@ -145,14 +170,14 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
               <button
                 type="button"
                 className={`pill trust-trigger-pill ${statusToClass(overallStatus)}`}
+                data-trust-status={overallStatus}
+                aria-label={`Model trust: ${trustPillText} (${overallStatus} — ${resultLabel})`}
                 aria-expanded={drawerOpen}
                 aria-controls="model-health-drawer"
                 onClick={() => setDrawerOpen((v) => !v)}
               >
                 <StatusIcon tone={overallTone} />
-                <span>
-                  {overallStatus} — {resultLabel}
-                </span>
+                <span>{trustPillText}</span>
                 <span className="drawer-caret" aria-hidden="true">
                   {drawerOpen ? "▴" : "▾"}
                 </span>
@@ -221,7 +246,7 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
                     title="Response served under OFFLINE_MODE fallback"
                   >
                     <StatusIcon tone="warn" />
-                    OFFLINE CACHED
+                    Cached example, not live
                   </span>
                 )}
                 {health?.ledger_verified === false && (
@@ -281,6 +306,10 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
                 </span>
               </div>
             </div>
+
+            <div className="drawer-r-chart-wrap">
+              <ResidualHistoryChart rHistory={rHistory} compact />
+            </div>
           </div>
         )}
 
@@ -289,8 +318,9 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
             <StatusIcon tone="block" size={16} />
             <strong>UNVERIFIED, advisory only</strong>
             <span>
+              Next step:{" "}
               {policyReason ||
-                "Overall trust is Block; resolve residual drift, sensor faults, or envelope checks before approval."}
+                "Resolve residual drift, sensor faults, or envelope checks before approval."}
             </span>
           </div>
         )}

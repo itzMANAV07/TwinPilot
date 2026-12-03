@@ -23,6 +23,14 @@ import type {
   TelemetryFrame,
   TwinSnapshot,
 } from "../types/api";
+import {
+  WAITING_FOR_DATA,
+  formatDueRemaining,
+  formatFixedLocale,
+  formatGroupedInt,
+  formatSimulatedClock,
+} from "../utils/format";
+import { CardSkeleton, WaitingText } from "./FeedbackUi";
 import { StatusIcon } from "./StatusBadge";
 
 const ENABLE_3D_BUILD = import.meta.env.VITE_ENABLE_3D !== "false";
@@ -55,6 +63,7 @@ export interface LeftPlantRailProps {
   summary: SnapshotSummary | null;
   frames: Partial<Record<AssetId, TelemetryFrame>>;
   activeGateResult?: GateResult | null;
+  wsConnected?: boolean;
 }
 
 export interface PlantMonitorProps extends LeftPlantRailProps {
@@ -64,31 +73,14 @@ export interface PlantMonitorProps extends LeftPlantRailProps {
   runResponse?: RunResponse | null;
   progress?: ProgressResponse | null;
   running?: boolean;
+  hidden?: boolean;
 }
 
-function fmtNum(val: number | null | undefined, digits = 1): string {
+function fmtSvgVal(val: number | null | undefined, digits = 1): string {
   if (val === null || val === undefined || Number.isNaN(val)) {
-    return "--";
+    return WAITING_FOR_DATA;
   }
   return val.toFixed(digits);
-}
-
-function formatDueRemaining(
-  tick: number | undefined,
-  dueTick: number | undefined
-): string {
-  if (
-    tick === undefined ||
-    dueTick === undefined ||
-    !Number.isFinite(tick) ||
-    !Number.isFinite(dueTick)
-  ) {
-    return "--";
-  }
-  const remMins = Math.max(0, Math.round(dueTick - tick));
-  const hrs = Math.floor(remMins / 60);
-  const mins = remMins % 60;
-  return mins > 0 ? `due in ${hrs} h ${mins} min` : `due in ${hrs} h`;
 }
 
 interface PlantSvgViewProps {
@@ -144,16 +136,16 @@ function renderAssetBox(
         {title}
       </text>
       <text x={10} y={51} fill="#e2e8f0" fontSize={11}>
-        Temp: {fmtNum(frame?.temperature, 1)} °C
+        Temp: {fmtSvgVal(frame?.temperature, 1)} °C
       </text>
       <text x={10} y={66} fill="#e2e8f0" fontSize={11}>
-        Vib: {fmtNum(frame?.vibration, 2)} mm/s
+        Vib: {fmtSvgVal(frame?.vibration, 2)} mm/s
       </text>
       <text x={10} y={81} fill="#e2e8f0" fontSize={11}>
-        Power: {fmtNum(frame?.power_kw, 1)} kW
+        Power: {fmtSvgVal(frame?.power_kw, 1)} kW
       </text>
       <text x={10} y={96} fill="#e2e8f0" fontSize={11}>
-        Wear: {fmtNum(frame?.wear_index, 3)} | Q: {frame?.queue_length ?? 0}
+        Wear: {fmtSvgVal(frame?.wear_index, 3)} | Q: {frame?.queue_length ?? 0}
       </text>
     </g>
   );
@@ -269,12 +261,12 @@ const PlantSvgView: React.FC<PlantSvgViewProps> = React.memo(
           {chillerOn ? "COOLING" : "OFF"}
         </text>
         <text x={12} y={40} fill="#e2e8f0" fontSize={11}>
-          Temp: {fmtNum(chl?.temperature, 1)} °C | Wear:{" "}
-          {fmtNum(chl?.wear_index, 2)}
+          Temp: {fmtSvgVal(chl?.temperature, 1)} °C | Wear:{" "}
+          {fmtSvgVal(chl?.wear_index, 2)}
         </text>
         <text x={12} y={58} fill="#e2e8f0" fontSize={11}>
-          Power: {fmtNum(chl?.power_kw, 1)} kW | Vib:{" "}
-          {fmtNum(chl?.vibration, 2)} mm/s
+          Power: {fmtSvgVal(chl?.power_kw, 1)} kW | Vib:{" "}
+          {fmtSvgVal(chl?.vibration, 2)} mm/s
         </text>
       </g>
     </svg>
@@ -283,7 +275,7 @@ const PlantSvgView: React.FC<PlantSvgViewProps> = React.memo(
 PlantSvgView.displayName = "PlantSvgView";
 
 export const LeftPlantRail: React.FC<LeftPlantRailProps> = React.memo(
-  ({ snapshot, summary, frames, activeGateResult }) => {
+  ({ snapshot, summary, frames, activeGateResult, wsConnected = true }) => {
     const cnc = frames.CNC1;
     const prs = frames.PRS1;
     const cnv = frames.CNV1;
@@ -291,6 +283,30 @@ export const LeftPlantRail: React.FC<LeftPlantRailProps> = React.memo(
     const orderQty = summary?.order_quantity ?? snapshot?.order_quantity;
     const dueTick = summary?.order_due_tick ?? snapshot?.order_due_tick;
     const nowTick = summary?.tick ?? snapshot?.tick ?? prs?.tick;
+
+    const prevDueTickRef = useRef<number | undefined>(undefined);
+    const [newOrderCycle, setNewOrderCycle] = useState(false);
+
+    useEffect(() => {
+      if (
+        dueTick !== undefined &&
+        Number.isFinite(dueTick) &&
+        prevDueTickRef.current !== undefined &&
+        dueTick > prevDueTickRef.current
+      ) {
+        setNewOrderCycle(true);
+        const timer = window.setTimeout(() => setNewOrderCycle(false), 5000);
+        prevDueTickRef.current = dueTick;
+        return () => window.clearTimeout(timer);
+      }
+      if (dueTick !== undefined && Number.isFinite(dueTick)) {
+        prevDueTickRef.current = dueTick;
+      }
+      return undefined;
+    }, [dueTick]);
+
+    const hasInitialState = Boolean(summary || snapshot);
+    const liveCls = !wsConnected ? "live-reconnecting" : "";
 
     const tariffTier =
       prs?.tariff_tier || cnc?.tariff_tier || cnv?.tariff_tier || "mid";
@@ -336,15 +352,39 @@ export const LeftPlantRail: React.FC<LeftPlantRailProps> = React.memo(
 
     return (
       <aside className="left-column" aria-label="Key plant readouts">
-        <div className="panel rail-card-stack">
+        <div className={`panel rail-card-stack ${liveCls}`}>
           <div className="readout-card">
             <span className="readout-label">ORDER</span>
-            <strong className="readout-value">
-              Order: {orderQty ?? "--"} units
-            </strong>
-            <span className="muted-sm">
-              {formatDueRemaining(nowTick, dueTick)}
-            </span>
+            {!hasInitialState ? (
+              <CardSkeleton lines={2} label="Loading order telemetry" />
+            ) : (
+              <>
+                <strong className="readout-value">
+                  {orderQty !== undefined ? (
+                    `Order: ${formatGroupedInt(orderQty)} units`
+                  ) : (
+                    <WaitingText />
+                  )}
+                </strong>
+                <span className="muted-sm">
+                  {dueTick !== undefined && nowTick !== undefined ? (
+                    formatDueRemaining(nowTick, dueTick)
+                  ) : (
+                    <WaitingText />
+                  )}
+                </span>
+                {newOrderCycle && (
+                  <span
+                    className="pill badge-pass"
+                    role="status"
+                    data-testid="new-order-cycle-badge"
+                  >
+                    <StatusIcon tone="pass" size={12} />
+                    New order cycle
+                  </span>
+                )}
+              </>
+            )}
           </div>
 
           <div
@@ -353,38 +393,61 @@ export const LeftPlantRail: React.FC<LeftPlantRailProps> = React.memo(
             aria-label="Tariff band indicator"
           >
             <span className="readout-label">ENERGY TARIFF</span>
-            <div className="readout-pill-row">
-              <strong className="readout-value">{tariffHeadline}</strong>
-              <span className={`pill badge-${tariffTone}`}>
-                <StatusIcon tone={tariffTone} />
-                {tariffTier === "off_peak"
-                  ? "Off-peak"
-                  : tariffTier === "peak"
-                    ? "Peak"
-                    : "Mid"}
-              </span>
-              {peakShockActive && (
-                <span className="pill badge-block">
-                  <StatusIcon tone="block" />
-                  Peak Shock
-                </span>
-              )}
-            </div>
-            <span className="muted-sm">{tariffWindow}</span>
+            {!hasInitialState ? (
+              <CardSkeleton lines={2} label="Loading energy tariff" />
+            ) : (
+              <>
+                <div className="readout-pill-row">
+                  <strong className="readout-value">{tariffHeadline}</strong>
+                  <span className={`pill badge-${tariffTone}`}>
+                    <StatusIcon tone={tariffTone} />
+                    {tariffTier === "off_peak"
+                      ? "Off-peak"
+                      : tariffTier === "peak"
+                        ? "Peak"
+                        : "Mid"}
+                  </span>
+                  {peakShockActive && (
+                    <span className="pill badge-block">
+                      <StatusIcon tone="block" />
+                      Peak Shock
+                    </span>
+                  )}
+                </div>
+                <span className="muted-sm">{tariffWindow}</span>
+              </>
+            )}
           </div>
 
           <div className="readout-card">
             <span className="readout-label">PRESS TEMPERATURE</span>
-            <strong className="readout-value">{fmtNum(prsTempC, 1)} °C</strong>
-            <div className="rail-temp-track" aria-hidden="true">
-              <div
-                className="rail-temp-fill"
-                style={{ width: `${tempPct}%`, backgroundColor: tempFillColor }}
-              />
-            </div>
-            <span className="muted-sm">
-              limit {tempLimitC.toFixed(0)} °C · wear {fmtNum(prsWear, 3)}
-            </span>
+            {!hasInitialState ? (
+              <CardSkeleton lines={2} label="Loading press temperature" />
+            ) : (
+              <>
+                <strong className="readout-value">
+                  {prsTempC !== undefined && Number.isFinite(prsTempC) ? (
+                    `${formatFixedLocale(prsTempC, 1)} °C`
+                  ) : (
+                    <WaitingText />
+                  )}
+                </strong>
+                <div className="rail-temp-track" aria-hidden="true">
+                  <div
+                    className="rail-temp-fill"
+                    style={{ width: `${tempPct}%`, backgroundColor: tempFillColor }}
+                  />
+                </div>
+                <span className="muted-sm">
+                  limit {tempLimitC.toFixed(0)} °C · wear{" "}
+                  {prsWear !== undefined && Number.isFinite(prsWear) ? (
+                    formatFixedLocale(prsWear, 3)
+                  ) : (
+                    <WaitingText />
+                  )}
+                </span>
+              </>
+            )}
           </div>
         </div>
       </aside>
@@ -405,6 +468,8 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
     runResponse = null,
     progress = null,
     running = false,
+    wsConnected = true,
+    hidden = false,
   }) => {
     const [no3d] = useState<boolean>(() =>
       ENABLE_3D_BUILD ? isNo3dRequested() : true
@@ -542,6 +607,10 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
     const ambientC =
       prs?.ambient_temp_c ?? summary?.ambient_temp_c ?? snapshot?.ambient_temp_c;
     const chillerOn = snapshot?.chiller_on ?? summary?.chiller_on ?? true;
+    const nowTick = summary?.tick ?? snapshot?.tick ?? prs?.tick;
+    const clockMinutes = summary?.clock_minutes ?? snapshot?.clock_minutes;
+    const hasTileData = Boolean(snapshot || summary || prs);
+    const liveCls = !wsConnected ? "live-reconnecting" : "";
 
     const selectedAsset2D =
       viewMode === "2d" && selectedTarget?.kind === "asset"
@@ -554,12 +623,28 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
         <div className="panel-header plant-tile-header">
           <div>
             <h2>Live cell</h2>
-            <p className="muted-sm">
-              Read-only view of the plant · Ambient {fmtNum(ambientC, 1)} °C
+            <p className={`muted-sm ${liveCls}`}>
+              Read-only view of the plant · Ambient{" "}
+              {ambientC !== undefined && Number.isFinite(ambientC) ? (
+                `${formatFixedLocale(ambientC, 1)} °C`
+              ) : (
+                <WaitingText />
+              )}
             </p>
           </div>
 
           <div className="plant-tile-actions">
+            <span
+              className={`pill badge-neutral ${liveCls}`}
+              data-testid="plant-sim-clock"
+              title="Simulated cell clock and current tick"
+            >
+              {clockMinutes !== undefined && nowTick !== undefined ? (
+                `${formatSimulatedClock(clockMinutes)} · Tick ${formatGroupedInt(nowTick)}`
+              ) : (
+                <WaitingText />
+              )}
+            </span>
             {show3DToggle && (
               <>
                 <button
@@ -672,8 +757,12 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
           </div>
         )}
 
-        <div className="svg-wrap plant-screen">
-          {show3DToggle && viewMode === "3d" && LazyPlant3D ? (
+        <div className={`svg-wrap plant-screen ${liveCls}`}>
+          {!hasTileData && viewMode === "2d" ? (
+            <div className="plant-loading">
+              <CardSkeleton lines={3} label="Loading live plant telemetry" />
+            </div>
+          ) : show3DToggle && viewMode === "3d" && LazyPlant3D ? (
             <Plant3DBoundary onError={(reason) => handle3DFallback(reason)}>
               <Suspense
                 fallback={<p className="plant-loading">Loading 3D view...</p>}
@@ -689,7 +778,7 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
                   runResponse={runResponse}
                   progress={progress}
                   running={running}
-                  hidden={viewMode !== "3d"}
+                  hidden={hidden || viewMode !== "3d"}
                   onCanvasCreated={handleCanvasCreated}
                   selectedTarget={selectedTarget}
                   onSelectTarget={setSelectedTarget}
@@ -716,16 +805,43 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
                   role="region"
                   aria-label={`${selectedAsset2D} inspector`}
                 >
-                  <div className="plant2d-inspector-head">
-                    <strong>{selectedAsset2D}</strong>
-                    <span className="muted-sm-dark">
-                      {ASSET_IDENTITY[selectedAsset2D].roleText}
-                    </span>
+                  <div className="plant2d-inspector-head-row">
+                    <div className="plant2d-inspector-head">
+                      <strong>{selectedAsset2D}</strong>
+                      <span className="muted-sm-dark">
+                        {ASSET_IDENTITY[selectedAsset2D].roleText}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="plant3d-inspector-close"
+                      aria-label={`Close ${selectedAsset2D} inspector`}
+                      onClick={() => setSelectedTarget(null)}
+                    >
+                      ✕
+                    </button>
                   </div>
                   <div className="plant2d-inspector-stats">
-                    <span>Temp: {fmtNum(frame2D?.temperature, 1)} °C</span>
-                    <span>Power: {fmtNum(frame2D?.power_kw, 1)} kW</span>
-                    <span>Wear: {fmtNum(frame2D?.wear_index, 3)}</span>
+                    <span>
+                      Temp:{" "}
+                      {frame2D?.temperature !== null &&
+                      frame2D?.temperature !== undefined
+                        ? `${formatFixedLocale(frame2D.temperature, 1)} °C`
+                        : WAITING_FOR_DATA}
+                    </span>
+                    <span>
+                      Power:{" "}
+                      {frame2D?.power_kw !== null &&
+                      frame2D?.power_kw !== undefined
+                        ? `${formatFixedLocale(frame2D.power_kw, 1)} kW`
+                        : WAITING_FOR_DATA}
+                    </span>
+                    <span>
+                      Wear:{" "}
+                      {frame2D?.wear_index !== undefined
+                        ? formatFixedLocale(frame2D.wear_index, 3)
+                        : WAITING_FOR_DATA}
+                    </span>
                   </div>
                 </aside>
               )}

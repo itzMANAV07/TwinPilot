@@ -45,6 +45,7 @@ import {
 } from "./mapping";
 import { loadModelReport, type ModelSpecEntry } from "./modelSpec";
 import { PlantOverlays, type ForkEntry } from "./PlantOverlays";
+import { isSoftwareWebGL } from "./webgl";
 import {
   ASSET_IDENTITY,
   ASSET_ORDER,
@@ -248,13 +249,17 @@ const SceneLifecycleHelper: React.FC<SceneLifecycleHelperProps> = ({
 
   const fittedCamera = useMemo(() => {
     const aspect = size.height > 0 ? size.width / size.height : 16 / 7;
+    const effectiveMargin =
+      size.width > 0 && size.width < 520
+        ? Math.max(SCENE_THEME.camera.fitMarginRatio, 0.16)
+        : SCENE_THEME.camera.fitMarginRatio;
     return computeAutoFitCamera({
       layout,
       fovDeg: SCENE_THEME.camera.fov,
       aspect,
       elevationDeg: SCENE_THEME.camera.elevationDeg,
       azimuthDeg: SCENE_THEME.camera.azimuthDeg,
-      marginRatio: SCENE_THEME.camera.fitMarginRatio,
+      marginRatio: effectiveMargin,
       rearIncludeZ: hasForks ? LINE_STAGE_LAYOUT.forkPlatformPosition[2] - 1.2 : -layout.maxDepthM / 2,
       targetY: hasForks ? 1.5 : 1.35,
       targetZ: hasForks ? -0.95 : -0.15,
@@ -1540,6 +1545,10 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
       preloadCellModelsOnOpen(handleGlbFallback);
       void loadModelReport()
         .then((entries) => {
+          if (!Array.isArray(entries) || entries.length < 4) {
+            handleGlbFallback();
+            return;
+          }
           setReportEntries(entries);
         })
         .catch(() => {
@@ -1594,6 +1603,7 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
           forkEntries={forkEntries}
           tempLimitC={tempLimitC}
           selectedTarget={selectedTarget}
+          onCloseInspector={handleDeselect}
           usingPrimitiveFallback={usingPrimitiveFallback}
         />
 
@@ -1602,8 +1612,10 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
           dpr={SCENE_THEME.gl.dpr}
           frameloop={frameloopMode}
           gl={{
-            antialias: SCENE_THEME.gl.antialias,
+            antialias: SCENE_THEME.gl.antialias && !isSoftwareWebGL(),
             powerPreference: "high-performance",
+            preserveDrawingBuffer: true,
+            stencil: false,
           }}
           camera={{
             position: [

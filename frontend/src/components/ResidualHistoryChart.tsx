@@ -48,33 +48,43 @@ function formatRTooltipLabel(
  * Uses dot={false} with explicit ReferenceDot only on event markers to avoid
  * React dev-mode per-tick reconciliation stalls.
  */
-export const ResidualHistoryChart: React.FC<{ rHistory: ResidualPoint[] }> =
-  React.memo(({ rHistory }) => {
+export const ResidualHistoryChart: React.FC<{
+  rHistory: ResidualPoint[];
+  compact?: boolean;
+}> = React.memo(({ rHistory, compact = false }) => {
     const markerPoints = rHistory.filter((p) => Boolean(p.event_marker));
     return (
-      <div className="r-history-panel">
+      <div className={`r-history-panel ${compact ? "r-history-compact" : ""}`}>
         <div className="subpanel-header">
-          <h3>Residual Health Over Time</h3>
+          {compact ? (
+            <strong>R Over Time</strong>
+          ) : (
+            <h3>Residual Health Over Time</h3>
+          )}
           <div className="marker-legend">
             <span className="legend-item">
-              <i className="dot" style={{ background: "#c0392b" }} /> inject
+              <i className="dot" style={{ background: "#c0392b" }} aria-hidden="true" />{" "}
+              inject
             </span>
             <span className="legend-item">
-              <i className="dot" style={{ background: "#5b50d6" }} /> fault
+              <i className="dot" style={{ background: "#5b50d6" }} aria-hidden="true" />{" "}
+              fault
             </span>
             <span className="legend-item">
-              <i className="dot" style={{ background: "#1f8a5b" }} /> recalibrate
+              <i className="dot" style={{ background: "#1f8a5b" }} aria-hidden="true" />{" "}
+              recalibrate
             </span>
             <span className="legend-item">
-              <i className="dot" style={{ background: "#9a6b00" }} /> rollback
+              <i className="dot" style={{ background: "#9a6b00" }} aria-hidden="true" />{" "}
+              rollback
             </span>
           </div>
         </div>
         {rHistory.length === 0 ? (
-          <p className="muted-sm">No residual history points recorded yet.</p>
+          <p className="waiting-data">waiting for data</p>
         ) : (
           <div className="r-chart-box">
-            <ResponsiveContainer width="100%" height={195}>
+            <ResponsiveContainer width="100%" height={compact ? 132 : 195}>
               <LineChart data={rHistory} margin={CHART_MARGIN}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                 <XAxis

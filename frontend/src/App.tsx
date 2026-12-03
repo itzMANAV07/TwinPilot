@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ApiClientError,
   WS_TELEMETRY_URL,
   approveWorkOrder,
   compileScenario,
@@ -16,11 +15,17 @@ import {
 import { ApprovePanel, DemoControlsDock } from "./components/ActionControls";
 import { BranchDiffDeck } from "./components/BranchDiffDeck";
 import { DetailsDock } from "./components/DetailsDock";
+import {
+  ErrorCard,
+  ToastRegion,
+  type ToastItem,
+} from "./components/FeedbackUi";
 import { HeaderTrust } from "./components/HeaderTrust";
 import { LedgerTab } from "./components/LedgerTab";
 import { LeftPlantRail, PlantMonitor } from "./components/PlantMonitor";
 import { ScenarioPlanner } from "./components/ScenarioPlanner";
 import { ValidationTab } from "./components/ValidationTab";
+import type { SemanticTone } from "./components/statusUtils";
 import type {
   AssetId,
   BranchResult,
@@ -41,6 +46,13 @@ import type {
   WsTelemetryMessage,
 } from "./types/api";
 import { SCENARIO_BOUNDS } from "./types/api";
+import {
+  formatGroupedInt,
+  toFriendlyError,
+  type FriendlyErrorInfo,
+} from "./utils/format";
+
+const LAST_QUERY_STORAGE_KEY = "twinpilot.lastQuery";
 
 const INITIAL_SPEC: ScenarioSpec = {
   scenario_id: "manual_001",
@@ -60,7 +72,7 @@ const DEFAULT_R_CHIPS: TrustChip[] = [
     label: "Residual health",
     status: "n/a",
     score: null,
-    reason: "Waiting for /state",
+    reason: "waiting for data",
     active: false,
   },
   {
@@ -68,7 +80,7 @@ const DEFAULT_R_CHIPS: TrustChip[] = [
     label: "Envelope coverage",
     status: "n/a",
     score: null,
-    reason: "Waiting for /state",
+    reason: "waiting for data",
     active: false,
   },
   {
@@ -81,17 +93,22 @@ const DEFAULT_R_CHIPS: TrustChip[] = [
   },
 ];
 
-function errText(err: unknown): string {
-  if (err instanceof ApiClientError) {
-    return `${err.code}: ${err.message}`;
+function readSavedQuery(): string {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      return window.localStorage.getItem(LAST_QUERY_STORAGE_KEY) ?? "";
+    }
+  } catch {
+    // Ignore storage unavailability safely
   }
-  return err instanceof Error ? err.message : String(err);
+  return "";
 }
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<"cockpit" | "ledger" | "validation">(
     "cockpit"
   );
+  const [ledgerVerifyTrigger, setLedgerVerifyTrigger] = useState(0);
   const [expandedSteps, setExpandedSteps] = useState<{
     step1: boolean;
     step2: boolean;
@@ -108,40 +125,89 @@ export const App: React.FC = () => {
   const [wsProbeKey, setWsProbeKey] = useState(0);
   const [liveFrames, setLiveFrames] = useState<Partial<Record<AssetId, TelemetryFrame>>>({});
   const [rHistory, setRHistory] = useState<ResidualPoint[]>([]);
-  const [globalError, setGlobalError] = useState<string | null>(null);
+  const [globalError, setGlobalError] = useState<FriendlyErrorInfo | null>(null);
 
-  const [queryText, setQueryText] = useState("");
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const toastIdRef = useRef(1);
+  const toastTimersRef = useRef<Map<number, number>>(new Map());
+
+  const [queryText, setQueryTextState] = useState<string>(readSavedQuery);
+  const setQueryText = useCallback((nextText: string) => {
+    setQueryTextState(nextText);
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        window.localStorage.setItem(LAST_QUERY_STORAGE_KEY, nextText);
+      }
+    } catch {
+      // Ignore storage failures cleanly
+    }
+  }, []);
+
   const [manualSpec, setManualSpec] = useState<ScenarioSpec>(INITIAL_SPEC);
   const [compileResult, setCompileResult] = useState<CompileResponse | null>(null);
   const [compiling, setCompiling] = useState(false);
-  const [compileError, setCompileError] = useState<string | null>(null);
+  const [compileError, setCompileError] = useState<FriendlyErrorInfo | null>(null);
 
   const [runResponse, setRunResponse] = useState<RunResponse | null>(null);
   const [progress, setProgress] = useState<ProgressResponse | null>(null);
   const [running, setRunning] = useState(false);
   const [runElapsedMs, setRunElapsedMs] = useState(0);
   const [lastRunWallMs, setLastRunWallMs] = useState<number | null>(null);
-  const [runError, setRunError] = useState<string | null>(null);
+  const [runError, setRunError] = useState<FriendlyErrorInfo | null>(null);
+  const [cancelNotice, setCancelNotice] = useState<string | null>(null);
   const [selectedBranchId, setSelectedBranchId] = useState<string>("");
+  const runAbortRef = useRef<AbortController | null>(null);
 
   const [shockBusy, setShockBusy] = useState<string | null>(null);
   const [shockResult, setShockResult] = useState<ShockResponse | null>(null);
-  const [shockError, setShockError] = useState<string | null>(null);
+  const [shockError, setShockError] = useState<FriendlyErrorInfo | null>(null);
 
   const [recalBusy, setRecalBusy] = useState(false);
   const [recalResult, setRecalResult] = useState<RecalibrateResponse | null>(null);
-  const [recalError, setRecalError] = useState<string | null>(null);
+  const [recalError, setRecalError] = useState<FriendlyErrorInfo | null>(null);
 
   const [rollbackBusy, setRollbackBusy] = useState(false);
   const [rollbackResult, setRollbackResult] = useState<RollbackResponse | null>(null);
-  const [rollbackError, setRollbackError] = useState<string | null>(null);
+  const [rollbackError, setRollbackError] = useState<FriendlyErrorInfo | null>(null);
 
   const [approveBusy, setApproveBusy] = useState(false);
   const [approvedOrder, setApprovedOrder] = useState<WorkOrder | null>(null);
-  const [approveError, setApproveError] = useState<string | null>(null);
+  const [approveError, setApproveError] = useState<FriendlyErrorInfo | null>(null);
 
   const [virtualBusy, setVirtualBusy] = useState(false);
-  const [virtualError, setVirtualError] = useState<string | null>(null);
+  const [virtualError, setVirtualError] = useState<FriendlyErrorInfo | null>(null);
+
+  const dismissToast = useCallback((id: number) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    (tone: SemanticTone, title: string, detail?: string) => {
+      const id = toastIdRef.current++;
+      setToasts((prev) => [...prev.slice(-3), { id, tone, title, detail }]);
+      const timer = window.setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 5000);
+      toastTimersRef.current.set(id, timer);
+    },
+    []
+  );
+
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      for (const timer of timers.values()) {
+        window.clearTimeout(timer);
+      }
+      timers.clear();
+    };
+  }, []);
 
   const lastWsFlagsRef = useRef<{
     drift: boolean;
@@ -164,7 +230,9 @@ export const App: React.FC = () => {
       setRHistory(st.r_history);
       setGlobalError(null);
     } catch (err) {
-      setGlobalError(`API connection issue: ${errText(err)}`);
+      setGlobalError(
+        toFriendlyError(err, "Unable to connect to the TwinPilot backend service.")
+      );
     }
   }, []);
 
@@ -293,9 +361,17 @@ export const App: React.FC = () => {
       };
     };
 
+    const onWindowOnline = () => {
+      if (!closedByCleanup && (!ws || ws.readyState === WebSocket.CLOSED)) {
+        connect();
+      }
+    };
+    window.addEventListener("online", onWindowOnline);
+
     connect();
     return () => {
       closedByCleanup = true;
+      window.removeEventListener("online", onWindowOnline);
       if (reconnectTimer !== null) {
         window.clearTimeout(reconnectTimer);
       }
@@ -307,9 +383,16 @@ export const App: React.FC = () => {
 
   const executeRun = useCallback(
     async (spec: ScenarioSpec) => {
-      let cancelled = false;
+      if (runAbortRef.current) {
+        runAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      runAbortRef.current = controller;
+      let stopped = false;
+
       setRunning(true);
       setRunError(null);
+      setCancelNotice(null);
       setApprovedOrder(null);
       setApproveError(null);
       setExpandedSteps((prev) => ({ ...prev, step2: true }));
@@ -331,7 +414,7 @@ export const App: React.FC = () => {
       const pollId = window.setInterval(() => {
         void fetchScenarioProgress(spec.scenario_id)
           .then((prog) => {
-            if (!cancelled) {
+            if (!stopped && !controller.signal.aborted) {
               setProgress(prog);
             }
           })
@@ -341,10 +424,12 @@ export const App: React.FC = () => {
       }, 180);
 
       try {
-        const res = await runScenario(spec);
-        cancelled = true;
+        const res = await runScenario(spec, controller.signal);
+        stopped = true;
         window.clearInterval(timerId);
         window.clearInterval(pollId);
+        if (controller.signal.aborted) return;
+
         setRunResponse(res);
         setProgress((prev) => ({
           scenario_id: res.scenario_id,
@@ -359,22 +444,45 @@ export const App: React.FC = () => {
         setLastRunWallMs(performance.now() - started);
         await syncHealthAndState();
       } catch (err) {
-        cancelled = true;
+        stopped = true;
         window.clearInterval(timerId);
         window.clearInterval(pollId);
         setProgress(null);
-        setRunError(errText(err));
+        if (controller.signal.aborted) {
+          setCancelNotice(
+            "Stopped waiting for results. Any running backend simulation continues independently."
+          );
+          return;
+        }
+        setRunError(
+          toFriendlyError(err, "Unable to complete the simulation run.")
+        );
       } finally {
-        cancelled = true;
+        stopped = true;
         window.clearInterval(timerId);
         window.clearInterval(pollId);
+        if (runAbortRef.current === controller) {
+          runAbortRef.current = null;
+        }
         setRunning(false);
       }
     },
     [syncHealthAndState]
   );
 
-  // Ref-stabilized handlers keep React.memo step panels completely insulated from 5 Hz telemetry ticks
+  const handleCancelRun = useCallback(() => {
+    if (runAbortRef.current) {
+      runAbortRef.current.abort();
+      runAbortRef.current = null;
+    }
+    setRunning(false);
+    setProgress(null);
+    setCancelNotice(
+      "Stopped waiting for results. Any running backend simulation continues independently."
+    );
+  }, []);
+
+  // Ref-stabilized handlers keep React.memo step panels insulated from 5 Hz telemetry ticks
   const latestStateRef = useRef({
     queryText,
     manualSpec,
@@ -401,7 +509,7 @@ export const App: React.FC = () => {
       }
       return comp;
     } catch (err) {
-      setCompileError(errText(err));
+      setCompileError(toFriendlyError(err, "Could not compile instruction."));
       return null;
     } finally {
       setCompiling(false);
@@ -439,13 +547,32 @@ export const App: React.FC = () => {
         const res = await triggerShock(name, faultOpts);
         setShockResult(res);
         await syncHealthAndState();
+        const label =
+          name === "rush_order"
+            ? "Rush order applied"
+            : name === "peak_tariff"
+              ? "Peak tariff applied"
+              : name === "inject_drift"
+                ? "Drift injected"
+                : faultOpts?.clear
+                  ? "Sensor fault cleared"
+                  : "Sensor fault injected";
+        pushToast(
+          name === "inject_drift" || (name === "sensor_fault" && !faultOpts?.clear)
+            ? "warn"
+            : "pass",
+          label,
+          `Tick ${formatGroupedInt(res.tick)} · Order ${formatGroupedInt(res.snapshot_summary.order_quantity)} units`
+        );
       } catch (err) {
-        setShockError(errText(err));
+        const friendly = toFriendlyError(err, `Failed to apply shock ${name}.`);
+        setShockError(friendly);
+        pushToast("block", "Shock failed", friendly.message);
       } finally {
         setShockBusy(null);
       }
     },
-    [syncHealthAndState]
+    [syncHealthAndState, pushToast]
   );
 
   const handleRecalibrate = useCallback(async () => {
@@ -457,13 +584,20 @@ export const App: React.FC = () => {
       setRecalResult(res);
       setRHistory(res.r_history);
       await syncHealthAndState();
+      pushToast(
+        res.accepted ? "pass" : "warn",
+        res.accepted ? "Twin recalibrated" : "Recalibration check completed",
+        `Residual ${res.temp_residual_before.toFixed(3)} → ${res.temp_residual_after.toFixed(3)} °C (${res.residual_improvement_pct.toFixed(1)}% improvement)`
+      );
     } catch (err) {
-      setRecalError(errText(err));
+      const friendly = toFriendlyError(err, "Recalibration was refused.");
+      setRecalError(friendly);
+      pushToast("block", "Recalibration failed", friendly.message);
       await syncHealthAndState();
     } finally {
       setRecalBusy(false);
     }
-  }, [syncHealthAndState]);
+  }, [syncHealthAndState, pushToast]);
 
   const handleRollback = useCallback(async () => {
     setRollbackBusy(true);
@@ -472,12 +606,21 @@ export const App: React.FC = () => {
       const res = await rollbackTwin();
       setRollbackResult(res);
       await syncHealthAndState();
+      pushToast(
+        res.rolled_back ? "pass" : "warn",
+        res.rolled_back ? "Twin parameters rolled back" : "Rollback notice",
+        res.rolled_back
+          ? `Bias ${res.restored_theta.temp_bias_c.toFixed(3)} °C, wear ${res.restored_theta.wear_multiplier.toFixed(3)}`
+          : res.reason
+      );
     } catch (err) {
-      setRollbackError(errText(err));
+      const friendly = toFriendlyError(err, "Rollback failed.");
+      setRollbackError(friendly);
+      pushToast("block", "Rollback failed", friendly.message);
     } finally {
       setRollbackBusy(false);
     }
-  }, [syncHealthAndState]);
+  }, [syncHealthAndState, pushToast]);
 
   const handleApprove = useCallback(
     async (operatorName: string, acknowledgedWarnings: boolean) => {
@@ -496,13 +639,20 @@ export const App: React.FC = () => {
           notes: "Approved from TwinPilot cockpit",
         });
         setApprovedOrder(wo);
+        pushToast(
+          "pass",
+          "Work order issued",
+          `${wo.work_order_id} (${wo.branch_label})`
+        );
       } catch (err) {
-        setApproveError(errText(err));
+        setApproveError(
+          toFriendlyError(err, "Backend refused work-order approval.")
+        );
       } finally {
         setApproveBusy(false);
       }
     },
-    []
+    [pushToast]
   );
 
   const handleToggleVirtualSensor = useCallback(
@@ -513,7 +663,9 @@ export const App: React.FC = () => {
         await toggleVirtualSensor(enabled);
         await syncHealthAndState();
       } catch (err) {
-        setVirtualError(errText(err));
+        setVirtualError(
+          toFriendlyError(err, "Unable to toggle virtual sensor.")
+        );
       } finally {
         setVirtualBusy(false);
       }
@@ -545,7 +697,10 @@ export const App: React.FC = () => {
     () => setExpandedSteps((prev) => ({ ...prev, step3: !prev.step3 })),
     []
   );
-  const openLedgerTab = useCallback(() => setActiveTab("ledger"), []);
+  const handleVerifyLedger = useCallback(() => {
+    setActiveTab("ledger");
+    setLedgerVerifyTrigger((n) => n + 1);
+  }, []);
 
   const selectedBranch: BranchResult | null = runResponse
     ? runResponse.branches.find((b) => b.branch_id === selectedBranchId) ??
@@ -619,15 +774,14 @@ export const App: React.FC = () => {
         driftFlag={Boolean(stateData?.drift_flag ?? health?.drift_flag)}
         consecutiveNonPassTicks={stateData?.consecutive_non_pass_ticks ?? 0}
         sensorHealth={stateData?.sensor_health ?? null}
+        rHistory={rHistory}
         lastCompilePath={compileResult?.compile_path ?? null}
         offlineCached={Boolean(runResponse?.offline_cached)}
         onRefreshState={handleRefreshState}
       />
 
       {globalError && (
-        <div className="error-box" role="alert">
-          {globalError}
-        </div>
+        <ErrorCard error={globalError} onRetry={handleRefreshState} />
       )}
 
       {health?.ledger_verified === false && (
@@ -637,131 +791,152 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {activeTab === "cockpit" && (
-        <div className="cockpit-layout">
-          <main className="cockpit-main-grid">
-            <LeftPlantRail
+      <ToastRegion toasts={toasts} onDismiss={dismissToast} />
+
+      <div className="cockpit-layout" hidden={activeTab !== "cockpit"}>
+        <main className="cockpit-main-grid">
+          <LeftPlantRail
+            snapshot={stateData?.snapshot ?? null}
+            summary={stateData?.snapshot_summary ?? null}
+            frames={liveFrames}
+            activeGateResult={activeGateResult}
+            wsConnected={wsConnected}
+          />
+
+          <div className="center-column">
+            <PlantMonitor
               snapshot={stateData?.snapshot ?? null}
               summary={stateData?.snapshot_summary ?? null}
               frames={liveFrames}
+              overallTrustStatus={displayOverallStatus}
+              trustPolicyReason={displayPolicyReason}
+              sensorHealth={stateData?.sensor_health ?? null}
               activeGateResult={activeGateResult}
+              runResponse={runResponse}
+              progress={progress}
+              running={running}
+              wsConnected={wsConnected}
+              hidden={activeTab !== "cockpit"}
             />
+          </div>
 
-            <div className="center-column">
-              <PlantMonitor
-                snapshot={stateData?.snapshot ?? null}
-                summary={stateData?.snapshot_summary ?? null}
-                frames={liveFrames}
-                overallTrustStatus={displayOverallStatus}
-                trustPolicyReason={displayPolicyReason}
-                sensorHealth={stateData?.sensor_health ?? null}
-                activeGateResult={activeGateResult}
-                runResponse={runResponse}
-                progress={progress}
-                running={running}
-              />
-            </div>
-
-            <div className="right-column steps-stack">
-              <ScenarioPlanner
-                expanded={expandedSteps.step1}
-                hasRun={Boolean(runResponse)}
-                onExpand={toggleStep1}
-                queryText={queryText}
-                onQueryTextChange={setQueryText}
-                manualSpec={manualSpec}
-                onManualSpecChange={setManualSpec}
-                compileResult={compileResult}
-                activeGateResult={activeGateResult}
-                gateSourceLabel={
-                  compileMatchesRun && selectedBranch
-                    ? "Run Verdict"
-                    : "Compile Pre-check"
-                }
-                compiling={compiling}
-                running={running}
-                offlineCached={Boolean(runResponse?.offline_cached)}
-                goldenFallback={Boolean(
-                  runResponse?.degradation_applied.includes("cached_golden_result")
-                )}
-                llmFallbackActive={Boolean(health?.llm_fallback_active)}
-                compileError={compileError}
-                runError={runError}
-                onCompileOnly={handleCompileOnly}
-                onCompileAndRun={handleCompileAndRun}
-                onRunManual={handleRunManual}
-              />
-
-              <BranchDiffDeck
-                expanded={expandedSteps.step2}
-                onExpand={toggleStep2}
-                runResponse={runResponse}
-                progress={progress}
-                running={running}
-                selectedBranchId={selectedBranchId}
-                onSelectBranch={handleSelectBranch}
-              />
-
-              <ApprovePanel
-                expanded={expandedSteps.step3}
-                onExpand={toggleStep3}
-                selectedBranch={selectedBranch}
-                liveTrustStatus={liveTrustStatus}
-                liveTrustReason={stateData?.trust_policy_reason ?? ""}
-                approveBusy={approveBusy}
-                approvedOrder={approvedOrder}
-                approveError={approveError}
-                onApprove={handleApprove}
-                onOpenLedger={openLedgerTab}
-              />
-            </div>
-          </main>
-
-          <div className="bottom-docks">
-            <DemoControlsDock
-              driftFlag={Boolean(stateData?.drift_flag)}
-              sensorHealthy={stateData?.sensor_health.healthy ?? true}
-              virtualSensorActive={Boolean(
-                stateData?.virtual_sensor_active ??
-                  health?.virtual_sensor_active ??
-                  true
-              )}
-              virtualBusy={virtualBusy}
-              virtualError={virtualError}
-              shockBusy={shockBusy}
-              shockResult={shockResult}
-              shockError={shockError}
-              recalBusy={recalBusy}
-              recalResult={recalResult}
-              recalError={recalError}
-              rollbackBusy={rollbackBusy}
-              rollbackResult={rollbackResult}
-              rollbackError={rollbackError}
-              onTriggerShock={handleTriggerShock}
-              onRecalibrate={handleRecalibrate}
-              onRollback={handleRollback}
-              onToggleVirtualSensor={handleToggleVirtualSensor}
-            />
-
-            <DetailsDock
+          <div className="right-column steps-stack">
+            <ScenarioPlanner
+              expanded={expandedSteps.step1}
+              hasRun={Boolean(runResponse)}
+              onExpand={toggleStep1}
+              queryText={queryText}
+              onQueryTextChange={setQueryText}
+              manualSpec={manualSpec}
+              onManualSpecChange={setManualSpec}
+              compileResult={compileResult}
               activeGateResult={activeGateResult}
               gateSourceLabel={
                 compileMatchesRun && selectedBranch
                   ? "Run Verdict"
                   : "Compile Pre-check"
               }
-              rHistory={rHistory}
+              compiling={compiling}
+              running={running}
+              offlineCached={Boolean(runResponse?.offline_cached)}
+              goldenFallback={Boolean(
+                runResponse?.degradation_applied.includes("cached_golden_result")
+              )}
+              llmFallbackActive={Boolean(health?.llm_fallback_active)}
+              compileError={compileError}
+              runError={runError}
+              onCompileOnly={handleCompileOnly}
+              onCompileAndRun={handleCompileAndRun}
+              onRunManual={handleRunManual}
+            />
+
+            <BranchDiffDeck
+              expanded={expandedSteps.step2}
+              onExpand={toggleStep2}
               runResponse={runResponse}
+              progress={progress}
               running={running}
               runElapsedMs={runElapsedMs}
-              lastRunWallMs={lastRunWallMs}
+              cancelNotice={cancelNotice}
+              runError={runError}
+              onCancelRun={handleCancelRun}
+              onRetryRun={handleCompileAndRun}
+              selectedBranchId={selectedBranchId}
+              onSelectBranch={handleSelectBranch}
+            />
+
+            <ApprovePanel
+              expanded={expandedSteps.step3}
+              onExpand={toggleStep3}
+              selectedBranch={selectedBranch}
+              liveTrustStatus={liveTrustStatus}
+              liveTrustReason={stateData?.trust_policy_reason ?? ""}
+              offlineCached={Boolean(runResponse?.offline_cached)}
+              approveBusy={approveBusy}
+              approvedOrder={approvedOrder}
+              approveError={approveError}
+              onApprove={handleApprove}
+              onVerifyLedger={handleVerifyLedger}
             />
           </div>
-        </div>
-      )}
+        </main>
 
-      {activeTab === "ledger" && <LedgerTab />}
-      {activeTab === "validation" && <ValidationTab />}
+        <div className="bottom-docks">
+          <DemoControlsDock
+            driftFlag={Boolean(stateData?.drift_flag)}
+            sensorHealthy={stateData?.sensor_health.healthy ?? true}
+            virtualSensorActive={Boolean(
+              stateData?.virtual_sensor_active ??
+                health?.virtual_sensor_active ??
+                true
+            )}
+            virtualBusy={virtualBusy}
+            virtualError={virtualError}
+            shockBusy={shockBusy}
+            shockResult={shockResult}
+            shockError={shockError}
+            recalBusy={recalBusy}
+            recalResult={recalResult}
+            recalError={recalError}
+            rollbackBusy={rollbackBusy}
+            rollbackResult={rollbackResult}
+            rollbackError={rollbackError}
+            onTriggerShock={handleTriggerShock}
+            onRecalibrate={handleRecalibrate}
+            onRollback={handleRollback}
+            onToggleVirtualSensor={handleToggleVirtualSensor}
+          />
+
+          <DetailsDock
+            compileResult={compileResult}
+            manualSpec={manualSpec}
+            activeGateResult={activeGateResult}
+            gateSourceLabel={
+              compileMatchesRun && selectedBranch
+                ? "Run Verdict"
+                : "Compile Pre-check"
+            }
+            rHistory={rHistory}
+            runResponse={runResponse}
+            running={running}
+            runElapsedMs={runElapsedMs}
+            lastRunWallMs={lastRunWallMs}
+            selectedBranchId={selectedBranchId}
+            onSelectBranch={handleSelectBranch}
+          />
+        </div>
+      </div>
+
+      <div hidden={activeTab !== "ledger"}>
+        <LedgerTab
+          active={activeTab === "ledger"}
+          verifyTriggerCount={ledgerVerifyTrigger}
+        />
+      </div>
+
+      <div hidden={activeTab !== "validation"}>
+        <ValidationTab active={activeTab === "validation"} />
+      </div>
     </div>
   );
 };

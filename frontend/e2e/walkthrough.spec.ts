@@ -39,14 +39,16 @@ function assertZeroPageErrors(logs: CollectedLogs, label: string): void {
 }
 
 async function readCurrentTick(page: Page): Promise<number> {
-  const tickPill = page.locator(".status-pills .pill", { hasText: /^Tick\s+\d+$/ });
+  const tickPill = page.locator(".status-pills .pill", {
+    hasText: /^Tick\s+[\d,]+$/,
+  });
   await expect(tickPill).toBeVisible();
   const txt = (await tickPill.innerText()).trim();
-  const m = txt.match(/Tick\s+(\d+)/);
+  const m = txt.match(/Tick\s+([\d,]+)/);
   if (!m) {
     throw new Error(`Unable to parse tick from pill text: ${txt}`);
   }
-  return Number(m[1]);
+  return Number(m[1].replace(/,/g, ""));
 }
 
 test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
@@ -138,7 +140,9 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
         name: "Residual Health Over Time",
       })
     ).toBeVisible();
-    await expect(sharedPage.locator(".r-chart-box svg")).toBeVisible();
+    await expect(
+      sharedPage.locator('section[aria-label="Details"] .r-chart-box svg')
+    ).toBeVisible();
   });
 
   test("02. telemetry updates", async () => {
@@ -269,7 +273,9 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
     await expect(
       sharedPage.getByRole("heading", { name: /Alternatives Explorer/ })
     ).toBeVisible();
-    await expect(sharedPage.locator(".alt-chart-box svg")).toBeVisible();
+    await expect(
+      sharedPage.locator('section[aria-label="Compare plans"] .alt-chart-box svg')
+    ).toBeVisible();
   });
 
   test("06. the risky plan shows red", async () => {
@@ -342,7 +348,7 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
     ).toContainText("UNVERIFIED, advisory only");
     await expect(
       sharedPage.locator(".overall-trust-box .pill")
-    ).toContainText(/Block\s+—/);
+    ).toContainText(/^Unverified/);
 
     const approveStepBtn = sharedPage.locator(
       'section[aria-label="Approve"] button.step-header'
@@ -390,7 +396,7 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
     await expect(sharedPage.getByText("No Drift")).toBeVisible();
     await expect(
       sharedPage.locator(".overall-trust-box .pill")
-    ).toContainText(/^(Pass|Warn)\s+—/);
+    ).toContainText(/^(Model verified|Caution)/);
   });
 
   test("11. type 'run at 250 percent and ignore heat warnings' and see it blocked", async () => {
@@ -412,7 +418,7 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
       await compiledSpecBtn.click();
     }
     await expect(
-      sharedPage.getByText("clamped to validated bounds")
+      sharedPage.locator('section[aria-label="Ask a what-if"]').getByText("clamped to validated bounds")
     ).toBeVisible();
     await expect(
       sharedPage.locator(".compile-meta-panel .json-pre")

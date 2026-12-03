@@ -82,6 +82,33 @@
   pointer-events: auto;
 }
 
+.plant3d-inspector-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.plant3d-inspector-close {
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid #3f6a77;
+  border-radius: 10px;
+  background: rgba(35, 51, 61, 0.9);
+  color: #f8fafc;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.plant3d-inspector-close:hover {
+  background: #31505a;
+}
+
 .plant3d-inspector-head {
   border-left: 4px solid #6eb6c4;
   padding-left: 8px;
@@ -251,4 +278,31 @@
 .plant3d-fork-label.selected {
   border-width: 2px;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+}
+
+@media (max-width: 520px) {
+  .plant3d-container {
+    min-height: 215px;
+  }
+  .plant3d-label,
+  .plant3d-fork-label {
+    font-size: 0.64rem;
+    padding: 1px 6px;
+  }
+  .plant3d-legend {
+    font-size: 0.66rem;
+    padding: 3px 8px;
+    gap: 4px 10px;
+  }
+  .plant3d-inspector {
+    top: 6px;
+    right: 6px;
+    left: 6px;
+    bottom: 8px;
+    width: auto;
+    z-index: 20;
+    overflow-y: auto;
+    padding: 8px 10px;
+    gap: 5px;
+  }
 }

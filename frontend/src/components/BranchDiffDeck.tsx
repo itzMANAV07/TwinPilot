@@ -11,10 +11,17 @@ import {
 } from "recharts";
 import type {
   BranchResult,
-  KPIBand,
   ProgressResponse,
   RunResponse,
 } from "../types/api";
+import {
+  formatCostWithUnit,
+  formatGroupedInt,
+  formatProbabilityRange,
+  formatWholePct,
+  type FriendlyErrorInfo,
+} from "../utils/format";
+import { CardSkeleton, ErrorCard, SpreadRangeBar } from "./FeedbackUi";
 import { StatusIcon } from "./StatusBadge";
 import { statusToTone } from "./statusUtils";
 
@@ -24,6 +31,11 @@ interface BranchDiffDeckProps {
   runResponse: RunResponse | null;
   progress: ProgressResponse | null;
   running: boolean;
+  runElapsedMs: number;
+  cancelNotice: string | null;
+  runError?: FriendlyErrorInfo | null;
+  onCancelRun: () => void;
+  onRetryRun?: () => void;
   selectedBranchId: string;
   onSelectBranch: (branchId: string) => void;
 }
@@ -32,10 +44,6 @@ function gatePillClass(status: string): string {
   if (status === "green") return "badge-pass";
   if (status === "amber") return "badge-warn";
   return "badge-block";
-}
-
-function pctStr(val: number): string {
-  return `${(val * 100).toFixed(1)}%`;
 }
 
 function cardTitleForBranch(branch: BranchResult): string {
@@ -74,46 +82,18 @@ function buildVerdictSentence(runResponse: RunResponse): string {
     lead = `Recommended passes (${recVerdict}) compared with Your plan (${opVerdict}).`;
   }
 
-  const onTimeSigned = `${d.on_time_probability_delta >= 0 ? "+" : ""}${(
+  const onTimeSigned = `${d.on_time_probability_delta >= 0 ? "+" : ""}${Math.round(
     d.on_time_probability_delta * 100
-  ).toFixed(1)}%`;
-  const costSigned = `${d.energy_cost_p50_delta >= 0 ? "+" : ""}${d.energy_cost_p50_delta.toFixed(1)}`;
-  const breakdownSigned = `${d.breakdown_probability_delta >= 0 ? "+" : ""}${(
-    d.breakdown_probability_delta * 100
-  ).toFixed(1)}%`;
+  )}%`;
+  const costSigned = `${d.energy_cost_p50_delta >= 0 ? "+" : ""}${formatGroupedInt(
+    d.energy_cost_p50_delta
+  )}`;
+  const breakdownSigned = `${
+    d.breakdown_probability_delta >= 0 ? "+" : ""
+  }${Math.round(d.breakdown_probability_delta * 100)}%`;
 
-  return `${lead} Recommended vs Your plan: on-time ${onTimeSigned}, energy cost ${costSigned}, breakdown ${breakdownSigned}.`;
+  return `${lead} Recommended vs Your plan: on-time ${onTimeSigned}, cost ${costSigned}, breakdown ${breakdownSigned}.`;
 }
-
-interface RangeBarProps {
-  label: string;
-  band: KPIBand;
-  unit: string;
-  digits?: number;
-}
-
-const RangeBar: React.FC<RangeBarProps> = ({ label, band, unit, digits = 0 }) => {
-  const span = band.p90 - band.p10;
-  const p50Pos = span > 1e-9 ? ((band.p50 - band.p10) / span) * 100 : 50;
-  const clampedPos = Math.max(4, Math.min(96, p50Pos));
-  return (
-    <div className="range-bar-wrap">
-      <div className="range-values">
-        <span>{label}</span>
-        <span>P10: {band.p10.toFixed(digits)}</span>
-        <strong>
-          P50: {band.p50.toFixed(digits)}
-          {unit}
-        </strong>
-        <span>P90: {band.p90.toFixed(digits)}</span>
-      </div>
-      <div className="range-track" aria-hidden="true">
-        <div className="range-fill" />
-        <div className="range-p50-dot" style={{ left: `${clampedPos}%` }} />
-      </div>
-    </div>
-  );
-};
 
 interface ScatterPoint {
   name: string;
@@ -131,6 +111,11 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
     runResponse,
     progress,
     running,
+    runElapsedMs,
+    cancelNotice,
+    runError = null,
+    onCancelRun,
+    onRetryRun,
     selectedBranchId,
     onSelectBranch,
   }) => {
@@ -144,6 +129,12 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
         ]
       : (progress?.partial_branches ?? []);
 
+    const isCachedResult = Boolean(
+      runResponse &&
+        (runResponse.offline_cached ||
+          runResponse.degradation_applied.includes("cached_golden_result"))
+    );
+
     const progressPct =
       progress && progress.runs_total > 0
         ? Math.min(100, Math.round((progress.runs_done / progress.runs_total) * 100))
@@ -155,11 +146,12 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
       runResponse?.recommended_plan ??
       null;
 
-    const stepSummary = runResponse && selectedBranch
-      ? `Selected: ${cardTitleForBranch(selectedBranch)} · Gate ${selectedBranch.gate_result.status.toUpperCase()} · On-time ${pctStr(selectedBranch.sim_result.kpis.on_time_probability.value)}`
-      : running
-        ? `Running simulations (${progressPct}%)`
-        : "Run a scenario in Step 1 to compare plans side by side";
+    const stepSummary =
+      runResponse && selectedBranch
+        ? `Selected: ${cardTitleForBranch(selectedBranch)} · ${gateVerdictWord(selectedBranch.gate_result.status)} · ${formatWholePct(selectedBranch.sim_result.kpis.on_time_probability.value)} on time`
+        : running
+          ? `Running simulations (${progressPct}%)`
+          : "Run a scenario in Step 1 to compare plans side by side";
 
     const scatterPass: ScatterPoint[] = [];
     const scatterWarnOrBlock: ScatterPoint[] = [];
@@ -170,11 +162,9 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
           name: cardTitleForBranch(br),
           branchId: br.branch_id,
           cost: Number(br.sim_result.kpis.energy_cost.p50.toFixed(1)),
-          onTimePct: Number(
-            (br.sim_result.kpis.on_time_probability.value * 100).toFixed(1)
-          ),
-          breakdownPct: Number(
-            (br.sim_result.kpis.breakdown_probability.value * 100).toFixed(1)
+          onTimePct: Math.round(br.sim_result.kpis.on_time_probability.value * 100),
+          breakdownPct: Math.round(
+            br.sim_result.kpis.breakdown_probability.value * 100
           ),
           gateStatus: br.gate_result.status,
         };
@@ -220,11 +210,12 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
         </button>
 
         {expanded && (
-          <div className="step-body">
+          <div className="step-body" aria-live="polite">
             {(running || (progress && !progress.completed)) && (
               <div
                 className="progress-banner"
                 role="progressbar"
+                aria-label="Planner simulation progress"
                 aria-valuenow={progressPct}
                 aria-valuemin={0}
                 aria-valuemax={100}
@@ -234,12 +225,24 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                     {progress &&
                     !progress.completed &&
                     progress.partial_branches.length >= 2
-                      ? "Phase B (screening & verifying candidates — Phase A ready)"
-                      : (progress?.phase ?? "Phase A")}
+                      ? "Phase A / Phase B — Screening finalists"
+                      : progress?.phase || "Phase A"}
                   </strong>
-                  <span>
-                    {progress?.runs_done ?? 0} / {progress?.runs_total ?? 0} runs (
-                    {progressPct}%)
+                  <span className="progress-meta-right">
+                    <span>
+                      {(runElapsedMs / 1000).toFixed(1)}s ·{" "}
+                      {formatGroupedInt(progress?.runs_done ?? 0)} /{" "}
+                      {formatGroupedInt(progress?.runs_total ?? 0)} runs ({progressPct}%)
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-xs"
+                      data-testid="cancel-run-btn"
+                      title="Stop waiting in browser (does not change backend state)"
+                      onClick={onCancelRun}
+                    >
+                      Cancel
+                    </button>
                   </span>
                 </div>
                 <div className="progress-track">
@@ -251,7 +254,21 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
               </div>
             )}
 
-            {!runResponse && !running && headlineBranches.length === 0 && (
+            {cancelNotice && !running && (
+              <div className="notice-info" role="status">
+                {cancelNotice}
+              </div>
+            )}
+
+            {runError && (
+              <ErrorCard error={runError} onRetry={onRetryRun} />
+            )}
+
+            {running && headlineBranches.length === 0 && (
+              <CardSkeleton lines={3} label="Running Phase A simulations" />
+            )}
+
+            {!runResponse && !running && headlineBranches.length === 0 && !cancelNotice && (
               <p className="muted-sm">
                 Compile and run a scenario in Step 1 to compare Baseline, Your plan,
                 and Recommended side-by-side from identical snapshot and CRN seeds.
@@ -260,21 +277,43 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
 
             {runResponse &&
               runResponse.degradation_applied.includes("cached_golden_result") && (
-                <div className="error-box" role="status">
-                  <strong>CACHED GOLDEN RESULT (OFFLINE_MODE fallback):</strong> Live SimPy
-                  exceeded the planner budget; displaying precomputed SimPy Monte Carlo
-                  cached baseline ({runResponse.degradation_applied.join(", ")}). Approve
-                  still verifies live sensor and drift trust.
+                <div className="error-card" role="status">
+                  <div className="error-card-body">
+                    <StatusIcon tone="warn" size={16} />
+                    <div className="error-card-copy">
+                      <p className="error-card-message">
+                        <strong>Cached example, not live:</strong> planner exceeded budget in offline demo mode and loaded precomputed results.
+                      </p>
+                      <p className="error-card-code">
+                        Code:{" "}
+                        <code>
+                          {runResponse.degradation_applied.join(", ")}
+                        </code>
+                      </p>
+                    </div>
+                  </div>
                 </div>
               )}
 
             {runResponse &&
               (runResponse.budget_exceeded || runResponse.partial) &&
               !runResponse.degradation_applied.includes("cached_golden_result") && (
-                <div className="error-box" role="status">
-                  <strong>Partial results — planner budget exceeded:</strong> degraded
-                  execution (
-                  {runResponse.degradation_applied.join(", ") || "budget_exceeded"}).
+                <div className="error-card" role="status">
+                  <div className="error-card-body">
+                    <StatusIcon tone="warn" size={16} />
+                    <div className="error-card-copy">
+                      <p className="error-card-message">
+                        Partial results shown because the planner hit its time budget.
+                      </p>
+                      <p className="error-card-code">
+                        Code:{" "}
+                        <code>
+                          {runResponse.degradation_applied.join(", ") ||
+                            "budget_exceeded"}
+                        </code>
+                      </p>
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -284,10 +323,16 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                   <span>
                     <strong>Verdict:</strong> {buildVerdictSentence(runResponse)}
                   </span>
-                  {runResponse.offline_cached && (
-                    <span className="pill badge-warn">
-                      Cached Golden / Offline Fallback
-                    </span>
+                  {isCachedResult && (
+                    <div className="inline-badges">
+                      <span className="pill badge-warn">
+                        <StatusIcon tone="warn" size={12} />
+                        Cached example, not live
+                      </span>
+                      <span className="pill badge-warn">
+                        Cached Golden / Offline Fallback
+                      </span>
+                    </div>
                   )}
                 </div>
               </div>
@@ -311,10 +356,18 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                   const cardTitle = cardTitleForBranch(branch);
                   const gateVerdictLabel = branch.gate_result.status.toUpperCase();
                   const gateWord = gateVerdictWord(branch.gate_result.status);
-                  const onTimeShort = `${Math.round(
-                    k.on_time_probability.value * 100
-                  )}% on time`;
-                  const rowTooltip = `${cardTitle} — shift ${branch.scenario.shift_hours.toFixed(0)}h, speed ${branch.scenario.speed_multiplier.toFixed(2)}x, batch +${branch.scenario.batch_offset_hours.toFixed(0)}h · On-time ${pctStr(k.on_time_probability.value)} · Breakdown ${pctStr(k.breakdown_probability.value)} · Units P50 ${k.units_completed.p50.toFixed(0)} · Cost P50 ${k.energy_cost.p50.toFixed(0)}`;
+                  const onTimeShort = `${formatWholePct(
+                    k.on_time_probability.value
+                  )} on time`;
+                  const onTimeRange = formatProbabilityRange(
+                    k.on_time_probability,
+                    "on time"
+                  );
+                  const breakdownRange = formatProbabilityRange(
+                    k.breakdown_probability,
+                    "breakdown risk"
+                  );
+                  const rowTooltip = `${cardTitle} — shift ${branch.scenario.shift_hours.toFixed(0)}h, speed ${branch.scenario.speed_multiplier.toFixed(2)}x, batch +${branch.scenario.batch_offset_hours.toFixed(0)}h · ${onTimeRange} · ${breakdownRange} · Units by due time (P50): ${formatGroupedInt(k.units_completed.p50)} · Cost (P50): ${formatCostWithUnit(k.energy_cost.p50)}`;
 
                   return (
                     <article
@@ -326,13 +379,17 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                     >
                       <div className="branch-row-main">
                         <h3 className="branch-row-name">{cardTitle}</h3>
-                        <span className="branch-ontime-nowrap">
+                        <span
+                          className="branch-ontime-nowrap"
+                          title="Chance of meeting the due time (on_time_probability)"
+                        >
                           {onTimeShort}
                         </span>
                         <span
                           className={`pill branch-verdict-nowrap ${gatePillClass(
                             branch.gate_result.status
                           )}`}
+                          title={`Safety gate status from API: ${gateVerdictLabel}`}
                         >
                           <StatusIcon
                             tone={statusToTone(branch.gate_result.status)}
@@ -341,20 +398,61 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                         </span>
                       </div>
 
+                      <div className="branch-prob-lines">
+                        <span
+                          className="branch-prob-item"
+                          title="Chance of meeting the due time (technical: on_time_probability, Wilson 95% interval)"
+                        >
+                          {onTimeRange}
+                        </span>
+                        <span
+                          className="branch-prob-item"
+                          title="Chance of an unplanned press failure (technical: breakdown_probability, Wilson 95% interval)"
+                        >
+                          {breakdownRange}
+                        </span>
+                      </div>
+
+                      <div className="branch-spread-bars">
+                        <SpreadRangeBar
+                          label="Units by due time"
+                          tooltip="Typical count completed by due time (technical: units_completed P10 / P50 / P90)"
+                          band={k.units_completed}
+                          mode="int"
+                        />
+                        <SpreadRangeBar
+                          label="Energy cost"
+                          tooltip="Total simulated energy tariff cost (technical: energy_cost P10 / P50 / P90)"
+                          band={k.energy_cost}
+                          mode="cost"
+                          unitSuffix=" cost units"
+                        />
+                      </div>
+
                       <div className="branch-row-sub">
                         <div className="branch-sub-meta">
-                          <span className="branch-gate-code">
+                          <span
+                            className="branch-gate-code"
+                            title="Raw API gate code"
+                          >
                             {gateVerdictLabel}
                           </span>
-                          <span>units {k.units_completed.p50.toFixed(0)}</span>
-                          <span>bd {pctStr(k.breakdown_probability.value)}</span>
                           {branch.is_recommended && (
-                            <span className="pill badge-pass">RECOMMENDED</span>
+                            <span className="pill badge-pass">
+                              <StatusIcon tone="pass" size={11} />
+                              RECOMMENDED
+                            </span>
                           )}
                           {isBorderline && (
                             <span className="pill badge-warn">
                               <StatusIcon tone="warn" size={11} />
                               Borderline
+                            </span>
+                          )}
+                          {isCachedResult && (
+                            <span className="pill badge-warn">
+                              <StatusIcon tone="warn" size={11} />
+                              Cached example, not live
                             </span>
                           )}
                         </div>
@@ -398,36 +496,34 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                         return (
                           <div key={`detail-${branch.branch_id}`} className="subpanel">
                             <strong>{cardTitleForBranch(branch)} — Bands &amp; Spread</strong>
-                            <RangeBar
-                              label="Units"
+                            <SpreadRangeBar
+                              label="Units by due time"
                               band={k.units_completed}
-                              unit=""
-                              digits={0}
+                              mode="int"
                             />
-                            <RangeBar
-                              label="Cost"
+                            <SpreadRangeBar
+                              label="Energy cost"
                               band={k.energy_cost}
-                              unit=""
-                              digits={0}
+                              mode="cost"
+                              unitSuffix=" cost units"
                             />
-                            <RangeBar
+                            <SpreadRangeBar
                               label="Energy"
                               band={k.energy_kwh}
-                              unit=" kWh"
-                              digits={0}
+                              mode="int"
+                              unitSuffix=" kWh"
                             />
-                            <RangeBar
+                            <SpreadRangeBar
                               label="Downtime"
                               band={k.unplanned_downtime_hours}
-                              unit=" h"
-                              digits={1}
+                              mode="hours"
                             />
                             <div className="drawer-spread">
                               <strong>Outcome Spread (P90−P10)/P50:</strong>
                               <div className="spread-grid">
                                 {Object.entries(spread).map(([metric, val]) => (
                                   <span key={metric}>
-                                    {metric}: <code>{(val * 100).toFixed(1)}%</code>
+                                    {metric}: <code>{formatWholePct(val)}</code>
                                   </span>
                                 ))}
                               </div>
@@ -534,11 +630,13 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                                 name="Gate Passed"
                                 data={scatterPass}
                                 fill="#1f8a5b"
+                                isAnimationActive={false}
                               />
                               <Scatter
                                 name="Gate Blocked"
                                 data={scatterWarnOrBlock}
                                 fill="#c0392b"
+                                isAnimationActive={false}
                               />
                             </ScatterChart>
                           </ResponsiveContainer>
@@ -550,8 +648,8 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                               <tr>
                                 <th>Plan</th>
                                 <th>Schedule</th>
-                                <th>On-Time</th>
-                                <th>Breakdown</th>
+                                <th>On-time</th>
+                                <th>Breakdown risk</th>
                                 <th>Cost P50</th>
                                 <th>Gate</th>
                                 <th />
@@ -564,21 +662,25 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                                     <strong>{alt.label}</strong>
                                   </td>
                                   <td>
-                                    {alt.scenario.shift_hours.toFixed(0)}h /{" "}
+                                    {alt.scenario.shift_hours.toFixed(0)} h /{" "}
                                     {alt.scenario.speed_multiplier.toFixed(2)}x / +
-                                    {alt.scenario.batch_offset_hours.toFixed(0)}h
+                                    {alt.scenario.batch_offset_hours.toFixed(0)} h
                                   </td>
                                   <td>
-                                    {pctStr(
+                                    {formatWholePct(
                                       alt.sim_result.kpis.on_time_probability.value
                                     )}
                                   </td>
                                   <td>
-                                    {pctStr(
+                                    {formatWholePct(
                                       alt.sim_result.kpis.breakdown_probability.value
                                     )}
                                   </td>
-                                  <td>{alt.sim_result.kpis.energy_cost.p50.toFixed(0)}</td>
+                                  <td>
+                                    {formatCostWithUnit(
+                                      alt.sim_result.kpis.energy_cost.p50
+                                    )}
+                                  </td>
                                   <td>
                                     <span
                                       className={`pill ${gatePillClass(
@@ -588,7 +690,7 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                                       <StatusIcon
                                         tone={statusToTone(alt.gate_result.status)}
                                       />
-                                      {alt.gate_result.status}
+                                      {gateVerdictWord(alt.gate_result.status)}
                                     </span>
                                   </td>
                                   <td>

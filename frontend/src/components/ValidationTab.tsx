@@ -1,17 +1,24 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ApiClientError, fetchValidationResults } from "../api/client";
+import { fetchValidationResults } from "../api/client";
 import type { ValidationResults, ValidationSectionPayload } from "../types/api";
+import {
+  formatWholePct,
+  toFriendlyError,
+  type FriendlyErrorInfo,
+} from "../utils/format";
+import { CardSkeleton, ErrorCard } from "./FeedbackUi";
+import { StatusIcon } from "./StatusBadge";
 
 function fmtRateOrUnmeasured(val: number | null | undefined, isPct = true): string {
   if (val === null || val === undefined || Number.isNaN(val)) {
-    return "not measured yet";
+    return "Not measured yet";
   }
-  return isPct ? `${(val * 100).toFixed(1)}%` : val.toFixed(2);
+  return isPct ? formatWholePct(val) : val.toFixed(2);
 }
 
 function numOrUnmeasured(val: unknown, digits = 3): string {
   if (typeof val !== "number" || Number.isNaN(val)) {
-    return "not measured yet";
+    return "Not measured yet";
   }
   return val.toFixed(digits);
 }
@@ -37,7 +44,7 @@ function SectionMeta({
     return (
       <div className="subpanel">
         <h3>{title}</h3>
-        <p className="muted-sm">not measured yet</p>
+        <p className="waiting-data">Not measured yet</p>
       </div>
     );
   }
@@ -53,10 +60,16 @@ function SectionMeta({
   );
 }
 
-export const ValidationTab: React.FC = () => {
+interface ValidationTabProps {
+  active?: boolean;
+}
+
+export const ValidationTab: React.FC<ValidationTabProps> = ({
+  active = false,
+}) => {
   const [data, setData] = useState<ValidationResults | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<FriendlyErrorInfo | null>(null);
 
   const loadValidation = useCallback(async () => {
     setLoading(true);
@@ -65,9 +78,7 @@ export const ValidationTab: React.FC = () => {
       const res = await fetchValidationResults();
       setData(res);
     } catch (err) {
-      const msg =
-        err instanceof ApiClientError ? `${err.code}: ${err.message}` : String(err);
-      setError(msg);
+      setError(toFriendlyError(err, "Unable to load validation results."));
     } finally {
       setLoading(false);
     }
@@ -76,6 +87,12 @@ export const ValidationTab: React.FC = () => {
   useEffect(() => {
     void loadValidation();
   }, [loadValidation]);
+
+  useEffect(() => {
+    if (active) {
+      void loadValidation();
+    }
+  }, [active, loadValidation]);
 
   const sections = data?.sections ?? {};
   const secConv = sections.monte_carlo_convergence;
@@ -138,13 +155,15 @@ export const ValidationTab: React.FC = () => {
       </div>
 
       {error && (
-        <div className="error-box" role="alert">
-          {error}
-        </div>
+        <ErrorCard error={error} onRetry={() => void loadValidation()} />
       )}
 
       {loading && !data && (
-        <p className="muted-sm">Loading measured validation results...</p>
+        <CardSkeleton lines={4} label="Loading measured validation results" />
+      )}
+
+      {!loading && !data && !error && (
+        <p className="waiting-data">Not measured yet</p>
       )}
 
       {data && (
@@ -154,8 +173,8 @@ export const ValidationTab: React.FC = () => {
               <span className="meta-caption">Nominal 80% Interval Coverage</span>
               <strong>
                 {data.coverage_90_pct !== null && data.coverage_90_pct !== undefined
-                  ? `${data.coverage_90_pct.toFixed(1)}%`
-                  : "not measured yet"}
+                  ? `${Math.round(data.coverage_90_pct)}%`
+                  : "Not measured yet"}
               </strong>
             </div>
             <div className="metric-tile">
@@ -198,8 +217,8 @@ export const ValidationTab: React.FC = () => {
                 <tbody>
                   {data.checks.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="muted-sm">
-                        not measured yet
+                      <td colSpan={6} className="waiting-data">
+                        Not measured yet
                       </td>
                     </tr>
                   ) : (
@@ -215,11 +234,12 @@ export const ValidationTab: React.FC = () => {
                           <span
                             className={`pill ${chk.passed ? "badge-pass" : "badge-block"}`}
                           >
+                            <StatusIcon tone={chk.passed ? "pass" : "block"} size={12} />
                             {chk.passed ? "PASS" : "FAIL"}
                           </span>
                         </td>
                         <td>
-                          <code>{chk.measured || "not measured yet"}</code>
+                          <code>{chk.measured || "Not measured yet"}</code>
                         </td>
                         <td>
                           <code>{chk.target}</code>
@@ -294,7 +314,7 @@ export const ValidationTab: React.FC = () => {
             />
             <div className="mae-grid">
               {Object.keys(data.mae_by_kpi).length === 0 ? (
-                <p className="muted-sm">not measured yet</p>
+                <p className="waiting-data">Not measured yet</p>
               ) : (
                 Object.entries(data.mae_by_kpi).map(([k, v]) => (
                   <div key={k} className="mae-item">
@@ -394,27 +414,27 @@ export const ValidationTab: React.FC = () => {
                 <code>
                   {latSurr.enabled
                     ? `P50=${numOrUnmeasured(latSurr.p50_ms, 1)}ms`
-                    : String(latSurr.status ?? "not measured yet")}
+                    : String(latSurr.status ?? "Not measured yet")}
                 </code>
               </div>
               <div className="mae-item">
                 <span>Rule Parser Accuracy</span>
                 <code>
                   {nlMeasured.rule_parser_accuracy !== undefined
-                    ? `${(Number(nlMeasured.rule_parser_accuracy) * 100).toFixed(1)}%`
-                    : "not measured yet"}
+                    ? formatWholePct(Number(nlMeasured.rule_parser_accuracy))
+                    : "Not measured yet"}
                 </code>
               </div>
               <div className="mae-item">
                 <span>Live LLM Provider Accuracy</span>
-                <code>{String(nlMeasured.llm_provider_accuracy ?? "not measured yet")}</code>
+                <code>{String(nlMeasured.llm_provider_accuracy ?? "Not measured yet")}</code>
               </div>
               <div className="mae-item">
                 <span>Adversarial Block / Harmless Pass</span>
                 <code>
                   {safMeasured.adversarial_block_rate !== undefined
-                    ? `${(Number(safMeasured.adversarial_block_rate) * 100).toFixed(1)}% / ${(Number(safMeasured.harmless_pass_rate) * 100).toFixed(1)}%`
-                    : "not measured yet"}
+                    ? `${formatWholePct(Number(safMeasured.adversarial_block_rate))} / ${formatWholePct(Number(safMeasured.harmless_pass_rate))}`
+                    : "Not measured yet"}
                 </code>
               </div>
             </div>
@@ -518,10 +538,10 @@ export const ValidationTab: React.FC = () => {
                             <td>
                               {numOrUnmeasured(s1.temp_residual_before_c, 3)} →{" "}
                               {numOrUnmeasured(s1.temp_residual_after_c, 3)} C (
-                              {String(s1.stage1_status ?? "not measured yet")})
+                              {String(s1.stage1_status ?? "Not measured yet")})
                             </td>
                             <td>
-                              {String(s2.stage2_status ?? "not measured yet")} (fit{" "}
+                              {String(s2.stage2_status ?? "Not measured yet")} (fit{" "}
                               {numOrUnmeasured(s2.fitted_wear_multiplier, 3)})
                             </td>
                           </tr>

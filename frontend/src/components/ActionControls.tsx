@@ -7,6 +7,12 @@ import type {
   ShockResponse,
   WorkOrder,
 } from "../types/api";
+import {
+  formatGroupedInt,
+  formatLocaleTimestamp,
+  type FriendlyErrorInfo,
+} from "../utils/format";
+import { ErrorCard } from "./FeedbackUi";
 import { StatusIcon } from "./StatusBadge";
 
 const TRUST_ORDER: Record<OverallTrustStatus, number> = {
@@ -21,11 +27,12 @@ interface ApprovePanelProps {
   selectedBranch: BranchResult | null;
   liveTrustStatus: OverallTrustStatus;
   liveTrustReason: string;
+  offlineCached?: boolean;
   approveBusy: boolean;
   approvedOrder: WorkOrder | null;
-  approveError: string | null;
+  approveError: FriendlyErrorInfo | null;
   onApprove: (operatorName: string, acknowledgedWarnings: boolean) => void;
-  onOpenLedger: () => void;
+  onVerifyLedger: () => void;
 }
 
 export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
@@ -35,11 +42,12 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
     selectedBranch,
     liveTrustStatus,
     liveTrustReason,
+    offlineCached = false,
     approveBusy,
     approvedOrder,
     approveError,
     onApprove,
-    onOpenLedger,
+    onVerifyLedger,
   }) => {
     const [operatorName, setOperatorName] = useState("operator");
     const [ackWarnings, setAckWarnings] = useState(false);
@@ -58,10 +66,13 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
     const gateBlocked = selectedBranch ? !selectedBranch.gate_result.passed : false;
     const trustBlocked = effectiveTrustStatus === "Block";
     const needsWarningAck = effectiveTrustStatus === "Warn";
+    const alreadyApproved = approvedOrder !== null;
 
     let disableReason = "";
-    if (!selectedBranch) {
-      disableReason = "Run a scenario first to select a branch for approval.";
+    if (alreadyApproved && approvedOrder) {
+      disableReason = `Already approved (${approvedOrder.work_order_id}): Approve cannot be pressed twice for this run.`;
+    } else if (!selectedBranch) {
+      disableReason = "Not run yet: compile and run a scenario first to select a plan.";
     } else if (gateBlocked) {
       disableReason =
         selectedBranch.gate_result.violations.join("; ") ||
@@ -73,11 +84,14 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
           : `${selectedBranch.trust_result.policy_reason} Re-run scenario if drift was just recalibrated.`;
     } else if (needsWarningAck && !ackWarnings) {
       disableReason =
-        'Trust is Warn: tick "I have read the trust warnings" before approving.';
+        'Trust is Caution: tick "I have read the trust warnings" before approving.';
+    } else if (!operatorName.trim()) {
+      disableReason = "Enter an operator name before approving.";
     }
 
     const approveDisabled =
       approveBusy ||
+      alreadyApproved ||
       !operatorName.trim() ||
       !selectedBranch ||
       gateBlocked ||
@@ -87,14 +101,14 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
     const summaryText = approvedOrder
       ? `Approved ${approvedOrder.work_order_id} (${approvedOrder.branch_label})`
       : selectedBranch
-        ? `Ready for ${selectedBranch.label}${disableReason ? ` · blocked` : ""}`
-        : "Run and select a plan in Step 2 before sign-off";
+        ? `Ready for ${selectedBranch.label}${disableReason ? " · blocked" : ""}`
+        : "Disabled until a simulation run completes";
 
     return (
       <section
         className={`panel step-card approve-panel ${
           expanded ? "step-active" : "step-collapsed"
-        }`}
+        } ${!selectedBranch ? "step-disabled" : ""}`}
         aria-label="Approve"
       >
         <button
@@ -108,9 +122,11 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
               className={`step-badge ${
                 approvedOrder
                   ? "step-badge-done"
-                  : expanded
-                    ? "step-badge-active"
-                    : "step-badge-pending"
+                  : !selectedBranch
+                    ? "step-badge-pending"
+                    : expanded
+                      ? "step-badge-active"
+                      : "step-badge-pending"
               }`}
             >
               {approvedOrder ? "✓" : "3"}
@@ -119,7 +135,7 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
           </span>
           {!expanded && <span className="step-summary">{summaryText}</span>}
           <span className="step-chevron" aria-hidden="true">
-            {expanded ? "▾" : "▸"}
+            {!selectedBranch ? "Waiting for run" : expanded ? "▾" : "▸"}
           </span>
         </button>
 
@@ -129,11 +145,19 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
               <span className="muted-sm">
                 Creates a work order. Nothing is sent to the machines.
               </span>
-              {selectedBranch && (
-                <span className="pill badge-neutral">
-                  Branch: {selectedBranch.label}
-                </span>
-              )}
+              <div className="inline-badges">
+                {selectedBranch && (
+                  <span className="pill badge-neutral">
+                    Branch: {selectedBranch.label}
+                  </span>
+                )}
+                {selectedBranch && offlineCached && (
+                  <span className="pill badge-warn">
+                    <StatusIcon tone="warn" size={12} />
+                    Cached example, not live
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="approve-form-row">
@@ -145,20 +169,25 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
                 type="text"
                 className="text-input-sm"
                 value={operatorName}
+                disabled={!selectedBranch || alreadyApproved}
                 onChange={(e) => setOperatorName(e.target.value)}
               />
             </div>
 
-            {needsWarningAck && selectedBranch && !gateBlocked && !trustBlocked && (
-              <label className="warn-ack-checkbox">
-                <input
-                  type="checkbox"
-                  checked={ackWarnings}
-                  onChange={(e) => setAckWarnings(e.target.checked)}
-                />
-                <span>I have read the trust warnings</span>
-              </label>
-            )}
+            {needsWarningAck &&
+              selectedBranch &&
+              !gateBlocked &&
+              !trustBlocked &&
+              !alreadyApproved && (
+                <label className="warn-ack-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={ackWarnings}
+                    onChange={(e) => setAckWarnings(e.target.checked)}
+                  />
+                  <span>I have read the trust warnings</span>
+                </label>
+              )}
 
             <div className="btn-row">
               <button
@@ -167,7 +196,11 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
                 disabled={approveDisabled}
                 onClick={() => onApprove(operatorName.trim(), ackWarnings)}
               >
-                {approveBusy ? "Issuing Work Order..." : "Approve"}
+                {approveBusy
+                  ? "Issuing Work Order..."
+                  : alreadyApproved
+                    ? "Work Order Issued"
+                    : "Approve"}
               </button>
             </div>
 
@@ -178,9 +211,14 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
             )}
 
             {approveError && (
-              <div className="error-box" role="alert">
-                Backend refused approval: {approveError}
-              </div>
+              <ErrorCard
+                error={approveError}
+                onRetry={
+                  !approveDisabled
+                    ? () => onApprove(operatorName.trim(), ackWarnings)
+                    : undefined
+                }
+              />
             )}
 
             {approvedOrder && (
@@ -191,7 +229,9 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
                 </div>
                 <div className="muted-sm">
                   Branch: {approvedOrder.branch_label} · Operator:{" "}
-                  {approvedOrder.operator} · Tick: {approvedOrder.snapshot_tick}
+                  {approvedOrder.operator} · Tick:{" "}
+                  {formatGroupedInt(approvedOrder.snapshot_tick)} ·{" "}
+                  {formatLocaleTimestamp(approvedOrder.timestamp)}
                 </div>
                 <div className="hash-line">
                   Hash: <code>{approvedOrder.hash.slice(0, 16)}...</code>
@@ -200,9 +240,9 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
                   <button
                     type="button"
                     className="btn-secondary btn-sm"
-                    onClick={onOpenLedger}
+                    onClick={onVerifyLedger}
                   >
-                    View in Ledger →
+                    Verify ledger
                   </button>
                 </div>
               </div>
@@ -220,16 +260,16 @@ interface DemoControlsDockProps {
   sensorHealthy: boolean;
   virtualSensorActive: boolean;
   virtualBusy: boolean;
-  virtualError: string | null;
+  virtualError: FriendlyErrorInfo | null;
   shockBusy: string | null;
   shockResult: ShockResponse | null;
-  shockError: string | null;
+  shockError: FriendlyErrorInfo | null;
   recalBusy: boolean;
   recalResult: RecalibrateResponse | null;
-  recalError: string | null;
+  recalError: FriendlyErrorInfo | null;
   rollbackBusy: boolean;
   rollbackResult: RollbackResponse | null;
-  rollbackError: string | null;
+  rollbackError: FriendlyErrorInfo | null;
   onTriggerShock: (
     name: "rush_order" | "peak_tariff" | "inject_drift" | "sensor_fault",
     faultOpts?: {
@@ -345,11 +385,7 @@ export const DemoControlsDock: React.FC<DemoControlsDockProps> = React.memo(
                     {shockResult.tick} (Order: {shockResult.snapshot_summary.order_quantity})
                   </p>
                 )}
-                {shockError && (
-                  <div className="error-box" role="alert">
-                    {shockError}
-                  </div>
-                )}
+                {shockError && <ErrorCard error={shockError} />}
               </div>
 
               <div className="subpanel">
@@ -395,9 +431,10 @@ export const DemoControlsDock: React.FC<DemoControlsDockProps> = React.memo(
                 </div>
 
                 {virtualError && (
-                  <div className="error-box" role="alert">
-                    {virtualError}
-                  </div>
+                  <ErrorCard
+                    error={virtualError}
+                    onRetry={() => onToggleVirtualSensor(!virtualSensorActive)}
+                  />
                 )}
 
                 {recalResult && (
@@ -433,9 +470,7 @@ export const DemoControlsDock: React.FC<DemoControlsDockProps> = React.memo(
                 )}
 
                 {recalError && (
-                  <div className="error-box" role="alert">
-                    {recalError}
-                  </div>
+                  <ErrorCard error={recalError} onRetry={onRecalibrate} />
                 )}
 
                 {rollbackResult && (
@@ -453,9 +488,7 @@ export const DemoControlsDock: React.FC<DemoControlsDockProps> = React.memo(
                 )}
 
                 {rollbackError && (
-                  <div className="error-box" role="alert">
-                    {rollbackError}
-                  </div>
+                  <ErrorCard error={rollbackError} onRetry={onRollback} />
                 )}
               </div>
             </div>

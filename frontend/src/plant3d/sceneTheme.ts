@@ -18,30 +18,30 @@ export const UNIFORM_MODEL_SCALE = 1.0;
 export const MODEL_FRONT_ROTATION_Y = 0;
 
 export const SCENE_THEME = {
-  background: "#142027",
-  fogColor: "#142027",
-  fogNear: 34,
-  fogFar: 68,
-  floorColor: "#1b2830",
+  background: "#18262e",
+  fogColor: "#18262e",
+  fogNear: 36,
+  fogFar: 72,
+  floorColor: "#23333d",
   floorSize: [40, 28] as const,
-  gridPrimary: "#355863",
-  gridSecondary: "#263942",
+  gridPrimary: "#3f6a77",
+  gridSecondary: "#2d444f",
   gridSize: 36,
   gridDivisions: 36,
   lights: {
     hemisphere: {
-      sky: "#e2f1f5",
-      ground: "#243036",
-      intensity: 2.45,
+      sky: "#e6f4f8",
+      ground: "#2a3942",
+      intensity: 2.55,
     },
     key: {
       color: "#ffffff",
-      intensity: 3.15,
+      intensity: 3.65,
       position: [10, 14, 14] as const,
     },
     rim: {
-      color: "#7dd3df",
-      intensity: 1.85,
+      color: "#8be0eb",
+      intensity: 2.35,
       position: [-11, 7, -12] as const,
     },
   },

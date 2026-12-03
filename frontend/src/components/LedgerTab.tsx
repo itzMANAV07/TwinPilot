@@ -1,8 +1,24 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ApiClientError, fetchLedger, verifyLedger } from "../api/client";
+import { fetchLedger, verifyLedger } from "../api/client";
 import type { LedgerListResponse, LedgerVerifyResponse } from "../types/api";
+import {
+  formatLocaleTimestamp,
+  summarizeLedgerEntry,
+  toFriendlyError,
+  type FriendlyErrorInfo,
+} from "../utils/format";
+import { CardSkeleton, ErrorCard } from "./FeedbackUi";
+import { StatusIcon } from "./StatusBadge";
 
-export const LedgerTab: React.FC = () => {
+interface LedgerTabProps {
+  active?: boolean;
+  verifyTriggerCount?: number;
+}
+
+export const LedgerTab: React.FC<LedgerTabProps> = ({
+  active = false,
+  verifyTriggerCount = 0,
+}) => {
   const [ledgerData, setLedgerData] = useState<LedgerListResponse | null>(null);
   const [verifyResult, setVerifyResult] = useState<LedgerVerifyResponse | null>(
     null
@@ -10,7 +26,8 @@ export const LedgerTab: React.FC = () => {
   const [eventFilter, setEventFilter] = useState<string>("");
   const [loading, setLoading] = useState(false);
   const [verifying, setVerifying] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<FriendlyErrorInfo | null>(null);
+  const [expandedPayloads, setExpandedPayloads] = useState<Record<number, boolean>>({});
 
   const loadEntries = useCallback(async () => {
     setLoading(true);
@@ -19,9 +36,7 @@ export const LedgerTab: React.FC = () => {
       const res = await fetchLedger(eventFilter || undefined);
       setLedgerData(res);
     } catch (err) {
-      const msg =
-        err instanceof ApiClientError ? `${err.code}: ${err.message}` : String(err);
-      setError(msg);
+      setError(toFriendlyError(err, "Unable to load ledger entries."));
     } finally {
       setLoading(false);
     }
@@ -31,19 +46,37 @@ export const LedgerTab: React.FC = () => {
     void loadEntries();
   }, [loadEntries]);
 
-  const handleVerify = async () => {
+  useEffect(() => {
+    if (active) {
+      void loadEntries();
+    }
+  }, [active, loadEntries]);
+
+  const handleVerify = useCallback(async () => {
     setVerifying(true);
     setError(null);
     try {
       const res = await verifyLedger();
       setVerifyResult(res);
     } catch (err) {
-      const msg =
-        err instanceof ApiClientError ? `${err.code}: ${err.message}` : String(err);
-      setError(msg);
+      setError(toFriendlyError(err, "Unable to verify audit ledger."));
     } finally {
       setVerifying(false);
     }
+  }, []);
+
+  useEffect(() => {
+    if (verifyTriggerCount > 0) {
+      void loadEntries();
+      void handleVerify();
+    }
+  }, [verifyTriggerCount, loadEntries, handleVerify]);
+
+  const togglePayload = (entryId: number) => {
+    setExpandedPayloads((prev) => ({
+      ...prev,
+      [entryId]: !prev[entryId],
+    }));
   };
 
   return (
@@ -91,9 +124,7 @@ export const LedgerTab: React.FC = () => {
       </div>
 
       {error && (
-        <div className="error-box" role="alert">
-          {error}
-        </div>
+        <ErrorCard error={error} onRetry={() => void loadEntries()} />
       )}
 
       {verifyResult && (
@@ -101,65 +132,82 @@ export const LedgerTab: React.FC = () => {
           className={verifyResult.verified ? "success-box" : "error-box"}
           role="status"
         >
-          <strong>
-            {verifyResult.verified
-              ? `CHAIN VERIFIED (${verifyResult.checked_entries}/${verifyResult.total_entries} entries)`
-              : `CHAIN BROKEN at entry_id=${verifyResult.first_broken_entry_id ?? "?"}`}
-          </strong>
+          <div className="success-head">
+            <StatusIcon tone={verifyResult.verified ? "pass" : "block"} />
+            <strong>
+              {verifyResult.verified
+                ? `CHAIN VERIFIED (${verifyResult.checked_entries}/${verifyResult.total_entries} entries)`
+                : `CHAIN BROKEN at entry_id=${verifyResult.first_broken_entry_id ?? "?"}`}
+            </strong>
+          </div>
           <div className="muted-sm">{verifyResult.reason}</div>
           <div className="muted-sm">{verifyResult.security_note}</div>
         </div>
       )}
 
-      <div className="table-scroll">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Timestamp (UTC)</th>
-              <th>Event</th>
-              <th>Payload</th>
-              <th>Prev Hash</th>
-              <th>Hash</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(ledgerData?.entries ?? []).length === 0 ? (
+      {loading && !ledgerData ? (
+        <CardSkeleton lines={4} label="Loading audit ledger" />
+      ) : (
+        <div className="table-scroll">
+          <table className="data-table">
+            <thead>
               <tr>
-                <td colSpan={6} className="muted-sm">
-                  {loading ? "Loading ledger..." : "No ledger entries recorded yet."}
-                </td>
+                <th>Time (Local)</th>
+                <th>Event</th>
+                <th>Summary</th>
+                <th>Payload</th>
+                <th>Prev Hash</th>
+                <th>Hash</th>
               </tr>
-            ) : (
-              [...(ledgerData?.entries ?? [])].reverse().map((entry) => (
-                <tr key={entry.entry_id}>
-                  <td>{entry.entry_id}</td>
-                  <td>
-                    <code>{entry.timestamp}</code>
-                  </td>
-                  <td>
-                    <span className="pill badge-neutral">{entry.event_type}</span>
-                  </td>
-                  <td>
-                    <details>
-                      <summary className="muted-sm">Inspect JSON</summary>
-                      <pre className="json-pre-compact">
-                        {JSON.stringify(entry.payload, null, 2)}
-                      </pre>
-                    </details>
-                  </td>
-                  <td>
-                    <code>{entry.prev_hash.slice(0, 12)}...</code>
-                  </td>
-                  <td>
-                    <code>{entry.hash.slice(0, 12)}...</code>
+            </thead>
+            <tbody>
+              {(ledgerData?.entries ?? []).length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="waiting-data">
+                    No decisions recorded yet
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+              ) : (
+                [...(ledgerData?.entries ?? [])].reverse().map((entry) => {
+                  const isOpen = Boolean(expandedPayloads[entry.entry_id]);
+                  return (
+                    <tr key={entry.entry_id}>
+                      <td title={`Entry #${entry.entry_id} · UTC: ${entry.timestamp}`}>
+                        {formatLocaleTimestamp(entry.timestamp)}
+                      </td>
+                      <td>
+                        <span className="pill badge-neutral">{entry.event_type}</span>
+                      </td>
+                      <td>{summarizeLedgerEntry(entry.event_type, entry.payload)}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn-secondary btn-xs"
+                          aria-expanded={isOpen}
+                          onClick={() => togglePayload(entry.entry_id)}
+                        >
+                          {isOpen ? "Hide payload" : "Show payload"}
+                        </button>
+                        {isOpen && (
+                          <pre className="json-pre-compact">
+                            {JSON.stringify(entry.payload, null, 2)}
+                          </pre>
+                        )}
+                      </td>
+                      <td>
+                        <code>{entry.prev_hash.slice(0, 12)}...</code>
+                      </td>
+                      <td>
+                        <code>{entry.hash.slice(0, 12)}...</code>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   );
 };

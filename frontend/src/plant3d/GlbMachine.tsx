@@ -627,6 +627,10 @@ export const GlbCellMachines: React.FC<GlbCellMachinesProps> = ({
     const prsVal = validateAssetNodesAgainstReport("PRS1", gltfs[1].scene, reportEntries);
     const cnvVal = validateAssetNodesAgainstReport("CNV1", gltfs[2].scene, reportEntries);
     const chlVal = validateAssetNodesAgainstReport("CHL1", gltfs[3].scene, reportEntries);
+    if (!cncVal.valid || !prsVal.valid || !cnvVal.valid || !chlVal.valid) {
+      onGlbFallback();
+      return;
+    }
     setAnimDisabledFlags({
       cncSpindle: !["CNC1_spindle_quill", "CNC1_spindle_tool"].some((n) =>
         cncVal.missingAnimatedNodes.includes(n)
@@ -641,7 +645,7 @@ export const GlbCellMachines: React.FC<GlbCellMachinesProps> = ({
       ),
       chlFan: !chlVal.missingAnimatedNodes.some((n) => n.startsWith("CHL1_fan")),
     });
-  }, [gltfs, reportEntries]);
+  }, [gltfs, reportEntries, onGlbFallback]);
 
   const bundles = useMemo(() => {
     if (

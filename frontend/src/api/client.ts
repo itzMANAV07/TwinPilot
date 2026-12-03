@@ -107,10 +107,14 @@ export function compileScenario(text: string): Promise<CompileResponse> {
   });
 }
 
-export function runScenario(scenario: ScenarioSpec): Promise<RunResponse> {
+export function runScenario(
+  scenario: ScenarioSpec,
+  signal?: AbortSignal
+): Promise<RunResponse> {
   return requestJson<RunResponse>("/scenario/run", {
     method: "POST",
     body: JSON.stringify({ scenario }),
+    signal,
   });
 }
 

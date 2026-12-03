@@ -107,8 +107,8 @@ export function validateAssetNodesAgainstReport(
   const entry = reportEntries.find((e) => e.asset === assetId);
   if (!entry) {
     return {
-      valid: true,
-      missingNodes: [],
+      valid: false,
+      missingNodes: [`missing_report_entry:${assetId}`],
       missingAnimatedNodes: [],
       presentNodes,
     };

@@ -5,6 +5,8 @@ import type {
   ScenarioSpec,
 } from "../types/api";
 import { SCENARIO_BOUNDS } from "../types/api";
+import { WAITING_FOR_DATA, type FriendlyErrorInfo } from "../utils/format";
+import { ErrorCard } from "./FeedbackUi";
 import { StatusIcon } from "./StatusBadge";
 import { statusToTone } from "./statusUtils";
 
@@ -24,8 +26,8 @@ interface ScenarioPlannerProps {
   offlineCached: boolean;
   goldenFallback: boolean;
   llmFallbackActive: boolean;
-  compileError: string | null;
-  runError: string | null;
+  compileError: FriendlyErrorInfo | null;
+  runError: FriendlyErrorInfo | null;
   onCompileOnly: () => void;
   onCompileAndRun: () => void;
   onRunManual: () => void;
@@ -41,19 +43,10 @@ function gateBadgeClass(
   return "badge-pass";
 }
 
-const EXAMPLE_CHIPS: { label: string; text: string }[] = [
-  {
-    label: "Rush order",
-    text: "delay press maintenance 36 hours and run 15 percent faster for the rush order",
-  },
-  {
-    label: "Delay maintenance",
-    text: "delay press maintenance 24 hours",
-  },
-  {
-    label: "Run faster",
-    text: "run 10 percent faster and move the batch to off-peak",
-  },
+const EXAMPLE_CHIPS: readonly string[] = [
+  "Delay press maintenance 36 hours and run 15 percent faster",
+  "Move the batch to off-peak",
+  "Rush order plus 25 percent",
 ];
 
 export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
@@ -82,13 +75,29 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
     const [advancedOpen, setAdvancedOpen] = useState(false);
     const [specOpen, setSpecOpen] = useState(false);
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+    const exampleChipRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
     useEffect(() => {
       const el = textareaRef.current;
       if (!el) return;
       el.style.height = "auto";
-      el.style.height = `${Math.min(Math.max(el.scrollHeight, 48), 106)}px`;
+      el.style.height = `${Math.min(Math.max(el.scrollHeight, 52), 124)}px`;
     }, [queryText, expanded]);
+
+    const handleChipKeyDown = (
+      idx: number,
+      e: React.KeyboardEvent<HTMLButtonElement>
+    ) => {
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        exampleChipRefs.current[(idx + 1) % EXAMPLE_CHIPS.length]?.focus();
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        exampleChipRefs.current[
+          (idx - 1 + EXAMPLE_CHIPS.length) % EXAMPLE_CHIPS.length
+        ]?.focus();
+      }
+    };
 
     const gateToShow = compileResult?.gate_precheck ?? activeGateResult ?? null;
 
@@ -99,7 +108,7 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
 
     return (
       <section
-        className={`panel step-card ${expanded ? "step-active" : "step-collapsed"}`}
+        className={`panel step-card step-ask ${expanded ? "step-active" : "step-collapsed"}`}
         aria-label="Ask a what-if"
       >
         <button
@@ -124,6 +133,10 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
           <div className="step-body">
             {(offlineCached || goldenFallback) && (
               <div className="inline-badges">
+                <span className="pill badge-warn">
+                  <StatusIcon tone="warn" />
+                  Cached example, not live
+                </span>
                 {offlineCached && (
                   <span className="pill badge-warn">
                     <StatusIcon tone="warn" />
@@ -151,18 +164,22 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
                 rows={2}
                 value={queryText}
                 onChange={(e) => onQueryTextChange(e.target.value)}
-                placeholder='e.g. "delay press maintenance 36 hours and run 15 percent faster"'
+                placeholder='e.g. "Delay press maintenance 36 hours and run 15 percent faster"'
               />
 
-              <div className="preset-row" aria-label="Example scenarios">
-                {EXAMPLE_CHIPS.map((chip) => (
+              <div className="preset-row" role="group" aria-label="Example scenarios">
+                {EXAMPLE_CHIPS.map((phrase, idx) => (
                   <button
-                    key={chip.label}
+                    key={phrase}
+                    ref={(el) => {
+                      exampleChipRefs.current[idx] = el;
+                    }}
                     type="button"
                     className="chip-btn"
-                    onClick={() => onQueryTextChange(chip.text)}
+                    onClick={() => onQueryTextChange(phrase)}
+                    onKeyDown={(e) => handleChipKeyDown(idx, e)}
                   >
-                    {chip.label}
+                    {phrase}
                   </button>
                 ))}
               </div>
@@ -188,14 +205,10 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
             </div>
 
             {compileError && (
-              <div className="error-box" role="alert">
-                {compileError}
-              </div>
+              <ErrorCard error={compileError} onRetry={onCompileOnly} />
             )}
             {runError && (
-              <div className="error-box" role="alert">
-                {runError}
-              </div>
+              <ErrorCard error={runError} onRetry={onCompileAndRun} />
             )}
 
             <div className="disclosure-group">
@@ -455,13 +468,15 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
                                 <span>
                                   Measured:{" "}
                                   <code>
-                                    {rule.value !== null ? rule.value.toFixed(3) : "--"}
+                                    {rule.value !== null
+                                      ? rule.value.toFixed(3)
+                                      : WAITING_FOR_DATA}
                                   </code>{" "}
                                   vs Limit:{" "}
                                   <code>
                                     {rule.threshold !== null
                                       ? rule.threshold.toFixed(3)
-                                      : "--"}
+                                      : WAITING_FOR_DATA}
                                   </code>
                                 </span>
                               </div>

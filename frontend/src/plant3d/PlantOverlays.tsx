@@ -10,6 +10,11 @@ import type {
   TelemetryFrame,
   TwinSnapshot,
 } from "../types/api";
+import {
+  formatGroupedInt,
+  formatWholePct,
+  WAITING_FOR_DATA,
+} from "../utils/format";
 import type { SelectableTarget } from "./GlbMachine";
 import {
   tariffTierToColor,
@@ -37,6 +42,7 @@ export interface PlantOverlaysProps {
   forkEntries: readonly ForkEntry[];
   tempLimitC: number;
   selectedTarget: SelectableTarget | null;
+  onCloseInspector?: () => void;
   usingPrimitiveFallback: boolean;
 }
 
@@ -44,9 +50,9 @@ function fmtReceived(
   value: number | null | undefined,
   digits: number,
   suffix = ""
-): string {
+): React.ReactNode {
   if (value === null || value === undefined || !Number.isFinite(value)) {
-    return "--";
+    return <span className="waiting-data-dark">{WAITING_FOR_DATA}</span>;
   }
   return `${value.toFixed(digits)}${suffix}`;
 }
@@ -63,6 +69,7 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
   forkEntries,
   tempLimitC,
   selectedTarget,
+  onCloseInspector,
   usingPrimitiveFallback,
 }) => {
   const selectedAssetId =
@@ -135,17 +142,29 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
         role="region"
         aria-label={`${assetId} inspector`}
       >
-        <div
-          className="plant3d-inspector-head"
-          style={{ borderLeftColor: meta.color }}
-        >
-          <span
-            className="plant3d-inspector-id"
-            style={{ color: meta.color }}
+        <div className="plant3d-inspector-head-row">
+          <div
+            className="plant3d-inspector-head"
+            style={{ borderLeftColor: meta.color }}
           >
-            {assetId}
-          </span>
-          <span className="plant3d-inspector-role">{meta.roleText}</span>
+            <span
+              className="plant3d-inspector-id"
+              style={{ color: meta.color }}
+            >
+              {assetId}
+            </span>
+            <span className="plant3d-inspector-role">{meta.roleText}</span>
+          </div>
+          {onCloseInspector && (
+            <button
+              type="button"
+              className="plant3d-inspector-close"
+              aria-label={`Close ${assetId} inspector`}
+              onClick={onCloseInspector}
+            >
+              ✕
+            </button>
+          )}
         </div>
 
         <dl className="plant3d-inspector-grid">
@@ -172,9 +191,11 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
           <div>
             <dt>Queue</dt>
             <dd>
-              {queueVal !== undefined && Number.isFinite(queueVal)
-                ? `${queueVal}`
-                : "--"}
+              {queueVal !== undefined && Number.isFinite(queueVal) ? (
+                formatGroupedInt(queueVal)
+              ) : (
+                <span className="waiting-data-dark">{WAITING_FOR_DATA}</span>
+              )}
             </dd>
           </div>
           <div>
@@ -215,7 +236,7 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
                   ? sensorHealth.healthy
                     ? "Healthy"
                     : sensorHealth.reasons[0] || "Fault"
-                  : "Waiting"}
+                  : WAITING_FOR_DATA}
             </strong>
           </span>
           {summary && assetId === "PRS1" && (
@@ -232,11 +253,13 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
           >
             <div>
               <strong>Gate ({prs1GateRule.rule_id}):</strong>{" "}
-              {prs1GateRule.value !== null ? prs1GateRule.value.toFixed(2) : "--"}{" "}
+              {prs1GateRule.value !== null
+                ? prs1GateRule.value.toFixed(2)
+                : WAITING_FOR_DATA}{" "}
               vs limit{" "}
               {prs1GateRule.threshold !== null
                 ? prs1GateRule.threshold.toFixed(2)
-                : "--"}
+                : WAITING_FOR_DATA}
             </div>
           </div>
         )}
@@ -263,42 +286,54 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
         role="region"
         aria-label={`${entry.displayLabel} ghost press inspector`}
       >
-        <div
-          className="plant3d-inspector-head"
-          style={{ borderLeftColor: verdictHex }}
-        >
-          <span
-            className="plant3d-inspector-id"
-            style={{ color: verdictHex }}
+        <div className="plant3d-inspector-head-row">
+          <div
+            className="plant3d-inspector-head"
+            style={{ borderLeftColor: verdictHex }}
           >
-            {entry.displayLabel}
-          </span>
-          <span className="plant3d-inspector-role">
-            Branch PRS1 Ghost · Gate{" "}
-            {entry.branch.gate_result.status.toUpperCase()}
-          </span>
+            <span
+              className="plant3d-inspector-id"
+              style={{ color: verdictHex }}
+            >
+              {entry.displayLabel}
+            </span>
+            <span className="plant3d-inspector-role">
+              Branch PRS1 Ghost · Gate{" "}
+              {entry.branch.gate_result.status.toUpperCase()}
+            </span>
+          </div>
+          {onCloseInspector && (
+            <button
+              type="button"
+              className="plant3d-inspector-close"
+              aria-label={`Close ${entry.displayLabel} inspector`}
+              onClick={onCloseInspector}
+            >
+              ✕
+            </button>
+          )}
         </div>
 
         <dl className="plant3d-inspector-grid">
           <div>
             <dt>On-time</dt>
-            <dd>{(k.on_time_probability.value * 100).toFixed(1)}%</dd>
+            <dd>{formatWholePct(k.on_time_probability.value)}</dd>
           </div>
           <div>
-            <dt>Breakdown</dt>
-            <dd>{(k.breakdown_probability.value * 100).toFixed(1)}%</dd>
+            <dt>Breakdown risk</dt>
+            <dd>{formatWholePct(k.breakdown_probability.value)}</dd>
           </div>
           <div>
-            <dt>Units P50</dt>
-            <dd>{k.units_completed.p50.toFixed(0)}</dd>
+            <dt>Units by due time</dt>
+            <dd>{formatGroupedInt(k.units_completed.p50)}</dd>
           </div>
           <div>
             <dt>Cost P50</dt>
-            <dd>{k.energy_cost.p50.toFixed(0)}</dd>
+            <dd>{formatGroupedInt(k.energy_cost.p50)}</dd>
           </div>
           <div>
             <dt>Shift</dt>
-            <dd>{entry.branch.scenario.shift_hours.toFixed(0)}h</dd>
+            <dd>{entry.branch.scenario.shift_hours.toFixed(0)} h</dd>
           </div>
           <div>
             <dt>Speed</dt>
@@ -309,8 +344,11 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
         {prsRule && (
           <div className="plant3d-inspector-gate">
             <strong>{prsRule.rule_id}:</strong>{" "}
-            {prsRule.value !== null ? prsRule.value.toFixed(2) : "--"} vs limit{" "}
-            {prsRule.threshold !== null ? prsRule.threshold.toFixed(2) : "--"}
+            {prsRule.value !== null ? prsRule.value.toFixed(2) : WAITING_FOR_DATA}{" "}
+            vs limit{" "}
+            {prsRule.threshold !== null
+              ? prsRule.threshold.toFixed(2)
+              : WAITING_FOR_DATA}
           </div>
         )}
       </aside>
