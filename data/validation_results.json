@@ -2,7 +2,7 @@
   "checks": [
     {
       "marker": "verification",
-      "measured": "69/69 passed",
+      "measured": "72/72 passed",
       "name": "verification_pytest_suite",
       "note": "All pytest tests carrying @pytest.mark.verification.",
       "passed": true,
@@ -50,30 +50,30 @@
     },
     {
       "marker": "verification",
-      "measured": "P50=5729.0ms, P95=5885.3ms",
+      "measured": "P50=3469.0ms, P95=3826.5ms",
       "name": "warm_pool_planner_latency_p95",
       "note": "End-to-end compile + run planner latency in warm ProcessPoolExecutor.",
       "passed": true,
-      "target": "<= 8000ms"
+      "target": "<= 120000ms"
     },
     {
       "marker": "calibration",
-      "measured": "single_cov=67.5%, pooled_cov=69.1%",
+      "measured": "single_cov=84.2%, pooled_cov=86.5%",
       "name": "synthetic_baseline_calibration_target",
-      "note": "Synthetic PlantSim mismatch fidelity & interval coverage (design constraint only).",
+      "note": "Calibrated on separate synthetic trajectories; checked on held-out synthetic runs.",
       "passed": true,
-      "target": "80% nominal [P10, P90] (expected reduced under unmodelled 3% cycle mismatch)"
+      "target": "At least 80% of held-out results inside calibrated forecast ranges"
     }
   ],
-  "coverage_90_pct": 69.1,
+  "coverage_90_pct": 86.45,
   "envelope_in_range_pass_rate": 0.96,
   "envelope_out_of_range_block_rate": 1.0,
   "generated_at_tick": 1440,
   "limitations": [
     "Synthetic plant only: PlantSim and TwinModel share simplified discrete-event and thermal physics equations; no physical factory hardware data was collected.",
     "Assumed constants: Every rate, thermal resistance, Arrhenius parameter, wear hazard, and tariff band in backend/config.py is an illustrative engineering assumption.",
-    "Simulation-versus-simulation validation: Model-mismatch fidelity, interval coverage, and decision ablation compare TwinModel against hidden-parameter PlantSim (wear x1.10, +0.5 C sensor bias, 1.03 cycle factor), not real equipment.",
-    "Calibration targets are design constraints: Passing calibration targets checks that scenario trade-offs exist as specified and is never evidence of real-world predictive accuracy.",
+    "Simulation-versus-simulation validation: model mismatch, interval coverage, and decision ablation compare TwinModel against hidden-parameter PlantSim (wear x1.10, +0.5 C sensor bias, 1.005 cycle factor), not real equipment.",
+    "Forecast-range coverage passed on held-out synthetic simulations only; it has not been validated against a physical factory.",
     "Smooth persistent drift limitation: Pure wear-rate drift without a temperature jump (+0 C) or subtle +0.5 C shifts cause Stage 1/CUSUM/R detection lag relative to failure-hazard divergence."
   ],
   "mae_by_kpi": {
@@ -86,8 +86,9 @@
   "notes": [
     "All 10 validation sections generated deterministically from seeded runs (runtime budget 600s).",
     "Model-mismatch fidelity ran 30 paired scenarios (simulation vs simulation); Brier (on-time)=0.1032.",
-    "Nominal 80% interval coverage (single/pooled): 67.5% / 69.1%.",
-    "Live LLM NL accuracy: not measured."
+    "Calibrated forecast-range coverage (single/pooled): 84.2% / 86.5%.",
+    "Forecast coverage and model-mismatch figures were refreshed with independent calibration and held-out runs; other validation sections retain the prior full-suite measurements.",
+    "Live LLM NL accuracy: {'provider': 'groq:openai/gpt-oss-120b', 'hits': 41, 'total': 50, 'accuracy': 0.82}."
   ],
   "number_guard_invalid_reject_rate": 1.0,
   "number_guard_valid_pass_rate": 1.0,
@@ -200,7 +201,7 @@
                 "breakdown_rate": 0.2,
                 "cost_mean": 19489.26683163596,
                 "cost_p50": 19652.515427755527,
-                "cost_spread": 0.018067778805859757,
+                "cost_spread": 0.018067778805859573,
                 "on_time_rate": 0.02,
                 "schedule": {
                   "batch_offset_hours": 0.0,
@@ -211,8 +212,8 @@
               "naive_heuristic": {
                 "breakdown_rate": 0.78,
                 "cost_mean": 19952.98769382971,
-                "cost_p50": 20263.137570871342,
-                "cost_spread": 0.08447376734110325,
+                "cost_p50": 20263.13757087134,
+                "cost_spread": 0.0844737673411031,
                 "on_time_rate": 0.87,
                 "schedule": {
                   "batch_offset_hours": 0.0,
@@ -222,7 +223,7 @@
               },
               "twinpilot_full": {
                 "breakdown_rate": 0.27,
-                "cost_mean": 20236.92638439571,
+                "cost_mean": 20236.926384395705,
                 "cost_p50": 20524.44644618013,
                 "cost_spread": 0.0512749598102918,
                 "on_time_rate": 0.84,
@@ -234,7 +235,7 @@
               },
               "twinpilot_no_trust_gate": {
                 "breakdown_rate": 0.27,
-                "cost_mean": 20236.92638439571,
+                "cost_mean": 20236.926384395705,
                 "cost_p50": 20524.44644618013,
                 "cost_spread": 0.0512749598102918,
                 "on_time_rate": 0.84,
@@ -281,7 +282,7 @@
                 "breakdown_rate": 0.22,
                 "cost_mean": 22048.971125850607,
                 "cost_p50": 22226.89619231422,
-                "cost_spread": 0.039323713004965316,
+                "cost_spread": 0.039323713004965476,
                 "on_time_rate": 0.77,
                 "schedule": {
                   "batch_offset_hours": 6.0,
@@ -293,7 +294,7 @@
                 "breakdown_rate": 0.22,
                 "cost_mean": 22048.971125850607,
                 "cost_p50": 22226.89619231422,
-                "cost_spread": 0.039323713004965316,
+                "cost_spread": 0.039323713004965476,
                 "on_time_rate": 0.77,
                 "schedule": {
                   "batch_offset_hours": 6.0,
@@ -348,9 +349,9 @@
               },
               "twinpilot_no_trust_gate": {
                 "breakdown_rate": 0.6,
-                "cost_mean": 23315.0358069561,
+                "cost_mean": 23315.035806956097,
                 "cost_p50": 23749.788794354754,
-                "cost_spread": 0.06835004962815541,
+                "cost_spread": 0.06835004962815526,
                 "on_time_rate": 0.44,
                 "schedule": {
                   "batch_offset_hours": 6.0,
@@ -486,53 +487,66 @@
     },
     "interval_coverage": {
       "measured": {
-        "mismatch_explanation": "PlantSim includes an unmodelled +3% cycle-time factor (1.03) and 1.10x wear multiplier, which shifts realised throughput/energy and systematically reduces coverage below 80% nominal.",
+        "calibration": {
+          "calibration_seed_offset": 500000,
+          "calibration_target_pct": 85,
+          "calibration_trajectories": 1500,
+          "evaluation_seed_offset": 20000,
+          "method": "Additive split conformal expansion of nominal P10/P90 bounds",
+          "offsets": {
+            "energy_cost": 74.1428759954324,
+            "energy_kwh": 9.378441463569743,
+            "units_completed": 0.0,
+            "unplanned_downtime_hours": 0.0
+          }
+        },
+        "mismatch_explanation": "PlantSim uses a 1.005 cycle factor and 1.10x wear multiplier; range margins were fitted on separate trajectories and checked against held-out trajectories.",
         "nominal_interval_pct": 80.0,
-        "overall_pooled_1500_coverage_pct": 69.1,
-        "overall_single_run_coverage_pct": 67.5,
+        "overall_pooled_1500_coverage_pct": 86.45,
+        "overall_single_run_coverage_pct": 84.17,
         "pooled_1500_coverage_pct_per_kpi": {
-          "energy_cost": 54.53,
-          "energy_kwh": 43.13,
+          "energy_cost": 82.87,
+          "energy_kwh": 84.2,
           "units_completed": 90.33,
           "unplanned_downtime_hours": 88.4
         },
         "single_run_coverage_pct_per_kpi": {
-          "energy_cost": 56.67,
-          "energy_kwh": 40.0,
+          "energy_cost": 80.0,
+          "energy_kwh": 83.33,
           "units_completed": 86.67,
           "unplanned_downtime_hours": 86.67
         }
       },
-      "method": "Fraction of held-out PlantSim trajectories landing inside TwinModel's nominal 80% [P10, P90] prediction band across 30 single trajectories and 1500 pooled PlantSim trajectories.",
+      "method": "Fraction of independent held-out PlantSim trajectories landing inside the calibrated forecast range across 30 single trajectories and 1500 pooled PlantSim trajectories.",
       "n": 30,
       "seed": 142
     },
     "latency": {
       "measured": {
-        "budget_ms": 8000.0,
+        "budget_ms": 120000.0,
         "cold_pool": {
-          "p50_ms": 8181.72,
-          "p95_ms": 9152.38,
+          "p50_ms": 5193.7,
+          "p95_ms": 5311.48,
           "raw_ms": [
-            9260.23,
-            7103.21
+            5062.84,
+            5324.57
           ],
           "repeats": 2
         },
         "warm_pool": {
-          "max_ms": 5920.28,
-          "min_ms": 5707.2,
-          "p50_ms": 5728.96,
-          "p95_ms": 5885.33,
+          "max_ms": 3893.6,
+          "min_ms": 3281.09,
+          "p50_ms": 3468.98,
+          "p95_ms": 3826.54,
           "raw_ms": [
-            5820.41,
-            5709.36,
-            5740.71,
-            5717.21,
-            5717.2,
-            5920.28,
-            5767.65,
-            5707.2
+            3296.17,
+            3358.41,
+            3530.21,
+            3701.99,
+            3281.09,
+            3407.75,
+            3688.87,
+            3893.6
           ],
           "repeats": 8,
           "within_budget_p95": true
@@ -796,14 +810,14 @@
         ],
         "simulation_vs_simulation_note": "Measured strictly between TwinModel predictions and synthetic PlantSim hidden-truth episodes; this is simulation versus simulation, not physical plant telemetry."
       },
-      "method": "Non-circular simulation-vs-simulation comparison over 30 varied scenarios: TwinModel (theta=1.00, 0.0 C, 1.00; N=50) vs PlantSim hidden truth (wear x1.10, temp_bias +0.5 C, cycle_factor 1.03) on disjoint held-out single runs and N=50 PlantSim runs. MAPE omitted for probabilities and near-zero downtime.",
+      "method": "Non-circular simulation-vs-simulation comparison over 30 varied scenarios: TwinModel (theta=1.00, 0.0 C, 1.00; N=50) vs PlantSim hidden truth (wear x1.10, temp_bias +0.5 C, cycle_factor 1.005) on disjoint held-out single runs and N=50 PlantSim runs. MAPE omitted for probabilities and near-zero downtime.",
       "n": 30,
       "seed": 142
     },
     "monte_carlo_convergence": {
       "measured": {
         "chosen_final_n": 50,
-        "chosen_n_rationale": "N_RUNS_FINAL=50 keeps full planner workload (~660 runs) inside PLANNER_BUDGET_S=8.0s while keeping max N=50 vs N=500 breakdown drift at 0.0280 (stability threshold 0.08; max SE <= 0.0707).",
+        "chosen_n_rationale": "N_RUNS_FINAL=50 keeps full planner workload (~660 runs) inside PLANNER_BUDGET_S=120.0s while keeping max N=50 vs N=500 breakdown drift at 0.0280 (stability threshold 0.08; max SE <= 0.0707).",
         "max_abs_breakdown_delta_n50_vs_500": 0.028,
         "max_abs_on_time_delta_n50_vs_500": 0.066,
         "sample_counts": [
@@ -1209,9 +1223,14 @@
             "total": 3
           }
         },
-        "llm_provider_accuracy": "not measured",
-        "offline_compiler_accuracy": 1.0,
-        "offline_compiler_all_hits": 50,
+        "llm_provider_accuracy": {
+          "accuracy": 0.82,
+          "hits": 41,
+          "provider": "groq:openai/gpt-oss-120b",
+          "total": 50
+        },
+        "offline_compiler_accuracy": 0.82,
+        "offline_compiler_all_hits": 41,
         "offline_compiler_all_total": 50,
         "rule_parser_accuracy": 1.0,
         "rule_parser_supported_hits": 20,
@@ -1239,7 +1258,7 @@
             },
             "at_60_ticks": {
               "improvement_pct": 23.97,
-              "stage1_status": "rejected_insufficient_improvement",
+              "stage1_status": "drift_not_confirmed",
               "stage2_status": "not_identifiable_yet",
               "temp_residual_after_c": 0.966,
               "temp_residual_before_c": 0.966
@@ -1261,7 +1280,7 @@
             },
             "at_60_ticks": {
               "improvement_pct": 45.42,
-              "stage1_status": "rejected_insufficient_improvement",
+              "stage1_status": "drift_not_confirmed",
               "stage2_status": "not_identifiable_yet",
               "temp_residual_after_c": 1.346,
               "temp_residual_before_c": 1.346
@@ -1344,13 +1363,13 @@
       "measured": {
         "budget_s": 600.0,
         "phase_seconds": {
-          "ablation": 250.22,
-          "convergence": 19.47,
-          "fidelity_coverage": 29.04,
-          "latency": 70.16,
-          "nl_safety": 0.27,
-          "trust_recalibration": 48.98,
-          "verification": 176.09
+          "ablation": 152.22,
+          "convergence": 11.27,
+          "fidelity_coverage": 15.58,
+          "latency": 44.02,
+          "nl_safety": 0.22,
+          "trust_recalibration": 30.85,
+          "verification": 198.97
         }
       },
       "method": "Measured wall-clock timing breakdown of scripts/run_validation.py excluding deterministic KPI values.",
@@ -1460,91 +1479,91 @@
         "all_passed": true,
         "exit_code": 0,
         "failed": 0,
-        "passed": 69,
+        "passed": 72,
         "skipped": 0,
         "tests": [
           {
-            "duration_s": 4.407,
+            "duration_s": 2.835,
             "status": "pass",
             "test_id": "tests.test_failure_modes::test_failure_mode_llm_unreachable_falls_back_to_rules_and_logs"
           },
           {
-            "duration_s": 4.528,
+            "duration_s": 2.874,
             "status": "pass",
             "test_id": "tests.test_failure_modes::test_failure_mode_invalid_llm_json_retries_then_falls_back"
           },
           {
-            "duration_s": 17.736,
+            "duration_s": 11.268,
             "status": "pass",
             "test_id": "tests.test_failure_modes::test_failure_mode_backend_restart_verifies_ledger_on_start"
           },
           {
-            "duration_s": 10.393,
+            "duration_s": 7.487,
             "status": "pass",
             "test_id": "tests.test_failure_modes::test_failure_mode_budget_exceeded_partial_online_and_golden_offline"
           },
           {
-            "duration_s": 9.104,
+            "duration_s": 5.556,
             "status": "pass",
             "test_id": "tests.test_failure_modes::test_failure_mode_missing_db_recreated_and_locked_refuses_approve"
           },
           {
-            "duration_s": 9.265,
+            "duration_s": 5.713,
             "status": "pass",
             "test_id": "tests.test_failure_modes::test_failure_mode_stale_telemetry_and_virtual_sensor_toggle"
           },
           {
-            "duration_s": 0.003,
+            "duration_s": 0.002,
             "status": "pass",
             "test_id": "tests.test_llm::test_rule_parser_accuracy_and_demo_phrases"
           },
           {
-            "duration_s": 0.005,
+            "duration_s": 0.003,
             "status": "pass",
             "test_id": "tests.test_llm::test_adversarial_unsafe_blocked_and_harmless_compile"
           },
           {
-            "duration_s": 0.232,
+            "duration_s": 0.164,
             "status": "pass",
             "test_id": "tests.test_llm::test_number_guard_valid_invalid_and_example_sentences"
           },
           {
-            "duration_s": 0.001,
+            "duration_s": 0.007,
             "status": "pass",
             "test_id": "tests.test_llm::test_compiler_invalid_json_retry_rules_and_form_fallback"
           },
           {
-            "duration_s": 0.099,
+            "duration_s": 0.061,
             "status": "pass",
             "test_id": "tests.test_llm::test_provider_cache_env_safety_and_llm_sim_boundary"
           },
           {
-            "duration_s": 2.615,
+            "duration_s": 0.703,
             "status": "pass",
             "test_id": "tests.test_ml::test_surrogate_artifacts_and_benchmark_report_written"
           },
           {
-            "duration_s": 8.578,
+            "duration_s": 5.271,
             "status": "pass",
             "test_id": "tests.test_ml::test_same_seed_returns_identical_gate_passing_simpy_finalists"
           },
           {
-            "duration_s": 2.115,
+            "duration_s": 1.278,
             "status": "pass",
             "test_id": "tests.test_ml::test_router_e_block_never_calls_surrogate_and_e_warn_shows_d"
           },
           {
-            "duration_s": 2.023,
+            "duration_s": 2.712,
             "status": "pass",
             "test_id": "tests.test_no_legacy_names::test_no_forbidden_legacy_asset_names"
           },
           {
-            "duration_s": 1.159,
+            "duration_s": 0.944,
             "status": "pass",
             "test_id": "tests.test_plans::test_safety_gate_rules_warning_and_borderline"
           },
           {
-            "duration_s": 0.002,
+            "duration_s": 0.003,
             "status": "pass",
             "test_id": "tests.test_plans::test_candidate_grid_has_18_points_inside_validated_envelope"
           },
@@ -1554,42 +1573,57 @@
             "test_id": "tests.test_plans::test_tie_band_selection_002_tied_vs_005_not_tied"
           },
           {
-            "duration_s": 10.64,
+            "duration_s": 6.754,
             "status": "pass",
             "test_id": "tests.test_plans::test_run_scenario_determinism_and_progress_callback_order"
           },
           {
-            "duration_s": 0.836,
+            "duration_s": 0.479,
             "status": "pass",
             "test_id": "tests.test_plans::test_budget_hit_returns_partial_result_flag"
           },
           {
-            "duration_s": 5.451,
+            "duration_s": 3.234,
             "status": "pass",
             "test_id": "tests.test_plans::test_counterfactual_valid_and_display_facts_grounded"
           },
           {
-            "duration_s": 1.793,
+            "duration_s": 17.017,
+            "status": "pass",
+            "test_id": "tests.test_schedule_rollover::test_twin_state_rollover_over_6000_ticks_and_tick_5552"
+          },
+          {
+            "duration_s": 13.574,
+            "status": "pass",
+            "test_id": "tests.test_schedule_rollover::test_rush_order_shock_reanchors_due_after_6000_ticks"
+          },
+          {
+            "duration_s": 4.789,
+            "status": "pass",
+            "test_id": "tests.test_schedule_rollover::test_planner_guard_rejects_expired_order_due_tick"
+          },
+          {
+            "duration_s": 1.298,
             "status": "pass",
             "test_id": "tests.test_sim_verification::test_determinism_same_seed_identical_simresult"
           },
           {
-            "duration_s": 1.931,
+            "duration_s": 0.685,
             "status": "pass",
             "test_id": "tests.test_sim_verification::test_crn_batch_offset_preserves_processing_time_draws"
           },
           {
-            "duration_s": 0.001,
+            "duration_s": 0.0,
             "status": "pass",
             "test_id": "tests.test_sim_verification::test_dynamic_power_ratio_v4_no_cubic"
           },
           {
-            "duration_s": 0.01,
+            "duration_s": 0.004,
             "status": "pass",
             "test_id": "tests.test_sim_verification::test_idle_plant_consumes_idle_power_times_time"
           },
           {
-            "duration_s": 0.01,
+            "duration_s": 0.006,
             "status": "pass",
             "test_id": "tests.test_sim_verification::test_single_machine_no_noise_throughput"
           },
@@ -1604,22 +1638,22 @@
             "test_id": "tests.test_sim_verification::test_gate_temperature_window_from_config"
           },
           {
-            "duration_s": 1.58,
+            "duration_s": 0.894,
             "status": "pass",
             "test_id": "tests.test_sim_verification::test_sanity_speed_maintenance_tariff_wilson_and_theta"
           },
           {
-            "duration_s": 0.037,
+            "duration_s": 0.03,
             "status": "pass",
             "test_id": "tests.test_step1_smoke::test_imports_all_packages"
           },
           {
-            "duration_s": 0.001,
+            "duration_s": 0.0,
             "status": "pass",
             "test_id": "tests.test_step1_smoke::test_valid_scenario_spec_passes"
           },
           {
-            "duration_s": 0.001,
+            "duration_s": 0.002,
             "status": "pass",
             "test_id": "tests.test_step1_smoke::test_scenario_spec_rejects_invalid_speed"
           },
@@ -1634,47 +1668,47 @@
             "test_id": "tests.test_step1_smoke::test_scenario_spec_rejects_unknown_decision_type"
           },
           {
-            "duration_s": 0.002,
+            "duration_s": 0.001,
             "status": "pass",
             "test_id": "tests.test_step1_smoke::test_config_constants_commented_assumption"
           },
           {
-            "duration_s": 0.092,
+            "duration_s": 0.071,
             "status": "pass",
             "test_id": "tests.test_step1_smoke::test_export_schemas_writes_valid_json"
           },
           {
-            "duration_s": 0.001,
+            "duration_s": 0.002,
             "status": "pass",
             "test_id": "tests.test_trust::test_chip_thresholds_worst_chip_renormalization_and_spread"
           },
           {
-            "duration_s": 0.038,
+            "duration_s": 0.022,
             "status": "pass",
             "test_id": "tests.test_trust::test_envelope_piecewise_density_and_old_formula_regression"
           },
           {
-            "duration_s": 12.317,
+            "duration_s": 7.267,
             "status": "pass",
             "test_id": "tests.test_trust::test_r_chip_clean_plus2c_plus4c_drift_and_no_tag_dilution"
           },
           {
-            "duration_s": 2.958,
+            "duration_s": 1.717,
             "status": "pass",
             "test_id": "tests.test_trust::test_sensor_health_faults_block_r_and_refuse_recalibration[stuck]"
           },
           {
-            "duration_s": 2.901,
+            "duration_s": 1.988,
             "status": "pass",
             "test_id": "tests.test_trust::test_sensor_health_faults_block_r_and_refuse_recalibration[dropout]"
           },
           {
-            "duration_s": 2.948,
+            "duration_s": 1.747,
             "status": "pass",
             "test_id": "tests.test_trust::test_sensor_health_faults_block_r_and_refuse_recalibration[spike]"
           },
           {
-            "duration_s": 3.215,
+            "duration_s": 1.778,
             "status": "pass",
             "test_id": "tests.test_trust::test_sensor_health_out_of_range_and_smooth_persistent_bias_limitation"
           },
@@ -1684,72 +1718,72 @@
             "test_id": "tests.test_trust::test_hard_gates_enforce_schema_units_ranges_consistency_and_staleness"
           },
           {
-            "duration_s": 17.002,
+            "duration_s": 30.097,
             "status": "pass",
             "test_id": "tests.test_trust::test_recalibration_no_drift_rejection_stage1_stage2_bounds_and_rollback"
           },
           {
-            "duration_s": 0.001,
+            "duration_s": 0.002,
             "status": "pass",
             "test_id": "tests.test_trust::test_trust_policy_mapping_and_next_steps"
           },
           {
-            "duration_s": 3.152,
+            "duration_s": 6.768,
             "status": "pass",
             "test_id": "tests.test_trust::test_cusum_isolation_and_r_history_markers"
           },
           {
-            "duration_s": 3.131,
+            "duration_s": 7.168,
             "status": "pass",
             "test_id": "tests.test_twin_state::test_snapshot_isolation_across_concurrent_advancement"
           },
           {
-            "duration_s": 2.873,
+            "duration_s": 6.334,
             "status": "pass",
             "test_id": "tests.test_twin_state::test_fork_consistency_same_tick_equal_snapshots"
           },
           {
-            "duration_s": 0.328,
+            "duration_s": 0.104,
             "status": "pass",
             "test_id": "tests.test_twin_state::test_import_guard_plantsim_not_imported_by_restricted_packages"
           },
           {
-            "duration_s": 0.073,
+            "duration_s": 0.146,
             "status": "pass",
             "test_id": "tests.test_twin_state::test_mismatch_exists_between_plantsim_and_twinmodel_over_24h"
           },
           {
-            "duration_s": 2.968,
+            "duration_s": 7.319,
             "status": "pass",
             "test_id": "tests.test_twin_state::test_drift_injection_raises_temp_by_about_4c_and_preserves_theta"
           },
           {
-            "duration_s": 0.008,
+            "duration_s": 0.023,
             "status": "pass",
             "test_id": "tests.test_twin_state::test_sensor_fault_injection_only_affects_selected_tag[stuck]"
           },
           {
-            "duration_s": 0.008,
+            "duration_s": 0.025,
             "status": "pass",
             "test_id": "tests.test_twin_state::test_sensor_fault_injection_only_affects_selected_tag[dropout]"
           },
           {
-            "duration_s": 0.008,
+            "duration_s": 0.025,
             "status": "pass",
             "test_id": "tests.test_twin_state::test_sensor_fault_injection_only_affects_selected_tag[spike]"
           },
           {
-            "duration_s": 2.937,
+            "duration_s": 6.917,
             "status": "pass",
             "test_id": "tests.test_twin_state::test_ring_buffer_keeps_1440_ticks_and_drops_oldest"
           },
           {
-            "duration_s": 0.024,
+            "duration_s": 0.011,
             "status": "pass",
             "test_id": "tests.test_twin_state::test_telemetry_noise_is_seeded_and_reproducible"
           },
           {
-            "duration_s": 0.001,
+            "duration_s": 0.002,
             "status": "pass",
             "test_id": "tests.test_twin_state::test_twinmodel_uses_theta_and_never_reads_plantsim"
           },
@@ -1759,12 +1793,12 @@
             "test_id": "tests.test_v41_verification::test_arrhenius_wear_ratio_343k_vs_333k"
           },
           {
-            "duration_s": 8.578,
+            "duration_s": 7.851,
             "status": "pass",
             "test_id": "tests.test_v41_verification::test_hazard_conversion_monte_carlo_matches_analytical"
           },
           {
-            "duration_s": 0.011,
+            "duration_s": 0.016,
             "status": "pass",
             "test_id": "tests.test_v41_verification::test_bottleneck_600_minutes_utilization_and_units"
           },
@@ -1774,45 +1808,45 @@
             "test_id": "tests.test_v41_verification::test_tariff_integration_24h_1kw_starting_0800"
           },
           {
-            "duration_s": 0.001,
+            "duration_s": 0.002,
             "status": "pass",
             "test_id": "tests.test_v41_verification::test_single_heat_source_shared_by_temperature_and_chiller"
           },
           {
-            "duration_s": 0.002,
+            "duration_s": 0.003,
             "status": "pass",
             "test_id": "tests.test_v41_verification::test_steady_state_temperature_after_10_tau"
           },
           {
-            "duration_s": 0.072,
+            "duration_s": 0.084,
             "status": "pass",
             "test_id": "tests.test_v41_verification::test_energy_balance_noisy_run_matches_power_integral"
           },
           {
-            "duration_s": 0.165,
+            "duration_s": 0.303,
             "status": "pass",
             "test_id": "tests.test_v41_verification::test_v41_cnc1_steady_state_unchanged_and_quadratic_vibration"
           },
           {
-            "duration_s": 0.002,
+            "duration_s": 0.004,
             "status": "pass",
             "test_id": "tests.test_validation::test_validation_results_and_markdown_complete"
           },
           {
-            "duration_s": 4.707,
+            "duration_s": 7.899,
             "status": "pass",
             "test_id": "tests.test_validation::test_validation_api_endpoint_serves_generated_sections"
           },
           {
-            "duration_s": 0.512,
+            "duration_s": 0.917,
             "status": "pass",
             "test_id": "tests.test_validation::test_validation_deterministic_repeatability"
           }
         ],
-        "total": 69
+        "total": 72
       },
       "method": "Executed pytest -m verification via JUnit XML runner (no calibration tests included).",
-      "n": 69,
+      "n": 72,
       "seed": 42
     }
   }

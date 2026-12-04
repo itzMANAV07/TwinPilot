@@ -189,14 +189,14 @@ export const ValidationTab: React.FC<ValidationTabProps> = ({
             </div>
             <div className={`validation-accuracy ${rangeCoverageNeedsAttention ? "needs-attention" : ""}`}>
               <div className="validation-accuracy-heading">
-                <span>Results inside forecast range</span>
+                <span>Results inside calibrated range</span>
                 <strong>
                   {typeof rangeCoverage === "number" && Number.isFinite(rangeCoverage)
                     ? `${Math.round(rangeCoverage)}%`
                     : "Not measured"}
                 </strong>
               </div>
-              <div className="validation-accuracy-track" role="img" aria-label={`Forecast accuracy ${Math.round(rangeCoverage ?? 0)} percent; target 80 percent`}>
+              <div className="validation-accuracy-track" role="img" aria-label={`Calibrated forecast range contains ${Math.round(rangeCoverage ?? 0)} percent of held-out results; goal 80 percent`}>
                 <span className="validation-accuracy-fill" style={{ width: `${Math.max(0, Math.min(100, rangeCoverage ?? 0))}%` }} />
                 <i aria-hidden="true" />
               </div>
@@ -208,7 +208,7 @@ export const ValidationTab: React.FC<ValidationTabProps> = ({
 
           <p className="validation-truth-note">
             {typeof rangeCoverage === "number"
-              ? `In simulated runs, ${Math.round(rangeCoverage)}% of results fell inside the forecast range.`
+              ? `In held-out simulated runs, ${Math.round(rangeCoverage)}% of results fell inside the calibrated forecast range.`
               : "Based on simulated factory runs. This measure is not available yet."}
           </p>
 
@@ -217,7 +217,7 @@ export const ValidationTab: React.FC<ValidationTabProps> = ({
             <div className="validation-technical-body">
           <div className="metric-tiles">
             <div className="metric-tile">
-              <span className="meta-caption">Nominal 80% Interval Coverage</span>
+              <span className="meta-caption">Calibrated range coverage</span>
               <strong>
                 {data.coverage_90_pct !== null && data.coverage_90_pct !== undefined
                   ? `${Math.round(data.coverage_90_pct)}%`

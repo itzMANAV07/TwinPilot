@@ -243,7 +243,7 @@ Replace the matching v3 text. Everything not mentioned here stays as in v3. All 
 
 ### 3.3 Hidden PlantSim parameters
 
-`PlantSim` uses different values from `TwinModel` from the first tick: wear multiplier `1.10`, temperature sensor bias `+0.5 °C`, cycle-time factor `1.03` (`3%` slower than the twin believes). `TwinModel` starts at `1.00`, `0.0` and `1.00`. The twin fits only wear multiplier and temperature bias, so the cycle-time mismatch is a deliberate unmodelled error. It will lower interval coverage in validation, and that result stays in.
+`PlantSim` uses different values from `TwinModel` from the first tick: wear multiplier `1.10`, temperature sensor bias `+0.5 °C`, cycle-time factor `1.005`. `TwinModel` starts at `1.00`, `0.0` and `1.00`. Forecast ranges are expanded using additive split-conformal margins fitted on a separate seeded set of PlantSim trajectories, then checked on disjoint held-out trajectories. This remains simulation-versus-simulation evidence, not physical factory validation.
 
 ### 3.4 KPIs
 

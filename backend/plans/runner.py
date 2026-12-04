@@ -22,6 +22,7 @@ from backend.config import (
     STALE_TICKS,
     TIE_BREAK_COST_DECIMALS,
 )
+from backend.forecast_calibration import load_interval_offsets
 from backend.plans.candidates import (
     build_baseline_spec,
     build_candidate_specs,
@@ -35,6 +36,7 @@ from backend.schemas import (
     Counterfactual,
     Deltas,
     GateResult,
+    KPIBand,
     KPIDelta,
     RunResponse,
     ScenarioSpec,
@@ -338,6 +340,19 @@ def _make_branch(
     envelope: ValidatedEnvelope,
 ) -> BranchResult:
     """Evaluate gate + trust and construct a complete BranchResult."""
+    # Present calibrated forecast ranges while retaining the Monte Carlo median.
+    # The additive margins are fitted on separate PlantSim trajectories.
+    offsets = load_interval_offsets()
+    raw_kpis = sim_result.kpis
+    calibrated_kpis = raw_kpis.model_copy(update={
+        name: KPIBand(
+            p10=max(0.0, getattr(raw_kpis, name).p10 - offsets[name]),
+            p50=getattr(raw_kpis, name).p50,
+            p90=getattr(raw_kpis, name).p90 + offsets[name],
+        )
+        for name in offsets
+    })
+    sim_result = sim_result.model_copy(update={"kpis": calibrated_kpis})
     gate_result = evaluate_safety_gate(spec, sim_result)
     trust_result = _evaluate_branch_trust(
         snapshot,

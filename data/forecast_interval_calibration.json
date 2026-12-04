@@ -1,0 +1,13 @@
+{
+  "calibration_seed_offset": 500000,
+  "calibration_target_pct": 85,
+  "calibration_trajectories": 1500,
+  "evaluation_seed_offset": 20000,
+  "method": "Additive split conformal expansion of nominal P10/P90 bounds",
+  "offsets": {
+    "energy_cost": 74.1428759954324,
+    "energy_kwh": 9.378441463569743,
+    "units_completed": 0.0,
+    "unplanned_downtime_hours": 0.0
+  }
+}

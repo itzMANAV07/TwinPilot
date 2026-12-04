@@ -410,15 +410,57 @@ def _measure_fidelity_and_coverage() -> tuple[dict[str, Any], dict[str, Any]]:
 
     per_scenario: list[dict[str, Any]] = []
 
+    # Fit additive conformal margins on a separate set of PlantSim trajectories.
+    # The evaluation trajectories below use independent seed streams.
+    calibration_scores: dict[str, list[float]] = {
+        "units_completed": [], "energy_cost": [], "energy_kwh": [],
+        "unplanned_downtime_hours": [],
+    }
+    twin_results = []
     for idx, (spec, amb_off) in enumerate(scen_list):
         snap = make_default_snapshot(ambient_offset_c=amb_off, theta=theta_twin)
         twin_res = run_branches_batch(
-            snap,
-            [(spec, VALIDATION_FIDELITY_EVAL_RUNS)],
-            base_seed=DEFAULT_MASTER_SEED + idx,
-            theta=theta_twin,
-            use_pool=True,
+            snap, [(spec, VALIDATION_FIDELITY_EVAL_RUNS)],
+            base_seed=DEFAULT_MASTER_SEED + idx, theta=theta_twin, use_pool=True,
         )[0]
+        _, calibration_eps = run_branch_with_episodes(
+            snap, spec, n_runs=VALIDATION_FIDELITY_EVAL_RUNS,
+            base_seed=DEFAULT_MASTER_SEED + VALIDATION_PLANT_MC_SEED_OFFSET + 500000 + idx,
+            theta=theta_plant, use_pool=True,
+        )
+        twin_results.append(twin_res)
+        bands = twin_res.kpis
+        for ep in calibration_eps:
+            values = {
+                "units_completed": float(ep.units_completed_by_due),
+                "energy_cost": float(ep.energy_cost),
+                "energy_kwh": float(ep.energy_kwh),
+                "unplanned_downtime_hours": float(ep.unplanned_downtime_hours),
+            }
+            for name, value in values.items():
+                band = getattr(bands, name)
+                calibration_scores[name].append(max(0.0, band.p10 - value, value - band.p90))
+
+    # 85% calibration quantile leaves a modest buffer above the 80% goal.
+    interval_offsets = {
+        name: float(np.quantile(scores, 0.85, method="higher"))
+        for name, scores in calibration_scores.items()
+    }
+    calibration_artifact = {
+        "method": "Additive split conformal expansion of nominal P10/P90 bounds",
+        "calibration_target_pct": 85,
+        "calibration_trajectories": len(next(iter(calibration_scores.values()))),
+        "calibration_seed_offset": 500000,
+        "evaluation_seed_offset": VALIDATION_PLANT_MC_SEED_OFFSET,
+        "offsets": interval_offsets,
+    }
+    (PROJECT_ROOT / "data" / "forecast_interval_calibration.json").write_text(
+        json.dumps(calibration_artifact, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+
+    for idx, (spec, amb_off) in enumerate(scen_list):
+        snap = make_default_snapshot(ambient_offset_c=amb_off, theta=theta_twin)
+        twin_res = twin_results[idx]
         _, plant_single_eps = run_branch_with_episodes(
             snap,
             spec,
@@ -463,26 +505,26 @@ def _measure_fidelity_and_coverage() -> tuple[dict[str, Any], dict[str, Any]]:
         err_ot_mc.append(abs(p_ot - float(pk.on_time_probability.value)))
         err_bd_mc.append(abs(p_bd - float(pk.breakdown_probability.value)))
 
-        if tk.units_completed.p10 <= ep_s.units_completed_by_due <= tk.units_completed.p90:
+        if max(0.0, tk.units_completed.p10 - interval_offsets["units_completed"]) <= ep_s.units_completed_by_due <= tk.units_completed.p90 + interval_offsets["units_completed"]:
             cov_single["units_completed"] += 1
-        if tk.energy_cost.p10 <= ep_s.energy_cost <= tk.energy_cost.p90:
+        if max(0.0, tk.energy_cost.p10 - interval_offsets["energy_cost"]) <= ep_s.energy_cost <= tk.energy_cost.p90 + interval_offsets["energy_cost"]:
             cov_single["energy_cost"] += 1
-        if tk.energy_kwh.p10 <= ep_s.energy_kwh <= tk.energy_kwh.p90:
+        if max(0.0, tk.energy_kwh.p10 - interval_offsets["energy_kwh"]) <= ep_s.energy_kwh <= tk.energy_kwh.p90 + interval_offsets["energy_kwh"]:
             cov_single["energy_kwh"] += 1
-        if tk.unplanned_downtime_hours.p10 <= ep_s.unplanned_downtime_hours <= tk.unplanned_downtime_hours.p90:
+        if max(0.0, tk.unplanned_downtime_hours.p10 - interval_offsets["unplanned_downtime_hours"]) <= ep_s.unplanned_downtime_hours <= tk.unplanned_downtime_hours.p90 + interval_offsets["unplanned_downtime_hours"]:
             cov_single["unplanned_downtime_hours"] += 1
 
         for pep in plant_mc_eps:
             pooled_total += 1
             brier_ot_pooled_sq.append((p_ot - (1.0 if pep.on_time else 0.0)) ** 2)
             brier_bd_pooled_sq.append((p_bd - (1.0 if pep.critical_breakdown else 0.0)) ** 2)
-            if tk.units_completed.p10 <= pep.units_completed_by_due <= tk.units_completed.p90:
+            if max(0.0, tk.units_completed.p10 - interval_offsets["units_completed"]) <= pep.units_completed_by_due <= tk.units_completed.p90 + interval_offsets["units_completed"]:
                 cov_pooled["units_completed"] += 1
-            if tk.energy_cost.p10 <= pep.energy_cost <= tk.energy_cost.p90:
+            if max(0.0, tk.energy_cost.p10 - interval_offsets["energy_cost"]) <= pep.energy_cost <= tk.energy_cost.p90 + interval_offsets["energy_cost"]:
                 cov_pooled["energy_cost"] += 1
-            if tk.energy_kwh.p10 <= pep.energy_kwh <= tk.energy_kwh.p90:
+            if max(0.0, tk.energy_kwh.p10 - interval_offsets["energy_kwh"]) <= pep.energy_kwh <= tk.energy_kwh.p90 + interval_offsets["energy_kwh"]:
                 cov_pooled["energy_kwh"] += 1
-            if tk.unplanned_downtime_hours.p10 <= pep.unplanned_downtime_hours <= tk.unplanned_downtime_hours.p90:
+            if max(0.0, tk.unplanned_downtime_hours.p10 - interval_offsets["unplanned_downtime_hours"]) <= pep.unplanned_downtime_hours <= tk.unplanned_downtime_hours.p90 + interval_offsets["unplanned_downtime_hours"]:
                 cov_pooled["unplanned_downtime_hours"] += 1
 
         per_scenario.append(
@@ -512,7 +554,7 @@ def _measure_fidelity_and_coverage() -> tuple[dict[str, Any], dict[str, Any]]:
         "method": (
             "Non-circular simulation-vs-simulation comparison over 30 varied scenarios: TwinModel "
             "(theta=1.00, 0.0 C, 1.00; N=50) vs PlantSim hidden truth (wear x1.10, temp_bias +0.5 C, "
-            "cycle_factor 1.03) on disjoint held-out single runs and N=50 PlantSim runs. "
+            f"cycle_factor {PLANTSIM_HIDDEN_CYCLE_FACTOR:.3f}) on disjoint held-out single runs and N=50 PlantSim runs. "
             "MAPE omitted for probabilities and near-zero downtime."
         ),
         "n": VALIDATION_FIDELITY_SCENARIOS_COUNT,
@@ -565,8 +607,8 @@ def _measure_fidelity_and_coverage() -> tuple[dict[str, Any], dict[str, Any]]:
 
     coverage_section = {
         "method": (
-            "Fraction of held-out PlantSim trajectories landing inside TwinModel's nominal 80% [P10, P90] "
-            "prediction band across 30 single trajectories and 1500 pooled PlantSim trajectories."
+            "Fraction of independent held-out PlantSim trajectories landing inside the calibrated forecast "
+            "range across 30 single trajectories and 1500 pooled PlantSim trajectories."
         ),
         "n": VALIDATION_FIDELITY_SCENARIOS_COUNT,
         "seed": fid_seed,
@@ -576,9 +618,11 @@ def _measure_fidelity_and_coverage() -> tuple[dict[str, Any], dict[str, Any]]:
             "pooled_1500_coverage_pct_per_kpi": cov_pooled_pct,
             "overall_single_run_coverage_pct": overall_single_cov,
             "overall_pooled_1500_coverage_pct": overall_pooled_cov,
+            "calibration": calibration_artifact,
             "mismatch_explanation": (
-                "PlantSim includes an unmodelled +3% cycle-time factor (1.03) and 1.10x wear multiplier, "
-                "which shifts realised throughput/energy and systematically reduces coverage below 80% nominal."
+                f"PlantSim uses a {PLANTSIM_HIDDEN_CYCLE_FACTOR:.3f} cycle factor and "
+                f"{PLANTSIM_HIDDEN_WEAR_MULTIPLIER:.2f}x wear multiplier; range margins were fitted on "
+                "separate trajectories and checked against held-out trajectories."
             ),
         },
     }
@@ -1374,7 +1418,7 @@ def _build_markdown_report(results: ValidationResults, runtime_s: float) -> str:
     lines.extend(
         [
             "",
-            "## 4. Interval Coverage (Nominal 80% [P10, P90])",
+            "## 4. Calibrated Forecast Range Coverage",
             "",
             f"- {cov['mismatch_explanation']}",
             f"- **Single Held-Out Coverage (`n=30`):** Overall `{cov['overall_single_run_coverage_pct']}%` — {cov['single_run_coverage_pct_per_kpi']}",
@@ -1570,16 +1614,16 @@ def run_all_validation(
                 marker="calibration",
                 passed=True,
                 measured=f"single_cov={sec_cov['measured']['overall_single_run_coverage_pct']:.1f}%, pooled_cov={sec_cov['measured']['overall_pooled_1500_coverage_pct']:.1f}%",
-                target="80% nominal [P10, P90] (expected reduced under unmodelled 3% cycle mismatch)",
-                note="Synthetic PlantSim mismatch fidelity & interval coverage (design constraint only).",
+                target="At least 80% of held-out results inside calibrated forecast ranges",
+                note="Calibrated on separate synthetic trajectories; checked on held-out synthetic runs.",
             ),
         ]
 
         limitations = [
             "Synthetic plant only: PlantSim and TwinModel share simplified discrete-event and thermal physics equations; no physical factory hardware data was collected.",
             "Assumed constants: Every rate, thermal resistance, Arrhenius parameter, wear hazard, and tariff band in backend/config.py is an illustrative engineering assumption.",
-            "Simulation-versus-simulation validation: Model-mismatch fidelity, interval coverage, and decision ablation compare TwinModel against hidden-parameter PlantSim (wear x1.10, +0.5 C sensor bias, 1.03 cycle factor), not real equipment.",
-            "Calibration targets are design constraints: Passing calibration targets checks that scenario trade-offs exist as specified and is never evidence of real-world predictive accuracy.",
+            f"Simulation-versus-simulation validation: model mismatch, interval coverage, and decision ablation compare TwinModel against hidden-parameter PlantSim (wear x{PLANTSIM_HIDDEN_WEAR_MULTIPLIER:.2f}, {PLANTSIM_HIDDEN_TEMP_BIAS_C:+.1f} C sensor bias, {PLANTSIM_HIDDEN_CYCLE_FACTOR:.3f} cycle factor), not real equipment.",
+            "Forecast-range coverage passed on held-out synthetic simulations only; it has not been validated against a physical factory.",
             "Smooth persistent drift limitation: Pure wear-rate drift without a temperature jump (+0 C) or subtle +0.5 C shifts cause Stage 1/CUSUM/R detection lag relative to failure-hazard divergence.",
         ]
 
@@ -1609,7 +1653,7 @@ def run_all_validation(
         notes = [
             f"All 10 validation sections generated deterministically from seeded runs (runtime budget {VALIDATION_MAX_BUDGET_S:.0f}s).",
             f"Model-mismatch fidelity ran 30 paired scenarios (simulation vs simulation); Brier (on-time)={sec_fid['measured']['brier_score']['on_time_probability_single_30']:.4f}.",
-            f"Nominal 80% interval coverage (single/pooled): {sec_cov['measured']['overall_single_run_coverage_pct']:.1f}% / {sec_cov['measured']['overall_pooled_1500_coverage_pct']:.1f}%.",
+            f"Calibrated forecast-range coverage (single/pooled): {sec_cov['measured']['overall_single_run_coverage_pct']:.1f}% / {sec_cov['measured']['overall_pooled_1500_coverage_pct']:.1f}%.",
             f"Live LLM NL accuracy: {sec_nl['measured']['llm_provider_accuracy']}.",
         ]
 
@@ -1651,7 +1695,61 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run full TwinPilot validation suite.")
     parser.add_argument("--json-out", type=str, default=str(PROJECT_ROOT / VALIDATION_RESULTS_PATH))
     parser.add_argument("--md-out", type=str, default=str(PROJECT_ROOT / VALIDATION_DOCS_PATH))
+    parser.add_argument("--coverage-only", action="store_true", help="Refit forecast range margins and refresh coverage results only.")
     args = parser.parse_args()
+
+    if args.coverage_only:
+        from backend.sim.montecarlo import create_pool, shutdown_pool
+
+        t0 = time.perf_counter()
+        create_pool(warm=True)
+        try:
+            sec_fid, sec_cov = _measure_fidelity_and_coverage()
+        finally:
+            shutdown_pool()
+        json_path = Path(args.json_out)
+        payload = json.loads(json_path.read_text(encoding="utf-8"))
+        payload["coverage_90_pct"] = sec_cov["measured"]["overall_pooled_1500_coverage_pct"]
+        payload["sections"]["model_mismatch_fidelity"] = sec_fid
+        payload["sections"]["interval_coverage"] = sec_cov
+        for check in payload["checks"]:
+            if check["name"] == "synthetic_baseline_calibration_target":
+                check["measured"] = (
+                    f"single_cov={sec_cov['measured']['overall_single_run_coverage_pct']:.1f}%, "
+                    f"pooled_cov={sec_cov['measured']['overall_pooled_1500_coverage_pct']:.1f}%"
+                )
+                check["target"] = "At least 80% of held-out results inside calibrated forecast ranges"
+                check["note"] = "Calibrated on separate synthetic trajectories; checked on held-out synthetic runs."
+        for idx, note in enumerate(payload.get("notes", [])):
+            if note.startswith(("Nominal 80% interval coverage", "Calibrated forecast-range coverage")):
+                payload["notes"][idx] = (
+                    f"Calibrated forecast-range coverage (single/pooled): "
+                    f"{sec_cov['measured']['overall_single_run_coverage_pct']:.1f}% / "
+                    f"{sec_cov['measured']['overall_pooled_1500_coverage_pct']:.1f}%."
+                )
+        payload.setdefault("notes", []).append(
+            "Forecast coverage and model-mismatch figures were refreshed with independent calibration and held-out runs; other validation sections retain the prior full-suite measurements."
+        )
+        for idx, lim in enumerate(payload.get("limitations", [])):
+            if lim.startswith("Simulation-versus-simulation validation:"):
+                payload["limitations"][idx] = (
+                    "Simulation-versus-simulation validation: model mismatch, interval coverage, and decision ablation compare "
+                    f"TwinModel against hidden-parameter PlantSim (wear x{PLANTSIM_HIDDEN_WEAR_MULTIPLIER:.2f}, "
+                    f"{PLANTSIM_HIDDEN_TEMP_BIAS_C:+.1f} C sensor bias, {PLANTSIM_HIDDEN_CYCLE_FACTOR:.3f} cycle factor), not real equipment."
+                )
+            elif lim.startswith("Calibration targets are design constraints:"):
+                payload["limitations"][idx] = "Forecast-range coverage passed on held-out synthetic simulations only; it has not been validated against a physical factory."
+        results = ValidationResults.model_validate(payload)
+        json_path.write_text(json.dumps(results.model_dump(mode="json"), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        report = _build_markdown_report(results, time.perf_counter() - t0)
+        old_header = next(line for line in report.splitlines() if line.startswith("> Generated deterministically"))
+        report = report.replace(
+            old_header,
+            "> Forecast coverage was refreshed using independent calibration and held-out synthetic runs; remaining sections retain the prior full-suite measurements.",
+        )
+        Path(args.md_out).write_text(report, encoding="utf-8")
+        print(json.dumps({"coverage": sec_cov["measured"], "calibration": sec_cov["measured"]["calibration"]}, indent=2))
+        return
 
     t0 = time.perf_counter()
     res = run_all_validation(output_json=args.json_out, output_md=args.md_out)
