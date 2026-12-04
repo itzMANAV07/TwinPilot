@@ -24,6 +24,7 @@ __pycache__/
 frontend/node_modules/
 node_modules/
 frontend/dist/
+build/
 
 # Local logs, test artifacts, and agent workspace metadata
 debug.log

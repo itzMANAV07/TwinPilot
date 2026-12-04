@@ -22,6 +22,7 @@ import {
 } from "../utils/format";
 import { planDisplayName, scenarioChangeLabels } from "../utils/planPresentation";
 import { CardSkeleton, ErrorCard, SpreadRangeBar } from "./FeedbackUi";
+import { FadeContent } from "./FadeContent";
 import { StatusIcon } from "./StatusBadge";
 import { statusToTone } from "./statusUtils";
 
@@ -350,7 +351,7 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                     <StatusIcon tone="warn" size={16} />
                     <div className="error-card-copy">
                       <p className="error-card-message">
-                        <strong>Saved example results.</strong> These are not from this live comparison.
+                        <strong>Saved example results.</strong> This result was not calculated for the current plant state.
                       </p>
                     </div>
                   </div>
@@ -373,6 +374,7 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
               )}
 
             {headlineBranches.length > 0 && (
+              <FadeContent key={runResponse?.scenario_id ?? "plan-progress"} className="plan-review-reveal">
               <section className="plan-review" aria-label="Plan review">
                 <div className="plan-review-heading">
                   <h3>What each plan means</h3>
@@ -464,6 +466,7 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                   </div>
                 )}
               </section>
+              </FadeContent>
             )}
 
             {runResponse && (

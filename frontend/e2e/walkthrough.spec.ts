@@ -115,10 +115,7 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
     if ((await trustBtn.getAttribute("aria-expanded")) !== "true") {
       await trustBtn.click();
     }
-    await expect(
-      sharedPage.locator(".status-pills .pill", { hasText: /^OFFLINE$/ })
-    ).toBeVisible();
-    await expect(sharedPage.getByText("LLM: MOCK (OFFLINE_MODE)")).toBeVisible();
+    await expect(sharedPage.getByText("AI: Demo mode")).toBeVisible();
     await expect(sharedPage.getByText("WS: LIVE")).toBeVisible();
 
     const plantSvg = sharedPage.locator("svg.plant-svg");

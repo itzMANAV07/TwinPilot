@@ -731,12 +731,25 @@ export const App: React.FC = () => {
     return rank[liveTrustStatus] >= rank[runStatus] ? liveTrustStatus : runStatus;
   })();
 
-  const displayResultLabel =
-    displayOverallStatus === "Block"
-      ? "UNVERIFIED, advisory only"
-      : displayOverallStatus === "Warn"
-        ? "Caution"
-        : "Normal";
+  const trustReady = stateData !== null;
+  const [stableTrustStatus, setStableTrustStatus] = useState<OverallTrustStatus | null>(null);
+  const stableTrustStatusRef = useRef<OverallTrustStatus | null>(null);
+  useEffect(() => {
+    if (!trustReady) return;
+    const rank: Record<OverallTrustStatus, number> = { Pass: 0, Warn: 1, Block: 2 };
+    const current = stableTrustStatusRef.current;
+    if (current === null || rank[displayOverallStatus] >= rank[current]) {
+      stableTrustStatusRef.current = displayOverallStatus;
+      setStableTrustStatus(displayOverallStatus);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      stableTrustStatusRef.current = displayOverallStatus;
+      setStableTrustStatus(displayOverallStatus);
+    }, 2600);
+    return () => window.clearTimeout(timer);
+  }, [displayOverallStatus, trustReady]);
+  const cockpitTrustStatus = stableTrustStatus ?? displayOverallStatus;
 
   const displayPolicyReason =
     liveTrustStatus === "Block"
@@ -763,8 +776,8 @@ export const App: React.FC = () => {
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         trustChips={mergedChips}
-        overallStatus={displayOverallStatus}
-        resultLabel={displayResultLabel}
+        overallStatus={cockpitTrustStatus}
+        trustReady={trustReady}
         heuristicIndex={
           stateData?.trust_index ?? runResponse?.trust_summary.index ?? 0
         }
@@ -779,7 +792,6 @@ export const App: React.FC = () => {
         sensorHealth={stateData?.sensor_health ?? null}
         rHistory={rHistory}
         lastCompilePath={compileResult?.compile_path ?? null}
-        offlineCached={Boolean(runResponse?.offline_cached)}
         onRefreshState={handleRefreshState}
       />
 
@@ -811,7 +823,7 @@ export const App: React.FC = () => {
               snapshot={stateData?.snapshot ?? null}
               summary={stateData?.snapshot_summary ?? null}
               frames={liveFrames}
-              overallTrustStatus={displayOverallStatus}
+              overallTrustStatus={cockpitTrustStatus}
               trustPolicyReason={displayPolicyReason}
               sensorHealth={stateData?.sensor_health ?? null}
               activeGateResult={activeGateResult}
@@ -835,10 +847,6 @@ export const App: React.FC = () => {
               compileResult={compileResult}
               compiling={compiling}
               running={running}
-              offlineCached={Boolean(runResponse?.offline_cached)}
-              goldenFallback={Boolean(
-                runResponse?.degradation_applied.includes("cached_golden_result")
-              )}
               compileError={compileError}
               runError={runError}
               onCompileAndRun={handleCompileAndRun}
@@ -866,7 +874,6 @@ export const App: React.FC = () => {
             selectedBranch={selectedBranch}
             liveTrustStatus={liveTrustStatus}
             liveTrustReason={stateData?.trust_policy_reason ?? ""}
-            offlineCached={Boolean(runResponse?.offline_cached)}
             approveBusy={approveBusy}
             approvedOrder={approvedOrder}
             approveError={approveError}

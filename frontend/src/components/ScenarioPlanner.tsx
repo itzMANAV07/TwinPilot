@@ -3,7 +3,6 @@ import type { CompileResponse, ScenarioSpec } from "../types/api";
 import { SCENARIO_BOUNDS } from "../types/api";
 import type { FriendlyErrorInfo } from "../utils/format";
 import { ErrorCard } from "./FeedbackUi";
-import { StatusIcon } from "./StatusBadge";
 
 interface ScenarioPlannerProps {
   expanded: boolean;
@@ -16,8 +15,6 @@ interface ScenarioPlannerProps {
   compileResult: CompileResponse | null;
   compiling: boolean;
   running: boolean;
-  offlineCached: boolean;
-  goldenFallback: boolean;
   compileError: FriendlyErrorInfo | null;
   runError: FriendlyErrorInfo | null;
   onCompileAndRun: () => void;
@@ -42,8 +39,6 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
     compileResult,
     compiling,
     running,
-    offlineCached,
-    goldenFallback,
     compileError,
     runError,
     onCompileAndRun,
@@ -106,15 +101,6 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
 
         {expanded && (
           <div className="step-body">
-            {(offlineCached || goldenFallback) && (
-              <div className="inline-badges">
-                <span className="pill badge-warn">
-                  <StatusIcon tone="warn" />
-                  Saved demo results — not live
-                </span>
-              </div>
-            )}
-
             <div className="query-section">
               <label htmlFor="nl-query-input" className="field-label">
                 Describe a change in plain words

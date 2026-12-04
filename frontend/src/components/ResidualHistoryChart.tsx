@@ -13,10 +13,10 @@ import {
 import type { ResidualPoint } from "../types/api";
 
 const MARKER_COLORS: Record<string, string> = {
-  inject_drift: "#c0392b",
-  sensor_fault: "#5b50d6",
-  recalibrate: "#1f8a5b",
-  rollback: "#9a6b00",
+  inject_drift: "var(--status-block)",
+  sensor_fault: "var(--status-warn)",
+  recalibrate: "var(--status-pass)",
+  rollback: "#7b8580",
 };
 
 const CHART_MARGIN = { top: 8, right: 12, left: -16, bottom: 4 };
@@ -63,19 +63,19 @@ export const ResidualHistoryChart: React.FC<{
           )}
           <div className="marker-legend">
             <span className="legend-item">
-              <i className="dot" style={{ background: "#c0392b" }} aria-hidden="true" />{" "}
+              <i className="dot" style={{ background: "var(--status-block)" }} aria-hidden="true" />{" "}
               inject
             </span>
             <span className="legend-item">
-              <i className="dot" style={{ background: "#5b50d6" }} aria-hidden="true" />{" "}
+              <i className="dot" style={{ background: "var(--status-warn)" }} aria-hidden="true" />{" "}
               fault
             </span>
             <span className="legend-item">
-              <i className="dot" style={{ background: "#1f8a5b" }} aria-hidden="true" />{" "}
+              <i className="dot" style={{ background: "var(--status-pass)" }} aria-hidden="true" />{" "}
               recalibrate
             </span>
             <span className="legend-item">
-              <i className="dot" style={{ background: "#9a6b00" }} aria-hidden="true" />{" "}
+              <i className="dot" style={{ background: "#7b8580" }} aria-hidden="true" />{" "}
               rollback
             </span>
           </div>

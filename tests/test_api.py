@@ -111,7 +111,7 @@ def test_rush_order_e2e_approve_enforcement_and_tamper_detection(tmp_path: Path)
         rr = RunResponse.model_validate(run_resp.json())
         assert len(rr.branches) == 6
         assert len(rr.explanation) == 4
-        assert rr.offline_cached is True
+        assert rr.offline_cached is False
 
         prog_resp = client.get(f"/scenario/progress/{rr.scenario_id}")
         assert prog_resp.status_code == 200

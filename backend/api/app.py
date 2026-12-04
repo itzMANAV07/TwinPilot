@@ -498,8 +498,6 @@ def _run_scenario_sync(
         runtime.llm_fallback_active = True
         if fallback_err:
             runtime.last_llm_error = fallback_err
-    if offline:
-        explained = explained.model_copy(update={"offline_cached": True})
     return explained
 
 

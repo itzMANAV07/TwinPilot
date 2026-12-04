@@ -46,7 +46,6 @@ interface ApprovePanelProps {
   selectedBranch: BranchResult | null;
   liveTrustStatus: OverallTrustStatus;
   liveTrustReason: string;
-  offlineCached?: boolean;
   approveBusy: boolean;
   approvedOrder: WorkOrder | null;
   approveError: FriendlyErrorInfo | null;
@@ -61,7 +60,6 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
     selectedBranch,
     liveTrustStatus,
     liveTrustReason,
-    offlineCached = false,
     approveBusy,
     approvedOrder,
     approveError,
@@ -168,12 +166,6 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
                 {selectedBranch && (
                   <span className="pill badge-neutral">
                     Plan: {planDisplayName(selectedBranch)}
-                  </span>
-                )}
-                {selectedBranch && offlineCached && (
-                  <span className="pill badge-warn">
-                    <StatusIcon tone="warn" size={12} />
-                    Cached example, not live
                   </span>
                 )}
               </div>

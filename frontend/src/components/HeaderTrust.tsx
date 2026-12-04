@@ -21,7 +21,7 @@ interface HeaderTrustProps {
   onSelectTab: (tab: "cockpit" | "ledger" | "validation") => void;
   trustChips: TrustChip[];
   overallStatus: OverallTrustStatus;
-  resultLabel: string;
+  trustReady: boolean;
   heuristicIndex: number;
   heuristicLabel: string;
   policyReason: string;
@@ -30,14 +30,14 @@ interface HeaderTrustProps {
   sensorHealth: SensorHealth | null;
   rHistory: ResidualPoint[];
   lastCompilePath: CompilePath | null;
-  offlineCached: boolean;
   onRefreshState: () => void;
 }
 
-function trustPillDisplayText(status: OverallTrustStatus): string {
+function trustPillDisplayText(status: OverallTrustStatus, ready: boolean): string {
+  if (!ready) return "Checking model";
   if (status === "Block") return "Needs review";
   if (status === "Warn") return "Caution";
-  return "Model verified";
+  return "Checks clear";
 }
 
 export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
@@ -48,7 +48,7 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
     onSelectTab,
     trustChips,
     overallStatus,
-    resultLabel,
+    trustReady,
     heuristicIndex,
     heuristicLabel,
     policyReason,
@@ -57,11 +57,9 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
     sensorHealth,
     rHistory,
     lastCompilePath,
-    offlineCached,
     onRefreshState,
   }) => {
     const [drawerOpen, setDrawerOpen] = useState(false);
-
     useEffect(() => {
       if (!drawerOpen) return;
       const onKey = (e: KeyboardEvent) => {
@@ -78,14 +76,16 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
       Boolean(health?.llm_fallback_active) ||
       (!isOffline && lastCompilePath === "rules");
     const providerLabel = isOffline
-      ? "MOCK (OFFLINE_MODE)"
-      : health?.llm_provider
-        ? `${health.llm_provider}${health.llm_model ? ` (${health.llm_model})` : ""}`
-        : lastCompilePath === "rules"
-          ? "Offline Rules Fallback"
-          : lastCompilePath === "form"
-            ? "Structured Form"
-            : "Configured Provider";
+      ? "Demo mode"
+      : health?.llm_provider === "GROQ"
+        ? "Groq"
+        : health?.llm_provider === "GEMINI"
+          ? "Gemini"
+          : health?.llm_provider === "OLLAMA"
+            ? "Ollama"
+            : lastCompilePath === "form"
+              ? "Form input"
+              : "Configured";
 
     const sensorOk = sensorHealth
       ? sensorHealth.healthy
@@ -95,8 +95,10 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
       : WAITING_FOR_DATA;
     const trustGuidance = getTrustGuidance(sensorHealth, policyReason);
 
-    const overallTone = statusToTone(overallStatus);
-    const trustPillText = trustPillDisplayText(overallStatus);
+    const shownStatus = overallStatus;
+    const overallTone = trustReady ? statusToTone(shownStatus) : "neutral";
+    const trustPillText = trustPillDisplayText(shownStatus, trustReady);
+    const visibleChips = trustChips;
 
     return (
       <header className="cockpit-header">
@@ -171,9 +173,9 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
             <div className="overall-trust-box">
               <button
                 type="button"
-                className={`pill trust-trigger-pill ${statusToClass(overallStatus)}`}
-                data-trust-status={overallStatus}
-                aria-label={`Model trust: ${trustPillText} (${overallStatus} — ${resultLabel})`}
+                className={`pill trust-trigger-pill ${trustReady ? statusToClass(shownStatus) : "badge-neutral"}`}
+                data-trust-status={trustReady ? shownStatus : "Checking"}
+                aria-label={`Model status: ${trustPillText}`}
                 aria-expanded={drawerOpen}
                 aria-controls="model-health-drawer"
                 onClick={() => setDrawerOpen((v) => !v)}
@@ -222,33 +224,25 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
                   <StatusIcon tone={sensorOk ? "pass" : "block"} />
                   Sensor: {sensorOk ? "Healthy" : "Fault / Unhealthy"}
                 </span>
-                <span className="pill badge-neutral" title="Active LLM backend mode">
-                  LLM: {providerLabel}
+                <span
+                  className="pill badge-neutral"
+                  title={
+                    isOffline
+                      ? "Offline demo mode is active; external AI calls are disabled."
+                      : `Configured provider: ${health?.llm_provider ?? "provider unavailable"}${
+                            health?.llm_model ? ` · ${health.llm_model}` : ""
+                          }`
+                  }
+                >
+                  AI: {providerLabel}
                 </span>
                 {llmFallback && (
                   <span
                     className="pill badge-warn"
-                    title="Live LLM unreachable or returned invalid JSON; offline rules fallback active"
+                    title="This result used TwinPilot’s built-in backup because the AI response could not be used."
                   >
                     <StatusIcon tone="warn" />
-                    LLM FALLBACK: RULES
-                  </span>
-                )}
-                {isOffline && (
-                  <span
-                    className="pill badge-offline"
-                    title="OFFLINE_MODE=true is active on the backend"
-                  >
-                    OFFLINE
-                  </span>
-                )}
-                {offlineCached && (
-                  <span
-                    className="pill badge-warn"
-                    title="Response served under OFFLINE_MODE fallback"
-                  >
-                    <StatusIcon tone="warn" />
-                    Cached example, not live
+                    Built-in backup used
                   </span>
                 )}
                 {health?.ledger_verified === false && (
@@ -268,42 +262,60 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
 
             <div className="drawer-chips-meta">
               <div className="trust-chips-row">
-                {trustChips.map((chip) => (
-                  <div
-                    key={chip.name}
-                    className={`trust-chip ${statusToClass(chip.status)}`}
-                    title={chip.reason}
-                    tabIndex={0}
-                  >
-                    <span className="chip-code">{chip.name}</span>
-                    <div className="chip-body">
-                      <div className="chip-head">
-                        <strong>{chip.label}</strong>
-                        <span className={`pill chip-status-pill ${statusToClass(chip.status)}`}>
-                          <StatusIcon tone={statusToTone(chip.status)} size={12} />
-                          {chip.status}
-                        </span>
+                {visibleChips.map((chip) => (
+                  (() => {
+                    const inactiveSurrogate = chip.name === "D" && !chip.active;
+                    const statusText = inactiveSurrogate ? "Not used" : chip.status;
+                    const reasonText = inactiveSurrogate
+                      ? "No surrogate model was used, so this check is excluded from the score."
+                      : chip.reason;
+                    const reasonTitle = inactiveSurrogate
+                      ? health?.surrogate_enabled === false
+                        ? "The optional surrogate is disabled. D is not part of the trust score."
+                        : "No surrogate was used for this result. D is not part of the trust score."
+                      : chip.reason;
+
+                    return (
+                      <div
+                        key={chip.name}
+                        className={`trust-chip ${statusToClass(chip.status)}${
+                          inactiveSurrogate ? " trust-chip-inactive" : ""
+                        }`}
+                        title={reasonTitle}
+                        tabIndex={0}
+                      >
+                        <span className="chip-code">{chip.name}</span>
+                        <div className="chip-body">
+                          <div className="chip-head">
+                            <strong>{chip.label}</strong>
+                            <span className={`pill chip-status-pill ${statusToClass(chip.status)}`}>
+                              <StatusIcon tone={statusToTone(chip.status)} size={12} />
+                              {statusText}
+                            </span>
+                          </div>
+                          <div className="chip-score-line">
+                            {inactiveSurrogate
+                              ? "Not included in score"
+                              : chip.score !== null
+                                ? chip.score.toFixed(2)
+                                : "n/a"}
+                          </div>
+                          <div className="chip-reason-line">{reasonText}</div>
+                        </div>
                       </div>
-                      <div className="chip-score-line">
-                        {chip.score !== null ? chip.score.toFixed(2) : "n/a"}
-                      </div>
-                      <div className="chip-reason-line">{chip.reason}</div>
-                    </div>
-                    <div className="chip-tooltip" role="tooltip">
-                      {chip.reason}
-                    </div>
-                  </div>
+                    );
+                  })()
                 ))}
               </div>
 
               <div
                 className="heuristic-box"
-                title="Heuristic weighted index over active R/E/D chips — advisory only, not calibrated"
+                title="A guidance score based on the checks in use. It is not a probability."
               >
                 <span className="heuristic-value">{heuristicIndex.toFixed(1)}</span>
                 <span className="heuristic-label">
                   {heuristicLabel.includes("not calibrated")
-                    ? "heuristic, not calibrated"
+                    ? "guidance score · not a probability"
                     : heuristicLabel}
                 </span>
               </div>
@@ -315,7 +327,7 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
           </div>
         )}
 
-        {overallStatus === "Block" && (
+        {trustReady && shownStatus === "Block" && (
           <div className="unverified-banner" role="alert">
             <StatusIcon tone="block" size={16} />
             <strong>{trustGuidance.headline}</strong>

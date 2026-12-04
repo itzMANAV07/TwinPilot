@@ -110,12 +110,12 @@ function renderAssetBox(
       frame.vibration === null ||
       frame.power_kw === null);
   const stroke = missingReading
-    ? "#c0392b"
+    ? "var(--status-block)"
     : isBottleneck
-      ? "#5b50d6"
+      ? "var(--accent)"
       : isRunning
-        ? "#1f8a5b"
-        : "#64748b";
+        ? "var(--status-pass)"
+        : "#7b8580";
   return (
     <g key={id} transform={`translate(${x}, ${y})`}>
       <rect
