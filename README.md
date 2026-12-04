@@ -1,117 +1,152 @@
 # TwinPilot
 
-TwinPilot is a decision-support demo for a small, simulated manufacturing line. It helps an operator compare production plans when an order changes, energy prices rise, or a machine needs attention.
+TwinPilot is a decision-support demo for a small simulated manufacturing cell. It helps an operator see the trade-offs behind a production change before choosing a plan.
 
-The cockpit combines a live 3D plant view, plain-language plan comparisons, safety checks, sensor and model health, and an audit history. Recommendations are advisory: TwinPilot does not control factory equipment.
+The demo brings together a live digital twin, a rotating 3D cell view, plain-language what-if planning, safety checks, model-health signals, and an auditable decision history. It is advisory software: it does not control factory equipment.
 
-## What the demo shows
+## The problem and the demo solution
 
-- A simulated line with a CNC machine, press, conveyor, and chiller.
-- A rotating 3D view and live plant readings.
-- What-if changes such as a larger rush order, a slower or faster press, shifted maintenance, and peak energy pricing.
-- A side-by-side comparison of the current plan, the operator's change, and a safer recommendation.
-- Clear delivery, press-failure, and energy-cost results, with safety checks before a plan can be approved.
-- Simulated sensor faults, model drift, recalibration, and rollback.
-- A readable decision history with an integrity check.
+An urgent order, a maintenance delay, or a change in energy prices can affect delivery, machine-failure risk, and operating cost at the same time. Looking at one metric or one plan at a time makes those trade-offs difficult to explain.
+
+TwinPilot lets a judge or operator:
+
+1. See the current simulated cell and its telemetry.
+2. Change a plan in plain language or with controls.
+3. Compare the current plan, the requested change, and a recommendation using the same measures.
+4. See when sensor quality, drift, or a hard safety check makes a result unverified or blocks approval.
+5. Review the recorded action and verify the audit chain.
+
+## Demo screenshots
+
+The screenshots below are generated from the local demo. The plan-comparison image uses the repository's saved rush-order example and is labeled in the UI as saved example data.
+
+| Live cell | Plan comparison |
+| --- | --- |
+| ![Live cell with the optional 3D plant view](docs/images/live-cell-3d.png) | ![Current, requested, and recommended plan comparison](docs/images/plan-comparison.png) |
+
+| Model health | Validation results |
+| --- | --- |
+| ![Model health checks including inactive surrogate agreement](docs/images/model-health.png) | ![Measured forecast-range coverage and validation summary](docs/images/validation.png) |
+
+Regenerate the images while the local app is running with:
+
+```bash
+node scripts/capture_repo_screenshots.mjs
+```
+
+## Judge walkthrough
+
+This is a short path through the MVP; see [the full walkthrough](docs/DEMO_WORKFLOW.md) for speaker notes and expected outcomes.
+
+1. **Orient:** Point out the simulated CNC, press, conveyor, and chiller in the live cell view.
+2. **Create a decision:** Apply the Rush Order example, then request a maintenance or speed change.
+3. **Explain the trade-off:** Compare delivery chance, press-failure risk, and energy cost for the current plan, the operator's plan, and the recommendation.
+4. **Show a safety event:** Inject simulated drift or a sensor fault. Show the result become unverified and approval respond to the safety status.
+5. **Close the loop:** Open the audit ledger, inspect the action summary, and verify the hash chain.
+
+All plant states, readings, and outcomes in this walkthrough are simulated. Approving a plan creates a local demo work order; it does not issue an equipment command.
 
 ## Run the demo
 
 ### Requirements
 
 - Python 3.11
-- Node.js 20 or newer
-- npm
+- Node.js 20 or newer and npm
+- Windows PowerShell, or a macOS/Linux shell
 
-### Windows
+### Windows PowerShell
 
-From PowerShell at the project root:
+Run from the repository root:
 
 ```powershell
 py -3.11 -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 npm --prefix frontend install
 Copy-Item .env.example .env
-```
-
-Start the offline demo:
-
-```powershell
 .\scripts\run_all.ps1 -Offline
 ```
 
-### macOS / Linux
+### macOS or Linux
 
 ```bash
 python3.11 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 npm --prefix frontend install
 cp .env.example .env
 ./scripts/run_all.sh --offline
 ```
 
-Open [http://localhost:5173](http://localhost:5173). The API health page is at [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health).
+Open [http://localhost:5173](http://localhost:5173). The API health endpoint is [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health); the interactive API docs are at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
 
-Offline mode uses the built-in rule parser and local simulation data; it does not need an LLM key or external service. To use a supported LLM provider, configure `.env` locally. Never commit `.env` or API keys.
+Offline mode uses the rule-based language parser and deterministic local example data. It needs no API key or external LLM. For a configured language model, copy `.env.example` to `.env` and set the provider values locally. Never commit `.env` or keys.
 
-## Judge walkthrough
+## System architecture
 
-1. **See the plant:** Start at the cockpit and watch the 3D line and live health indicators.
-2. **Introduce a disruption:** Add a rush order or switch on peak energy pricing.
-3. **Ask for a change:** Describe a schedule, speed, or maintenance adjustment in the plan box.
-4. **Compare the choices:** Review the current plan, the requested change, and the recommendation. Focus on delivery chance, press-failure risk, and energy cost.
-5. **Try a safety event:** Inject simulated drift or a sensor fault. See the status change and the approval controls respond.
-6. **Review the decision record:** Open the history, expand an entry to see what changed and why, and verify the audit chain.
-
-All plant events are simulated. Approving a plan saves a local work-order record for the demo; it does not send a command to equipment.
-
-## How it is built
-
-```text
-React + Three.js cockpit
-          │ HTTP / WebSocket
-          ▼
-       FastAPI API
-          │
-          ├── Synthetic plant and digital-twin simulation
-          ├── Plan comparison and deterministic safety checks
-          ├── Sensor health, drift detection, and bounded recalibration
-          └── SQLite decision history with a hash chain
+```mermaid
+flowchart LR
+    Person[Operator or judge] --> UI[React and Three.js cockpit]
+    UI <-->|REST and WebSocket telemetry| API[FastAPI application]
+    API --> Twin[TwinState and PlantSim]
+    API --> Planner[Scenario planner]
+    Planner --> Sim[SimPy Monte Carlo branches]
+    Sim --> Safety[Deterministic safety gates and trust checks]
+    Safety --> Result[Comparable plan results]
+    Result --> UI
+    API -. optional request parsing .-> LLM[Configured LLM or offline rules]
+    API --> Ledger[SQLite hash-chain ledger]
+    Sim --> Cal[Checked-in forecast calibration data]
 ```
 
-The frontend is in `frontend/`. The Python API and simulation are in `backend/`. `scripts/run_all.ps1` and `scripts/run_all.sh` start the local demo. The API schemas, system specification, and measured validation details are documented in `CONTRACT_FREEZE.md`, `SPEC.md`, and `docs/VALIDATION.md`.
+The language model can help interpret an instruction. Numeric forecasts, candidate selection, and safety decisions are produced by application code and simulation. See [System Architecture](docs/ARCHITECTURE.md) for components, request flow, trust checks, and data boundaries.
 
-## Checks
+## Measured validation
 
-Run the backend test suite:
+The current synthetic holdout check reports **86.45% pooled forecast-range coverage** and **84.17% for the single-run scenario check**, above the 80% demo goal. The range margins were fitted using 1,500 separate synthetic trajectories and measured against 1,500 held-out trajectories. The UI displays the calibrated ranges, while preserving each simulation's median.
+
+These figures describe simulation-versus-simulation checks, not real factory accuracy. They average coverage across units completed, energy cost, energy use, and unplanned downtime. The coverage and model-mismatch sections of the report were refreshed separately; other sections retain their previous full-suite measurements. Read [the measured validation report](docs/VALIDATION.md) and [the calibration data](data/forecast_interval_calibration.json) before presenting the score.
+
+## Verification commands
 
 ```powershell
+# Backend suite
 .venv\Scripts\python.exe -m pytest -v
-```
 
-Build and lint the frontend:
-
-```powershell
+# Frontend lint and production build
 npm --prefix frontend run lint
 npm --prefix frontend run build
+
+# Browser end-to-end checks (starts an isolated offline demo)
+npm --prefix frontend run test:e2e
 ```
 
-Run the demo workflow check:
+The end-to-end tests use a temporary ledger and work-order directory. They do not use a real factory or the running demo's database.
 
-```powershell
-.venv\Scripts\python.exe scripts/demo_check.py --repeats 3
-```
+## Repository map
+
+| Path | Contents |
+| --- | --- |
+| `frontend/src/` | React cockpit, 2D/3D plant views, planning, validation, and ledger screens |
+| `backend/api/` | FastAPI routes, runtime setup, validation endpoint, and ledger interface |
+| `backend/plans/` | Scenario generation, Monte Carlo planning, recommendations, and gates |
+| `backend/sim/` and `backend/twin/` | Discrete-event simulation, PlantSim, TwinState, and telemetry |
+| `backend/trust/` | R/E/D checks, safety gates, trust policy, and validated envelope |
+| `data/forecast_interval_calibration.json` | Deterministic forecast-range expansion margins |
+| `data/golden/` | Saved sample scenarios used as a labeled demo fallback |
+| `docs/` | Architecture, judge walkthrough, screenshots, and measured validation |
+| `scripts/` | Local launchers, validation, demo checks, and screenshot capture |
+| `SPEC.md` | Detailed implementation and behavior specification |
 
 ## Scope and limitations
 
-- The plant and readings are synthetic. No physical factory or hardware data was used.
-- Results demonstrate how the decision workflow behaves in a simulation; they do not establish real-world prediction accuracy or production readiness.
-- The measured pooled prediction-range coverage is **69.1%** against an intended **80%** range. See [the validation report](docs/VALIDATION.md) for methodology and other measured results.
-- Model drift and recalibration demonstrate a simulated recovery workflow. They do not prove that real equipment is calibrated correctly.
-- The audit hash chain can reveal changes within the application's threat model; it is not tamper-proof against someone with full host or database access.
-- A configured language model may help interpret an operator's request. It does not calculate the plan metrics or make safety decisions.
+- PlantSim is synthetic and uses illustrative assumptions; no physical factory telemetry was used to calculate the reported coverage.
+- Forecast coverage is measured on simulated held-out outcomes. It does not establish production reliability or real-world accuracy.
+- The optional surrogate is currently disabled by its validation gate. D (surrogate agreement) is shown as not used and is excluded from the trust score.
+- Drift, recalibration, and rollback demonstrate a bounded simulated workflow; they do not certify real equipment calibration.
+- The SQLite hash chain is tamper-evident within the application's threat model, not tamper-proof against a person with full host or database access.
+- Plan approval records a local demo work order. No PLC, machine, or external equipment is controlled.
 
 ## License
 
-No license file is currently included. Add a license before redistributing TwinPilot under open-source terms.
+No license file is included yet. Add a license before redistributing this project under open-source terms.

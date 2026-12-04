@@ -1,5 +1,12 @@
 # Changelog
 
+## [Repository Guide] - 2026-12-04
+
+### Documentation and Demo Assets
+- Reworked the README around the product problem, MVP, judge walkthrough, setup, measured results, and project map.
+- Added system architecture and judge workflow guides, plus regenerated local UI screenshots for the live cell, plan comparison, model health, and validation screens.
+- Updated the public-facing forecast coverage summary to the current held-out result: 86.45% pooled and 84.17% single-run on synthetic simulations.
+
 ## [Step 8] - 2026-12-02
 
 ### Added (Approved Frozen Contract Amendment)
