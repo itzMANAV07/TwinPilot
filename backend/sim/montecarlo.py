@@ -9,6 +9,14 @@ import os
 import threading
 from typing import Any
 
+for _blas_var in (
+    "OPENBLAS_NUM_THREADS",
+    "OMP_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+):
+    os.environ.setdefault(_blas_var, "1")
+
 import numpy as np
 
 from backend.config import (
@@ -40,6 +48,17 @@ _POOL: ProcessPoolExecutor | None = None
 _POOL_WORKERS: int | None = None
 
 
+def _init_worker_env() -> None:
+    """Force single-threaded BLAS in worker processes to prevent OpenBLAS OOM/thrashing."""
+    for var in (
+        "OPENBLAS_NUM_THREADS",
+        "OMP_NUM_THREADS",
+        "MKL_NUM_THREADS",
+        "NUMEXPR_NUM_THREADS",
+    ):
+        os.environ[var] = "1"
+
+
 def _noop_warmup() -> int:
     """Lightweight worker initializer for warming the persistent process pool."""
     return 1
@@ -53,7 +72,9 @@ def create_pool(
     with _POOL_LOCK:
         if _POOL is None:
             workers = max_workers or max(1, os.cpu_count() or 1)
-            _POOL = ProcessPoolExecutor(max_workers=workers)
+            _POOL = ProcessPoolExecutor(
+                max_workers=workers, initializer=_init_worker_env
+            )
             _POOL_WORKERS = workers
             if warm:
                 list(_POOL.map(_noop_warmup_wrapper, range(workers)))

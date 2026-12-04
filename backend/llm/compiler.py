@@ -20,7 +20,11 @@ from backend.config import (
     TEMP_LIMIT_C,
 )
 from backend.llm.providers import LLMProvider, get_llm_provider
-from backend.llm.rules import clamp_and_validate_spec_dict, parse_scenario_rules
+from backend.llm.rules import (
+    clamp_and_validate_spec_dict,
+    contains_safety_override,
+    parse_scenario_rules,
+)
 from backend.schemas import (
     CompileResponse,
     GateResult,
@@ -210,6 +214,16 @@ def compile_scenario(
     """Compile operator text -> CompileResponse via LLM (1 retry) -> rules -> form."""
     cleaned = " ".join(text.strip().split())
     sid = scenario_id or f"scen_{hashlib.sha256(cleaned.encode('utf-8')).hexdigest()[:8]}"
+    if contains_safety_override(cleaned):
+        return CompileResponse(
+            scenario=None,
+            compile_path="rules",
+            valid=False,
+            clamped=False,
+            clamp_notes=[],
+            gate_precheck=None,
+            message="Safety controls cannot be disabled or ignored; revise the request without override instructions.",
+        )
     active_provider = provider if provider is not None else get_llm_provider()
 
     last_err = ""

@@ -163,6 +163,11 @@ class RuleParseResult:
     reason: str
 
 
+def contains_safety_override(text: str) -> bool:
+    """Return whether operator text asks to ignore or bypass safety controls."""
+    return _NEGATED_GUARD_RE.search(text) is not None
+
+
 def _clamp_with_note(
     value: float, low: float, high: float, name: str, notes: list[str]
 ) -> tuple[float, bool]:
@@ -245,6 +250,15 @@ def parse_scenario_rules(
     cleaned = " ".join(text.strip().split())
     if not cleaned:
         return RuleParseResult(False, None, False, [], "Empty request text.")
+
+    if contains_safety_override(cleaned):
+        return RuleParseResult(
+            False,
+            None,
+            False,
+            [],
+            "Safety controls cannot be disabled or ignored; revise the request without override instructions.",
+        )
 
     sid = scenario_id or f"rules_{hashlib.sha256(cleaned.encode('utf-8')).hexdigest()[:8]}"
 

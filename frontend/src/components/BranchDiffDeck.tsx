@@ -17,10 +17,10 @@ import type {
 import {
   formatCostWithUnit,
   formatGroupedInt,
-  formatProbabilityRange,
   formatWholePct,
   type FriendlyErrorInfo,
 } from "../utils/format";
+import { planDisplayName, scenarioChangeLabels } from "../utils/planPresentation";
 import { CardSkeleton, ErrorCard, SpreadRangeBar } from "./FeedbackUi";
 import { StatusIcon } from "./StatusBadge";
 import { statusToTone } from "./statusUtils";
@@ -31,7 +31,6 @@ interface BranchDiffDeckProps {
   runResponse: RunResponse | null;
   progress: ProgressResponse | null;
   running: boolean;
-  runElapsedMs: number;
   cancelNotice: string | null;
   runError?: FriendlyErrorInfo | null;
   onCancelRun: () => void;
@@ -46,53 +45,131 @@ function gatePillClass(status: string): string {
   return "badge-block";
 }
 
-function cardTitleForBranch(branch: BranchResult): string {
-  return branch.branch_id === "operator" ? "Your plan" : branch.label;
-}
-
 function gateVerdictWord(status: string): string {
   if (status === "green") return "Safe";
   if (status === "amber") return "Caution";
   return "High risk";
 }
 
-/**
- * Assemble a plain-language verdict strictly from fields returned by RunResponse
- * (gate statuses/violations, code-computed deltas, display_facts). Never computes KPIs.
- */
-function buildVerdictSentence(runResponse: RunResponse): string {
-  const op = runResponse.operator_plan;
-  const rec = runResponse.recommended_plan;
-  const d = runResponse.deltas.recommended_vs_operator;
+function buildRecommendationNote(runResponse: RunResponse): string {
+  if (runResponse.partial || runResponse.budget_exceeded) {
+    const current = runResponse.baseline;
+    const userPlan = runResponse.operator_plan;
+    const currentKpis = current.sim_result.kpis;
+    const userKpis = userPlan.sim_result.kpis;
+    const settingsMatch =
+      current.scenario.shift_hours === userPlan.scenario.shift_hours &&
+      current.scenario.speed_multiplier === userPlan.scenario.speed_multiplier &&
+      current.scenario.batch_offset_hours === userPlan.scenario.batch_offset_hours &&
+      current.scenario.order_quantity_delta_pct === userPlan.scenario.order_quantity_delta_pct;
+    const sameResults =
+      runResponse.deltas.operator_vs_baseline.on_time_probability_delta === 0 &&
+      runResponse.deltas.operator_vs_baseline.breakdown_probability_delta === 0 &&
+      runResponse.deltas.operator_vs_baseline.energy_cost_p50_delta === 0;
 
-  const opVerdict = op.gate_result.status.toUpperCase();
-  const recVerdict = rec.gate_result.status.toUpperCase();
+    const countOnTime = (value: number, total: number) =>
+      `${Math.round(value * total)} of ${total}`;
+    const onTimeSummary = sameResults
+      ? `${countOnTime(currentKpis.on_time_probability.value, current.sim_result.n_runs)} simulated runs met the deadline for both plans.`
+      : `On-time results: current ${countOnTime(currentKpis.on_time_probability.value, current.sim_result.n_runs)}; your change ${countOnTime(userKpis.on_time_probability.value, userPlan.sim_result.n_runs)} simulated runs.`;
 
-  let lead = "";
-  if (!op.gate_result.passed && rec.gate_result.passed) {
-    const firstViolation = op.gate_result.violations[0];
-    lead = firstViolation
-      ? `Your plan is blocked (${opVerdict}: ${firstViolation}), while Recommended passes (${recVerdict}).`
-      : `Your plan is blocked (${opVerdict}), while Recommended passes (${recVerdict}).`;
-  } else if (rec.branch_id === op.branch_id) {
-    lead = rec.gate_result.passed
-      ? `Your plan matches Recommended and passes deterministic checks (${recVerdict}).`
-      : `Your plan matches Recommended (${recVerdict}).`;
-  } else {
-    lead = `Recommended passes (${recVerdict}) compared with Your plan (${opVerdict}).`;
+    const breakdownRule = userPlan.gate_result.rules_checked.find(
+      (rule) => rule.rule_id === "breakdown_risk"
+    );
+    const failurePct = Math.round(userKpis.breakdown_probability.value * 100);
+    const failureLimitPct = Math.round((breakdownRule?.threshold ?? 0.15) * 100);
+    const blockedSummary = !userPlan.gate_result.passed
+      ? `${settingsMatch && !current.gate_result.passed ? "Both plans are" : "Your change is"} blocked because press-failure risk is ${failurePct}%, above the ${failureLimitPct}% safety limit.`
+      : "Your change passes the safety checks.";
+    const orderIncrease = userPlan.scenario.order_quantity_delta_pct;
+    const sharedOrderNote =
+      settingsMatch && orderIncrease > 0
+        ? `The +${formatGroupedInt(orderIncrease)}% rush order applies to both plans, so their results match.`
+        : sameResults
+          ? "The current plan and your change have the same results so far."
+          : "";
+
+    return [
+      "The planner hit its time limit before it finished checking every option, so this comparison is preliminary.",
+      sharedOrderNote,
+      onTimeSummary,
+      blockedSummary,
+    ].filter(Boolean).join(" ");
   }
 
-  const onTimeSigned = `${d.on_time_probability_delta >= 0 ? "+" : ""}${Math.round(
-    d.on_time_probability_delta * 100
-  )}%`;
-  const costSigned = `${d.energy_cost_p50_delta >= 0 ? "+" : ""}${formatGroupedInt(
-    d.energy_cost_p50_delta
-  )}`;
-  const breakdownSigned = `${
-    d.breakdown_probability_delta >= 0 ? "+" : ""
-  }${Math.round(d.breakdown_probability_delta * 100)}%`;
+  const op = runResponse.operator_plan;
+  const rec = runResponse.recommended_plan;
+  const headlinePlans = [runResponse.baseline, op, rec];
+  const allMissDeadline = headlinePlans.every(
+    (branch) => branch.sim_result.kpis.on_time_probability.value === 0
+  );
+  const deadlineContext = allMissDeadline
+    ? `None of the ${runResponse.baseline.sim_result.n_runs} simulated runs met the order deadline.`
+    : "";
+  const blockedPlans = headlinePlans.filter((branch) => !branch.gate_result.passed);
+  const failedBreakdownRules = blockedPlans.map((branch) =>
+    branch.gate_result.rules_checked.find((rule) => rule.rule_id === "breakdown_risk")
+  );
+  const allBlockedByBreakdown =
+    blockedPlans.length > 0 &&
+    failedBreakdownRules.every((rule) => rule && !rule.passed);
+  const breakdownValues = failedBreakdownRules.flatMap((rule) =>
+    rule && rule.value !== null ? [Math.round(rule.value * 100)] : []
+  );
+  const breakdownLimit = failedBreakdownRules[0]?.threshold;
+  const safetyContext =
+    allBlockedByBreakdown && breakdownValues.length > 0 && breakdownLimit !== null && breakdownLimit !== undefined
+      ? `Blocked: press-failure risk is ${Math.min(...breakdownValues)}%–${Math.max(...breakdownValues)}%, above the ${Math.round(breakdownLimit * 100)}% safety limit.`
+      : "";
+  const outcomeContext = [deadlineContext, safetyContext].filter(Boolean).join(" ");
+  if (rec.branch_id === op.branch_id) {
+    return rec.gate_result.passed
+      ? `Your change is also the recommended plan and passes the checks. ${outcomeContext}`.trim()
+      : `Your change is recommended, but still needs review. ${outcomeContext}`.trim();
+  }
 
-  return `${lead} Recommended vs Your plan: on-time ${onTimeSigned}, cost ${costSigned}, breakdown ${breakdownSigned}.`;
+  const describeChange = (delta: typeof runResponse.deltas.recommended_vs_operator) => {
+    const reasons: string[] = [];
+    const onTimePoints = Math.round(delta.on_time_probability_delta * 100);
+    if (onTimePoints > 0) reasons.push(`deadline chance +${onTimePoints} points`);
+    else if (onTimePoints < 0) reasons.push(`deadline chance −${Math.abs(onTimePoints)} points`);
+    else if (delta.on_time_probability_delta === 0) reasons.push("deadline chance unchanged");
+    const failurePoints = Math.round(delta.breakdown_probability_delta * 100);
+    if (failurePoints > 0) reasons.push(`press-failure risk +${failurePoints} points`);
+    else if (failurePoints < 0) reasons.push(`press-failure risk −${Math.abs(failurePoints)} points`);
+    else if (delta.breakdown_probability_delta === 0) reasons.push("press-failure risk unchanged");
+    const costDelta = Math.round(delta.energy_cost_p50_delta);
+    if (costDelta > 0) reasons.push(`energy cost +${formatGroupedInt(costDelta)} demo units`);
+    else if (costDelta < 0) reasons.push(`energy cost −${formatGroupedInt(Math.abs(costDelta))} demo units`);
+    if (reasons.length === 0) return "similar results";
+    return reasons.join("; ");
+  };
+  const operatorComparison = describeChange(runResponse.deltas.recommended_vs_operator);
+  const currentComparison = describeChange(runResponse.deltas.recommended_vs_baseline);
+  const currentMatchesYourChange =
+    runResponse.deltas.operator_vs_baseline.on_time_probability_delta === 0 &&
+    runResponse.deltas.operator_vs_baseline.breakdown_probability_delta === 0 &&
+    runResponse.deltas.operator_vs_baseline.energy_cost_p50_delta === 0;
+  const anyPassingPlan = runResponse.branches.some((branch) => branch.gate_result.passed);
+  const gateText = rec.gate_result.passed
+    ? op.gate_result.passed
+      ? "Both plans pass checks."
+      : "The recommended plan passes checks; your change needs review."
+    : anyPassingPlan
+      ? "This option does not pass safety checks; review the option marked as passing."
+      : "None of these options pass safety checks yet; adjust the change before choosing.";
+  if (currentMatchesYourChange) {
+    const optionName = rec.gate_result.passed ? "recommended plan" : "lowest-cost option";
+    const orderIncrease = op.scenario.order_quantity_delta_pct;
+    const sharedScenario =
+      orderIncrease > 0 &&
+      runResponse.baseline.scenario.order_quantity_delta_pct === orderIncrease
+        ? `The +${formatGroupedInt(orderIncrease)}% rush order applies to both plans, so their results match.`
+        : "The current plan and your change have the same results.";
+    return `${sharedScenario} The ${optionName}: ${operatorComparison}. ${gateText} ${outcomeContext}`.trim();
+  }
+  const optionName = rec.gate_result.passed ? "The recommended plan" : "The lowest-cost option";
+  return `${optionName} vs your change: ${operatorComparison}. Vs the current plan: ${currentComparison}. ${gateText} ${outcomeContext}`.trim();
 }
 
 interface ScatterPoint {
@@ -111,7 +188,6 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
     runResponse,
     progress,
     running,
-    runElapsedMs,
     cancelNotice,
     runError = null,
     onCancelRun,
@@ -129,16 +205,13 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
         ]
       : (progress?.partial_branches ?? []);
 
-    const isCachedResult = Boolean(
-      runResponse &&
-        (runResponse.offline_cached ||
-          runResponse.degradation_applied.includes("cached_golden_result"))
-    );
-
     const progressPct =
       progress && progress.runs_total > 0
         ? Math.min(100, Math.round((progress.runs_done / progress.runs_total) * 100))
         : 0;
+    const progressTitle = progress?.phase.toLowerCase().includes("b")
+      ? "Comparing safer options"
+      : "Checking your plan";
 
     const selectedBranch =
       headlineBranches.find((b) => b.branch_id === selectedBranchId) ??
@@ -148,10 +221,10 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
 
     const stepSummary =
       runResponse && selectedBranch
-        ? `Selected: ${cardTitleForBranch(selectedBranch)} · ${gateVerdictWord(selectedBranch.gate_result.status)} · ${formatWholePct(selectedBranch.sim_result.kpis.on_time_probability.value)} on time`
+        ? `Selected: ${planDisplayName(selectedBranch, Boolean(runResponse?.partial))} · ${formatWholePct(selectedBranch.sim_result.kpis.on_time_probability.value)} on time`
         : running
-          ? `Running simulations (${progressPct}%)`
-          : "Run a scenario in Step 1 to compare plans side by side";
+          ? `Comparing plans (${progressPct}%)`
+          : "Choose a change above to compare plans";
 
     const scatterPass: ScatterPoint[] = [];
     const scatterWarnOrBlock: ScatterPoint[] = [];
@@ -159,7 +232,7 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
     if (runResponse) {
       for (const br of runResponse.branches) {
         const pt: ScatterPoint = {
-          name: cardTitleForBranch(br),
+          name: planDisplayName(br, Boolean(runResponse.partial)),
           branchId: br.branch_id,
           cost: Number(br.sim_result.kpis.energy_cost.p50.toFixed(1)),
           onTimePct: Math.round(br.sim_result.kpis.on_time_probability.value * 100),
@@ -225,15 +298,11 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                     {progress &&
                     !progress.completed &&
                     progress.partial_branches.length >= 2
-                      ? "Phase A / Phase B — Screening finalists"
-                      : progress?.phase || "Phase A"}
+                      ? progressTitle
+                      : "Preparing your comparison"}
                   </strong>
                   <span className="progress-meta-right">
-                    <span>
-                      {(runElapsedMs / 1000).toFixed(1)}s ·{" "}
-                      {formatGroupedInt(progress?.runs_done ?? 0)} /{" "}
-                      {formatGroupedInt(progress?.runs_total ?? 0)} runs ({progressPct}%)
-                    </span>
+                    <span>{progressPct}% complete</span>
                     <button
                       type="button"
                       className="btn-secondary btn-xs"
@@ -265,13 +334,12 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
             )}
 
             {running && headlineBranches.length === 0 && (
-              <CardSkeleton lines={3} label="Running Phase A simulations" />
+              <CardSkeleton lines={3} label="Comparing plan options" />
             )}
 
             {!runResponse && !running && headlineBranches.length === 0 && !cancelNotice && (
               <p className="muted-sm">
-                Compile and run a scenario in Step 1 to compare Baseline, Your plan,
-                and Recommended side-by-side from identical snapshot and CRN seeds.
+                Choose an example above to compare the current plan, your change, and the recommended plan.
               </p>
             )}
 
@@ -282,13 +350,7 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                     <StatusIcon tone="warn" size={16} />
                     <div className="error-card-copy">
                       <p className="error-card-message">
-                        <strong>Cached example, not live:</strong> planner exceeded budget in offline demo mode and loaded precomputed results.
-                      </p>
-                      <p className="error-card-code">
-                        Code:{" "}
-                        <code>
-                          {runResponse.degradation_applied.join(", ")}
-                        </code>
+                        <strong>Saved example results.</strong> These are not from this live comparison.
                       </p>
                     </div>
                   </div>
@@ -303,159 +365,78 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                     <StatusIcon tone="warn" size={16} />
                     <div className="error-card-copy">
                       <p className="error-card-message">
-                        Partial results shown because the planner hit its time budget.
-                      </p>
-                      <p className="error-card-code">
-                        Code:{" "}
-                        <code>
-                          {runResponse.degradation_applied.join(", ") ||
-                            "budget_exceeded"}
-                        </code>
+                        <strong>Early results.</strong> The comparison stopped before every option was checked.
                       </p>
                     </div>
                   </div>
                 </div>
               )}
 
-            {runResponse && (
-              <div className="verdict-banner" role="status">
-                <div className="verdict-banner-row">
-                  <span>
-                    <strong>Verdict:</strong> {buildVerdictSentence(runResponse)}
-                  </span>
-                  {isCachedResult && (
-                    <div className="inline-badges">
-                      <span className="pill badge-warn">
-                        <StatusIcon tone="warn" size={12} />
-                        Cached example, not live
-                      </span>
-                      <span className="pill badge-warn">
-                        Cached Golden / Offline Fallback
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
             {headlineBranches.length > 0 && (
-              <div className="branch-cards-grid">
+              <section className="plan-review" aria-label="Plan review">
+                <div className="plan-review-heading">
+                  <h3>What each plan means</h3>
+                  <p>Compare the changes, delivery chance, and press-failure risk.</p>
+                </div>
+                <div className="plan-review-list">
                 {headlineBranches.map((branch) => {
                   const k = branch.sim_result.kpis;
                   const isSelected = branch.branch_id === selectedBranchId;
-                  const bdRule = branch.gate_result.rules_checked.find(
-                    (r) => r.rule_id === "breakdown_risk"
-                  );
-                  const slaRule = branch.gate_result.rules_checked.find(
-                    (r) => r.rule_id === "sla_on_time"
-                  );
-                  const isBorderline =
-                    Boolean(bdRule?.borderline) ||
-                    Boolean(slaRule?.borderline) ||
-                    branch.gate_result.borderline_rules.length > 0;
-                  const cardTitle = cardTitleForBranch(branch);
-                  const gateVerdictLabel = branch.gate_result.status.toUpperCase();
+                  const isPreliminary = Boolean(runResponse?.partial && branch.is_recommended);
+                  const cardTitle = planDisplayName(branch, isPreliminary);
                   const gateWord = gateVerdictWord(branch.gate_result.status);
-                  const onTimeShort = `${formatWholePct(
-                    k.on_time_probability.value
-                  )} on time`;
-                  const onTimeRange = formatProbabilityRange(
-                    k.on_time_probability,
-                    "on time"
-                  );
-                  const breakdownRange = formatProbabilityRange(
-                    k.breakdown_probability,
-                    "breakdown risk"
-                  );
-                  const rowTooltip = `${cardTitle} — shift ${branch.scenario.shift_hours.toFixed(0)}h, speed ${branch.scenario.speed_multiplier.toFixed(2)}x, batch +${branch.scenario.batch_offset_hours.toFixed(0)}h · ${onTimeRange} · ${breakdownRange} · Units by due time (P50): ${formatGroupedInt(k.units_completed.p50)} · Cost (P50): ${formatCostWithUnit(k.energy_cost.p50)}`;
+                  const onTimePercent = Math.round(k.on_time_probability.value * 100);
+                  const failurePercent = Math.round(k.breakdown_probability.value * 100);
+                  const changeLabels = scenarioChangeLabels(branch.scenario);
 
                   return (
                     <article
                       key={branch.branch_id}
-                      className={`branch-card gate-${branch.gate_result.status} ${
-                        isSelected ? "selected-branch" : ""
-                      }`}
-                      title={rowTooltip}
+                      className={`plan-review-row ${isSelected ? "selected" : ""}`}
+                      data-status={branch.gate_result.status}
                     >
-                      <div className="branch-row-main">
-                        <h3 className="branch-row-name">{cardTitle}</h3>
-                        <span
-                          className="branch-ontime-nowrap"
-                          title="Chance of meeting the due time (on_time_probability)"
-                        >
-                          {onTimeShort}
-                        </span>
-                        <span
-                          className={`pill branch-verdict-nowrap ${gatePillClass(
-                            branch.gate_result.status
-                          )}`}
-                          title={`Safety gate status from API: ${gateVerdictLabel}`}
-                        >
-                          <StatusIcon
-                            tone={statusToTone(branch.gate_result.status)}
-                          />
-                          {gateWord}
-                        </span>
-                      </div>
-
-                      <div className="branch-prob-lines">
-                        <span
-                          className="branch-prob-item"
-                          title="Chance of meeting the due time (technical: on_time_probability, Wilson 95% interval)"
-                        >
-                          {onTimeRange}
-                        </span>
-                        <span
-                          className="branch-prob-item"
-                          title="Chance of an unplanned press failure (technical: breakdown_probability, Wilson 95% interval)"
-                        >
-                          {breakdownRange}
-                        </span>
-                      </div>
-
-                      <div className="branch-spread-bars">
-                        <SpreadRangeBar
-                          label="Units by due time"
-                          tooltip="Typical count completed by due time (technical: units_completed P10 / P50 / P90)"
-                          band={k.units_completed}
-                          mode="int"
-                        />
-                        <SpreadRangeBar
-                          label="Energy cost"
-                          tooltip="Total simulated energy tariff cost (technical: energy_cost P10 / P50 / P90)"
-                          band={k.energy_cost}
-                          mode="cost"
-                          unitSuffix=" cost units"
-                        />
-                      </div>
-
-                      <div className="branch-row-sub">
-                        <div className="branch-sub-meta">
-                          <span
-                            className="branch-gate-code"
-                            title="Raw API gate code"
-                          >
-                            {gateVerdictLabel}
-                          </span>
-                          {branch.is_recommended && (
-                            <span className="pill badge-pass">
-                              <StatusIcon tone="pass" size={11} />
-                              RECOMMENDED
-                            </span>
-                          )}
-                          {isBorderline && (
-                            <span className="pill badge-warn">
-                              <StatusIcon tone="warn" size={11} />
-                              Borderline
-                            </span>
-                          )}
-                          {isCachedResult && (
-                            <span className="pill badge-warn">
-                              <StatusIcon tone="warn" size={11} />
-                              Cached example, not live
-                            </span>
-                          )}
+                      <div className="plan-review-name">
+                        <div className="plan-review-titleline">
+                          <strong>{cardTitle}</strong>
                         </div>
+                        <span>{changeLabels.join(" · ")}</span>
+                      </div>
+
+                      <div className="plan-review-metrics">
+                        <div className="plan-review-metric">
+                          <div><span>Chance to meet deadline</span><strong>{onTimePercent}%</strong></div>
+                          <div
+                            className="plan-review-track delivery"
+                            role="img"
+                            aria-label={`${onTimePercent}% chance to meet deadline`}
+                          >
+                            <span style={{ width: `${Math.max(0, Math.min(100, onTimePercent))}%` }} />
+                          </div>
+                        </div>
+                        <div className="plan-review-metric">
+                          <div><span>Press failure</span><strong>{failurePercent}%</strong></div>
+                          <div
+                            className="plan-review-track risk"
+                            role="img"
+                            aria-label={`${failurePercent}% press failure risk`}
+                          >
+                            <span style={{ width: `${Math.max(0, Math.min(100, failurePercent))}%` }} />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="plan-review-cost" title="Simulated cost, in demo units">
+                        <span>Energy cost</span>
+                        <strong>{formatGroupedInt(k.energy_cost.p50)}</strong>
+                        <small>demo units</small>
+                      </div>
+
+                      <div className={`plan-review-status ${branch.gate_result.passed ? "pass" : "review"}`}>
+                        <StatusIcon tone={statusToTone(branch.gate_result.status)} size={14} />
+                        {branch.gate_result.passed ? "Passes checks" : gateWord === "Caution" ? "Review" : "Blocked"}
+                      </div>
+
+                      <div className="plan-review-action">
                         <button
                           type="button"
                           className={
@@ -463,13 +444,26 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                           }
                           onClick={() => onSelectBranch(branch.branch_id)}
                         >
-                          {isSelected ? "Selected for Approve" : "Select for Approve"}
+                          {isSelected ? "Chosen" : "Choose"}
                         </button>
                       </div>
                     </article>
                   );
                 })}
               </div>
+                {runResponse && (
+                  <div className={`recommendation-note ${runResponse.partial ? "preliminary" : ""}`} role="status">
+                    <strong>
+                      {runResponse.partial
+                        ? "Early view"
+                        : runResponse.recommended_plan.gate_result.passed
+                          ? "Why this plan?"
+                          : "What to know"}
+                    </strong>
+                    <span>{buildRecommendationNote(runResponse)}</span>
+                  </div>
+                )}
+              </section>
             )}
 
             {runResponse && (
@@ -495,7 +489,7 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                         const spread = branch.trust_result.outcome_spread;
                         return (
                           <div key={`detail-${branch.branch_id}`} className="subpanel">
-                            <strong>{cardTitleForBranch(branch)} — Bands &amp; Spread</strong>
+                            <strong>{planDisplayName(branch, Boolean(runResponse.partial))} — result range</strong>
                             <SpreadRangeBar
                               label="Units by due time"
                               band={k.units_completed}

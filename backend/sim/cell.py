@@ -598,6 +598,57 @@ def run_cell_episode(
 
     power_trace_kw: list[float] = []
 
+    # Pre-hoist tick-invariant machine coefficients so the inner minute loop stays lightweight
+    tau_alpha = 1.0 - math.exp(-1.0 / cfg.THERMAL_LAG_TAU_MIN)
+    chiller_on = snapshot.chiller_on
+    chiller_factor = (1.0 - cfg.CHILLER_COOLING_REDUCTION) if chiller_on else 1.0
+    dt_fric_c = cfg.DT_FRIC_C
+    heat_frac = cfg.HEAT_FRACTION
+    batch_extra_kw = BATCH_EXTRA_POWER_KW
+    cop_base = cfg.CHILLER_COP_BASE
+    cop_slope = cfg.CHILLER_COP_SLOPE
+    cop_ref = cfg.CHILLER_COP_REF_AMBIENT_C
+    cop_min = cfg.CHILLER_COP_MIN
+    cop_max = cfg.CHILLER_COP_MAX
+    inv_min_per_hr = 1.0 / float(MINUTES_PER_HOUR)
+
+    machine_const: list[
+        tuple[
+            str,
+            _MachineRuntime,
+            float,  # p_idle
+            float,  # p_run
+            float,  # p_batch
+            float,  # q_idle
+            float,  # q_run
+            float,  # q_batch
+            float,  # r_th_q_run_chiller
+            float,  # r_th_q_default_chiller
+        ]
+    ] = []
+    for asset_id, machine in machines.items():
+        asset_cfg = cfg.ASSET_TABLE[asset_id]
+        p_idle_i = asset_cfg.idle_power_kw or 0.0
+        p_run_i = compute_machine_power_kw(asset_id, speed)
+        q_idle_i = compute_heat_load_kw(asset_id, 0.0)
+        q_run_i = compute_heat_load_kw(asset_id, speed)
+        r_th_i = cfg.R_TH[asset_id]
+        q_default_i = compute_heat_load_kw(asset_id, DEFAULT_SPEED_MULTIPLIER)
+        machine_const.append(
+            (
+                asset_id,
+                machine,
+                p_idle_i,
+                p_run_i,
+                p_idle_i + batch_extra_kw,
+                q_idle_i,
+                q_run_i,
+                q_idle_i + heat_frac * batch_extra_kw,
+                r_th_i * q_run_i * chiller_factor,
+                r_th_i * q_default_i * chiller_factor,
+            )
+        )
+
     def physics_and_clock() -> Iterable[simpy.Event]:
         nonlocal batch_remaining_ticks
         repair_log_mean = math.log(cfg.REPAIR_MEDIAN_HOURS)
@@ -619,15 +670,29 @@ def run_cell_episode(
             yield env.timeout(1)
 
             t_amb = float(ambient_series[tick])
-            powers_kw: dict[str, float] = {}
-            heat_loads_kw: dict[str, float] = {}
+            p_assets_sum = 0.0
+            q_cnc = 0.0
+            q_prs = 0.0
 
             now_val = float(env.now)
-            for asset_id, machine in machines.items():
-                asset_cfg = cfg.ASSET_TABLE[asset_id]
-                p_idle = asset_cfg.idle_power_kw or 0.0
+            for (
+                asset_id,
+                machine,
+                p_idle_i,
+                p_run_i,
+                p_batch_i,
+                q_idle_i,
+                q_run_i,
+                q_batch_i,
+                r_th_q_run_c,
+                r_th_q_def_c,
+            ) in machine_const:
                 busy_now = machine.current_busy_time(now_val)
-                busy_frac = min(1.0, max(0.0, busy_now - machine.prev_busy_snapshot))
+                busy_frac = busy_now - machine.prev_busy_snapshot
+                if busy_frac < 0.0:
+                    busy_frac = 0.0
+                elif busy_frac > 1.0:
+                    busy_frac = 1.0
                 machine.prev_busy_snapshot = busy_now
 
                 if machine.under_maint or machine.under_repair:
@@ -635,58 +700,47 @@ def run_cell_episode(
                     q_asset = 0.0
                     t_ss = t_amb
                 elif machine.in_batch:
-                    p_asset = p_idle + BATCH_EXTRA_POWER_KW
-                    q_asset = (
-                        compute_heat_load_kw(asset_id, 0.0)
-                        + cfg.HEAT_FRACTION * BATCH_EXTRA_POWER_KW
-                    )
+                    p_asset = p_batch_i
+                    q_asset = q_batch_i
                     machine.active_minutes_hour += 1.0
-                    t_ss = compute_steady_state_temp_c(
-                        asset_id=asset_id,
-                        ambient_temp_c=t_amb,
-                        speed=DEFAULT_SPEED_MULTIPLIER,
-                        chiller_on=snapshot.chiller_on,
-                        wear=machine.wear,
-                    )
+                    t_ss = t_amb + r_th_q_def_c + dt_fric_c * machine.wear
                 elif busy_frac > 0.0:
-                    p_run = compute_machine_power_kw(asset_id, speed)
-                    p_asset = p_idle + (p_run - p_idle) * busy_frac
-                    q_asset = busy_frac * compute_heat_load_kw(asset_id, speed) + (
-                        1.0 - busy_frac
-                    ) * compute_heat_load_kw(asset_id, 0.0)
+                    p_asset = p_idle_i + (p_run_i - p_idle_i) * busy_frac
+                    q_asset = busy_frac * q_run_i + (1.0 - busy_frac) * q_idle_i
                     machine.active_minutes_hour += busy_frac
-                    t_ss_run = compute_steady_state_temp_c(
-                        asset_id=asset_id,
-                        ambient_temp_c=t_amb,
-                        speed=speed,
-                        chiller_on=snapshot.chiller_on,
-                        wear=machine.wear,
-                    )
-                    t_ss = t_amb + (t_ss_run - t_amb) * busy_frac
+                    t_ss = t_amb + (r_th_q_run_c + dt_fric_c * machine.wear) * busy_frac
                 else:
-                    p_asset = p_idle
-                    q_asset = compute_heat_load_kw(asset_id, 0.0)
+                    p_asset = p_idle_i
+                    q_asset = q_idle_i
                     t_ss = t_amb
 
-                powers_kw[asset_id] = p_asset
-                heat_loads_kw[asset_id] = q_asset
-                machine.temp_c = step_thermal_lag_c(machine.temp_c, t_ss)
-                if asset_id == ASSET_PRS1:
-                    stats["prs1_max_temp_c"] = max(
-                        float(stats["prs1_max_temp_c"]), machine.temp_c
-                    )
+                p_assets_sum += p_asset
+                if asset_id == ASSET_CNC1:
+                    q_cnc = q_asset
+                elif asset_id == ASSET_PRS1:
+                    q_prs = q_asset
 
-            q_cnc = heat_loads_kw.get(ASSET_CNC1, 0.0)
-            q_prs = heat_loads_kw.get(ASSET_PRS1, 0.0)
-            p_chl = (
-                compute_chiller_power_from_loads_kw(q_cnc, q_prs, t_amb)
-                if snapshot.chiller_on and (q_cnc + q_prs) > 0.0
-                else 0.0
-            )
-            p_total = sum(powers_kw.values()) + p_chl
+                new_temp = machine.temp_c + (t_ss - machine.temp_c) * tau_alpha
+                machine.temp_c = new_temp
+                if asset_id == ASSET_PRS1 and new_temp > float(stats["prs1_max_temp_c"]):
+                    stats["prs1_max_temp_c"] = new_temp
+
+            q_cool_sum = q_cnc + q_prs
+            if chiller_on and q_cool_sum > 0.0:
+                cop_raw = cop_base - cop_slope * (t_amb - cop_ref)
+                if cop_raw < cop_min:
+                    cop = cop_min
+                elif cop_raw > cop_max:
+                    cop = cop_max
+                else:
+                    cop = cop_raw
+                p_chl = q_cool_sum / cop
+            else:
+                p_chl = 0.0
+            p_total = p_assets_sum + p_chl
             if opts.record_trace:
                 power_trace_kw.append(p_total)
-            kwh_tick = p_total / float(MINUTES_PER_HOUR)
+            kwh_tick = p_total * inv_min_per_hr
             stats["energy_kwh"] = float(stats["energy_kwh"]) + kwh_tick
             stats["energy_cost"] = float(stats["energy_cost"]) + (
                 kwh_tick * float(tariff_rates[tick])

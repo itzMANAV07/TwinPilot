@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { fetchLedger, verifyLedger } from "../api/client";
 import type { LedgerListResponse, LedgerVerifyResponse } from "../types/api";
 import {
+  describeLedgerEntry,
   formatLocaleTimestamp,
   summarizeLedgerEntry,
   toFriendlyError,
@@ -27,7 +28,7 @@ export const LedgerTab: React.FC<LedgerTabProps> = ({
   const [loading, setLoading] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState<FriendlyErrorInfo | null>(null);
-  const [expandedPayloads, setExpandedPayloads] = useState<Record<number, boolean>>({});
+  const [expandedDetails, setExpandedDetails] = useState<Record<number, boolean>>({});
 
   const loadEntries = useCallback(async () => {
     setLoading(true);
@@ -72,8 +73,8 @@ export const LedgerTab: React.FC<LedgerTabProps> = ({
     }
   }, [verifyTriggerCount, loadEntries, handleVerify]);
 
-  const togglePayload = (entryId: number) => {
-    setExpandedPayloads((prev) => ({
+  const toggleDetails = (entryId: number) => {
+    setExpandedDetails((prev) => ({
       ...prev,
       [entryId]: !prev[entryId],
     }));
@@ -154,8 +155,7 @@ export const LedgerTab: React.FC<LedgerTabProps> = ({
               <tr>
                 <th>Time (Local)</th>
                 <th>Event</th>
-                <th>Summary</th>
-                <th>Payload</th>
+                <th>Action taken</th>
                 <th>Prev Hash</th>
                 <th>Hash</th>
               </tr>
@@ -163,44 +163,68 @@ export const LedgerTab: React.FC<LedgerTabProps> = ({
             <tbody>
               {(ledgerData?.entries ?? []).length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="waiting-data">
+                  <td colSpan={5} className="waiting-data">
                     No decisions recorded yet
                   </td>
                 </tr>
               ) : (
                 [...(ledgerData?.entries ?? [])].reverse().map((entry) => {
-                  const isOpen = Boolean(expandedPayloads[entry.entry_id]);
+                  const isOpen = Boolean(expandedDetails[entry.entry_id]);
+                  const details = describeLedgerEntry(entry.event_type, entry.payload);
                   return (
-                    <tr key={entry.entry_id}>
-                      <td title={`Entry #${entry.entry_id} · UTC: ${entry.timestamp}`}>
-                        {formatLocaleTimestamp(entry.timestamp)}
-                      </td>
-                      <td>
-                        <span className="pill badge-neutral">{entry.event_type}</span>
-                      </td>
-                      <td>{summarizeLedgerEntry(entry.event_type, entry.payload)}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className="btn-secondary btn-xs"
-                          aria-expanded={isOpen}
-                          onClick={() => togglePayload(entry.entry_id)}
-                        >
-                          {isOpen ? "Hide payload" : "Show payload"}
-                        </button>
-                        {isOpen && (
-                          <pre className="json-pre-compact">
-                            {JSON.stringify(entry.payload, null, 2)}
-                          </pre>
-                        )}
-                      </td>
-                      <td>
-                        <code>{entry.prev_hash.slice(0, 12)}...</code>
-                      </td>
-                      <td>
-                        <code>{entry.hash.slice(0, 12)}...</code>
-                      </td>
-                    </tr>
+                    <React.Fragment key={entry.entry_id}>
+                      <tr>
+                        <td title={`Entry #${entry.entry_id} · UTC: ${entry.timestamp}`}>
+                          {formatLocaleTimestamp(entry.timestamp)}
+                        </td>
+                        <td>
+                          <span className="pill badge-neutral">{entry.event_type}</span>
+                        </td>
+                        <td>
+                          <div className="ledger-action-cell">
+                            <span>{summarizeLedgerEntry(entry.event_type, entry.payload)}</span>
+                            <button
+                              type="button"
+                              className="btn-secondary btn-xs"
+                              aria-expanded={isOpen}
+                              onClick={() => toggleDetails(entry.entry_id)}
+                            >
+                              {isOpen ? "Hide details" : "Show details"}
+                            </button>
+                          </div>
+                        </td>
+                        <td><code>{entry.prev_hash.slice(0, 12)}...</code></td>
+                        <td><code>{entry.hash.slice(0, 12)}...</code></td>
+                      </tr>
+                      {isOpen && (
+                        <tr className="ledger-detail-row">
+                          <td colSpan={5}>
+                            <div className="ledger-detail-panel">
+                              <section>
+                                <h4>What happened</h4>
+                                <p>{details.action}</p>
+                              </section>
+                              <section>
+                                <h4>What changed</h4>
+                                {details.changes.length ? (
+                                  <dl>
+                                    {details.changes.map((change) => (
+                                      <div key={`${change.label}-${change.value}`}>
+                                        <dt>{change.label}</dt><dd>{change.value}</dd>
+                                      </div>
+                                    ))}
+                                  </dl>
+                                ) : <p>No settings were changed.</p>}
+                              </section>
+                              <section>
+                                <h4>Result</h4>
+                                <p>{details.result}</p>
+                              </section>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
                   );
                 })
               )}

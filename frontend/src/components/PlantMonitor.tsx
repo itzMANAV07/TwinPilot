@@ -477,7 +477,9 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
     const [webglAvailable] = useState<boolean>(() =>
       ENABLE_3D_BUILD && !isNo3dRequested() ? isWebGLAvailable() : false
     );
-    const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
+    const [viewMode, setViewMode] = useState<"2d" | "3d">(() =>
+      webglAvailable ? "3d" : "2d"
+    );
     const [canvasCreated, setCanvasCreated] = useState(false);
     const [canvasWarmupMs, setCanvasWarmupMs] = useState<number | null>(null);
     const [chunkFailed, setChunkFailed] = useState(false);
@@ -668,7 +670,9 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
                   data-testid="plant3d-autorotate-btn"
                   onClick={() => setAutoRotatePref((v) => !v)}
                 >
-                  Auto-rotate
+                  {viewMode === "3d" && autoRotatePref && !prefersReducedMotion
+                    ? "Pause rotation"
+                    : "Auto-rotate"}
                 </button>
 
                 <button

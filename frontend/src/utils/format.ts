@@ -163,52 +163,269 @@ export function toFriendlyError(
   return { message: raw, code: "CLIENT_ERROR" };
 }
 
-/** Build a short readable summary from a stored ledger event payload. */
+export interface LedgerEntryDetails {
+  action: string;
+  changes: Array<{ label: string; value: string }>;
+  result: string;
+}
+
+function ledgerRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function ledgerText(value: unknown, fallback = ""): string {
+  return typeof value === "string" ? value : fallback;
+}
+
+function ledgerNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function formatScenarioChanges(spec: Record<string, unknown> | null) {
+  if (!spec) return [];
+  const changes: Array<{ label: string; value: string }> = [];
+  const speed = ledgerNumber(spec.speed_multiplier);
+  const shift = ledgerNumber(spec.shift_hours);
+  const batch = ledgerNumber(spec.batch_offset_hours);
+  const order = ledgerNumber(spec.order_quantity_delta_pct);
+  if (speed !== null && speed !== 1) {
+    changes.push({ label: "Production speed", value: `${speed.toFixed(2)}×` });
+  }
+  if (shift !== null && shift !== 0) {
+    changes.push({
+      label: "Press maintenance",
+      value: `${Math.abs(shift)} h ${shift > 0 ? "later" : "earlier"}`,
+    });
+  }
+  if (batch !== null && batch !== 0) {
+    changes.push({ label: "Batch start", value: `${batch} h later` });
+  }
+  if (order !== null && order !== 0) {
+    changes.push({ label: "Order size", value: `${order > 0 ? "+" : ""}${order}%` });
+  }
+  return changes;
+}
+
+/** Convert stored event data into judge-friendly action, change, and result text. */
+export function describeLedgerEntry(
+  eventType: string,
+  payload: Record<string, unknown>
+): LedgerEntryDetails {
+  if (eventType === "shock") {
+    const shock = ledgerText(payload.shock_name, ledgerText(payload.shock, "unknown"));
+    const details = ledgerRecord(payload.details) ?? {};
+    if (shock === "rush_order") {
+      const pct = ledgerNumber(details.delta_pct);
+      const quantity = ledgerNumber(details.order_quantity);
+      return {
+        action: "Added a rush order to the simulated plant.",
+        changes: [
+          ...(pct === null ? [] : [{ label: "Order increase", value: `+${pct}%` }]),
+          ...(quantity === null ? [] : [{ label: "New order size", value: `${formatGroupedInt(quantity)} units` }]),
+        ],
+        result: "The larger order is now included in plan comparisons.",
+      };
+    }
+    if (shock === "peak_tariff") {
+      return {
+        action: "Changed the simulated energy tariff.",
+        changes: [{ label: "Peak tariff", value: details.peak_tariff_active === false ? "Off" : "On" }],
+        result: "Plan comparisons now include the higher-cost energy period.",
+      };
+    }
+    if (shock === "inject_drift") {
+      const bias = ledgerNumber(details.temperature_bias_change_c);
+      const wear = ledgerNumber(details.wear_multiplier_factor);
+      return {
+        action: "Injected model drift into the simulated press.",
+        changes: [
+          ...(bias === null ? [] : [{ label: "Temperature bias", value: `+${bias.toFixed(1)} °C` }]),
+          ...(wear === null ? [] : [{ label: "Wear multiplier", value: `×${wear.toFixed(1)}` }]),
+        ],
+        result: "Check model trust and recalibrate after drift is confirmed.",
+      };
+    }
+    if (shock === "sensor_fault") {
+      const cleared = details.cleared === true;
+      const asset = ledgerText(details.asset_id, "PRS1");
+      const tag = ledgerText(details.tag, "sensor");
+      const fault = ledgerText(details.fault_type, "fault");
+      return {
+        action: cleared ? "Cleared the simulated sensor fault." : "Injected a simulated sensor fault.",
+        changes: cleared
+          ? [{ label: "Sensor status", value: "Fault cleared" }]
+          : [
+              { label: "Sensor", value: `${asset} ${tag}` },
+              { label: "Fault", value: fault },
+            ],
+        result: cleared
+          ? "Live readings can be checked again before recalibration."
+          : "Approval and recalibration stay blocked until the sensor issue is cleared.",
+      };
+    }
+  }
+
+  if (eventType === "recalibrate") {
+    const before = ledgerRecord(payload.previous_theta);
+    const after = ledgerRecord(payload.new_theta);
+    const changes: Array<{ label: string; value: string }> = [];
+    const beforeBias = ledgerNumber(before?.temp_bias_c);
+    const afterBias = ledgerNumber(after?.temp_bias_c);
+    if (beforeBias !== null && afterBias !== null && Math.abs(beforeBias - afterBias) > 0.0005) {
+      changes.push({ label: "Temperature model bias", value: `${beforeBias.toFixed(2)} → ${afterBias.toFixed(2)} °C` });
+    }
+    const beforeWear = ledgerNumber(before?.wear_multiplier);
+    const afterWear = ledgerNumber(after?.wear_multiplier);
+    if (beforeWear !== null && afterWear !== null && Math.abs(beforeWear - afterWear) > 0.0005) {
+      changes.push({ label: "Press wear estimate", value: `${beforeWear.toFixed(2)} → ${afterWear.toFixed(2)}×` });
+    }
+    const accepted = payload.accepted === true;
+    const improvement = ledgerNumber(payload.residual_improvement_pct);
+    return {
+      action: accepted ? "Updated the twin using recent plant readings." : "Checked whether the twin needed an update.",
+      changes: changes.length ? changes : [{ label: "Model settings", value: "No changes applied" }],
+      result: accepted
+        ? `Calibration applied${improvement === null ? "." : `; temperature error improved ${improvement.toFixed(1)}%.`}`
+        : payload.stage1_status === "drift_not_confirmed"
+          ? "No update yet; waiting for a confirmed drift warning."
+          : "Calibration was not applied; the existing model settings were kept.",
+    };
+  }
+
+  if (eventType === "rollback") {
+    const from = ledgerRecord(payload.replaced_theta);
+    const to = ledgerRecord(payload.restored_theta);
+    const changes: Array<{ label: string; value: string }> = [];
+    const fromBias = ledgerNumber(from?.temp_bias_c);
+    const toBias = ledgerNumber(to?.temp_bias_c);
+    if (fromBias !== null && toBias !== null && Math.abs(fromBias - toBias) > 0.0005) {
+      changes.push({ label: "Temperature model bias", value: `${fromBias.toFixed(2)} → ${toBias.toFixed(2)} °C` });
+    }
+    const fromWear = ledgerNumber(from?.wear_multiplier);
+    const toWear = ledgerNumber(to?.wear_multiplier);
+    if (fromWear !== null && toWear !== null && Math.abs(fromWear - toWear) > 0.0005) {
+      changes.push({ label: "Press wear estimate", value: `${fromWear.toFixed(2)} → ${toWear.toFixed(2)}×` });
+    }
+    const rolledBack = payload.rolled_back === true;
+    return {
+      action: rolledBack ? "Restored the model settings from before calibration." : "Checked whether model settings could be restored.",
+      changes: changes.length ? changes : [{ label: "Model settings", value: "Unchanged" }],
+      result: rolledBack ? "The previous settings are active again." : "No earlier calibration was available to restore.",
+    };
+  }
+
+  if (eventType === "compile") {
+    const spec = ledgerRecord(payload.spec);
+    const request = ledgerText(payload.text);
+    return {
+      action: "Turned the request into a plan to compare.",
+      changes: [
+        ...(request ? [{ label: "Request", value: request }] : []),
+        ...formatScenarioChanges(spec),
+      ],
+      result: payload.valid === false ? "The request needs editing before it can be compared." : "Ready to compare against the current plan.",
+    };
+  }
+
+  if (eventType === "run" || eventType === "optimize") {
+    const branchIds = Array.isArray(payload.branch_ids) ? payload.branch_ids : [];
+    const finalists = Array.isArray(payload.finalist_ids) ? payload.finalist_ids : [];
+    const trust = ledgerRecord(payload.trust);
+    const budgetExceeded = payload.budget_exceeded === true;
+    return {
+      action: eventType === "run" ? "Compared plans using the current plant snapshot." : "Searched for alternative plans.",
+      changes: [
+        ...(branchIds.length ? [{ label: "Plans compared", value: String(branchIds.length) }] : []),
+        ...(finalists.length ? [{ label: "Options checked", value: String(finalists.length) }] : []),
+        ...(typeof payload.snapshot_tick === "number" ? [{ label: "Plant snapshot", value: `Tick ${formatGroupedInt(payload.snapshot_tick)}` }] : []),
+      ],
+      result: budgetExceeded
+        ? "The planner reached its time limit; treat this comparison as preliminary."
+        : `Comparison complete${trust?.result_label ? ` · trust: ${String(trust.result_label)}` : ""}.`,
+    };
+  }
+
+  if (eventType === "approve") {
+    const scenario = ledgerRecord(payload.scenario);
+    const workOrder = ledgerText(payload.work_order_id, "Work order");
+    const branch = ledgerText(payload.branch_label, "selected");
+    return {
+      action: `Recorded the ${branch} plan as a work order.`,
+      changes: [
+        { label: "Work order", value: workOrder },
+        { label: "Operator", value: ledgerText(payload.operator, "operator") },
+        ...formatScenarioChanges(scenario),
+      ],
+      result: "Saved locally for review; no command was sent to factory equipment.",
+    };
+  }
+
+  if (eventType === "telemetry_virtual") {
+    const active = payload.virtual_sensor_active === true;
+    return {
+      action: active ? "Turned on the virtual sensor feed." : "Turned off the virtual sensor feed.",
+      changes: [
+        { label: "Sensor source", value: active ? "Virtual plant readings" : "Paused" },
+        ...(typeof payload.sensor_healthy === "boolean" ? [{ label: "Sensor check", value: payload.sensor_healthy ? "Healthy" : "Needs review" }] : []),
+      ],
+      result: "The cockpit updates sensor health from the selected reading source.",
+    };
+  }
+
+  return {
+    action: `${eventType} recorded.`,
+    changes: [],
+    result: "This action is preserved in the audit history.",
+  };
+}
+
+/** Build a short action sentence for the ledger table row. */
 export function summarizeLedgerEntry(
   eventType: string,
   payload: Record<string, unknown>
 ): string {
+  if (eventType === "shock") {
+    const shock = ledgerText(payload.shock_name, ledgerText(payload.shock));
+    const details = ledgerRecord(payload.details) ?? {};
+    if (shock === "rush_order") {
+      const pct = ledgerNumber(details.delta_pct);
+      const qty = ledgerNumber(details.order_quantity);
+      return `Rush order${pct === null ? " added" : ` +${pct}%`}${qty === null ? "" : ` · ${formatGroupedInt(qty)} units`}`;
+    }
+    if (shock === "peak_tariff") return "Peak energy tariff turned on";
+    if (shock === "inject_drift") return "Drift injected into simulated press";
+    if (shock === "sensor_fault") {
+      return details.cleared === true
+        ? "Simulated sensor fault cleared"
+        : `${ledgerText(details.fault_type, "Sensor")} fault · ${ledgerText(details.asset_id, "PRS1")} ${ledgerText(details.tag, "sensor")}`;
+    }
+  }
   if (eventType === "approve") {
-    const wo = typeof payload.work_order_id === "string" ? payload.work_order_id : "work order";
-    const br = typeof payload.branch_label === "string" ? payload.branch_label : "";
-    const op = typeof payload.operator === "string" ? payload.operator : "";
-    return [wo, br, op].filter(Boolean).join(" · ");
+    const branch = ledgerText(payload.branch_label, "selected");
+    return `Approved ${branch} plan · ${ledgerText(payload.work_order_id, "work order")}`;
   }
   if (eventType === "compile") {
-    const path = typeof payload.compile_path === "string" ? payload.compile_path : "";
-    const spec =
-      payload.scenario && typeof payload.scenario === "object"
-        ? (payload.scenario as Record<string, unknown>)
-        : null;
-    const text = spec && typeof spec.source_text === "string" ? spec.source_text : "";
-    const summary = text ? `"${text.slice(0, 48)}${text.length > 48 ? "…" : ""}"` : "";
-    return [path ? `path: ${path}` : "", summary].filter(Boolean).join(" · ") || "Scenario compiled";
+    const spec = ledgerRecord(payload.spec);
+    return ledgerText(spec?.source_text, "Scenario request prepared");
   }
-  if (eventType === "run" || eventType === "optimize") {
-    const sid = typeof payload.scenario_id === "string" ? payload.scenario_id : "";
-    const cached = payload.offline_cached === true ? "cached example" : "live simulation";
-    return [sid, cached].filter(Boolean).join(" · ") || `${eventType} completed`;
+  if (eventType === "run") {
+    const count = Array.isArray(payload.branch_ids) ? payload.branch_ids.length : 0;
+    return `Compared ${count || "several"} plans`;
   }
-  if (eventType === "shock") {
-    const shock = typeof payload.shock === "string" ? payload.shock : "shock";
-    const tick = typeof payload.tick === "number" ? `tick ${formatGroupedInt(payload.tick)}` : "";
-    return [shock, tick].filter(Boolean).join(" · ");
+  if (eventType === "optimize") {
+    const count = ledgerNumber(payload.n_trials);
+    return `Searched ${count === null ? "for" : count} plan options`;
   }
   if (eventType === "recalibrate") {
-    const before = typeof payload.temp_residual_before === "number" ? payload.temp_residual_before : null;
-    const after = typeof payload.temp_residual_after === "number" ? payload.temp_residual_after : null;
-    if (before !== null && after !== null) {
-      return `Residual ${before.toFixed(2)} → ${after.toFixed(2)} °C`;
-    }
-    return typeof payload.stage1_status === "string" ? payload.stage1_status : "Recalibration";
+    return payload.accepted === true ? "Twin calibration applied" : "No calibration applied";
   }
   if (eventType === "rollback") {
-    const reason = typeof payload.reason === "string" ? payload.reason : "";
-    return reason || "Parameters rolled back";
+    return payload.rolled_back === true ? "Previous model settings restored" : "No earlier settings to restore";
   }
-  const firstStr = Object.entries(payload)
-    .slice(0, 2)
-    .map(([k, v]) => `${k}: ${String(v)}`)
-    .join(" · ");
-  return firstStr || eventType;
+  if (eventType === "telemetry_virtual") {
+    return payload.virtual_sensor_active === true ? "Virtual sensor turned on" : "Virtual sensor turned off";
+  }
+  return `${eventType} recorded`;
 }

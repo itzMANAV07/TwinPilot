@@ -187,7 +187,7 @@ test.describe("Optional 3D Plant View (Check C)", () => {
       await sharedPage
         .locator("#nl-query-input")
         .fill("delay press maintenance 36 hours and run 15 percent faster");
-      await sharedPage.getByRole("button", { name: "Compile and run" }).click();
+      await sharedPage.getByRole("button", { name: "Compare plans" }).click();
 
       let sawPhaseAOnly = false;
       const allForkLabels = sharedPage.locator('[data-testid^="plant3d-fork-"]');

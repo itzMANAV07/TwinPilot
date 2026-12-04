@@ -10,11 +10,9 @@ import {
   ZAxis,
 } from "recharts";
 import type {
-  CompileResponse,
   GateResult,
   ResidualPoint,
   RunResponse,
-  ScenarioSpec,
 } from "../types/api";
 import {
   WAITING_FOR_DATA,
@@ -29,8 +27,6 @@ import { StatusIcon } from "./StatusBadge";
 import { statusToTone } from "./statusUtils";
 
 interface DetailsDockProps {
-  compileResult: CompileResponse | null;
-  manualSpec: ScenarioSpec;
   activeGateResult: GateResult | null;
   gateSourceLabel: string;
   rHistory: ResidualPoint[];
@@ -60,8 +56,6 @@ function gateVerdictWord(status: string): string {
 
 export const DetailsDock: React.FC<DetailsDockProps> = React.memo(
   ({
-    compileResult,
-    manualSpec,
     activeGateResult,
     gateSourceLabel,
     rHistory,
@@ -101,7 +95,7 @@ export const DetailsDock: React.FC<DetailsDockProps> = React.memo(
     }
 
     return (
-      <section className="panel dock-panel" aria-label="Details">
+      <section className="panel dock-panel" aria-label="Factory walkthrough">
         <button
           type="button"
           className="dock-toggle"
@@ -109,9 +103,9 @@ export const DetailsDock: React.FC<DetailsDockProps> = React.memo(
           onClick={() => setOpen((v) => !v)}
         >
           <span className="dock-toggle-left">
-            <span className="dock-title">Details</span>
+            <span className="dock-title">Factory walkthrough</span>
             <span className="muted-sm">
-              Compiled ScenarioSpec, gate rules, outcome spread, extra KPIs, alternatives, explainer, and residual chart
+              See how an order moves through the factory
             </span>
           </span>
           <span className="dock-chevron" aria-hidden="true">
@@ -121,6 +115,19 @@ export const DetailsDock: React.FC<DetailsDockProps> = React.memo(
 
         {open && (
           <div className="dock-body">
+            <div className="factory-flow" aria-label="Factory process">
+              <div><span>1</span><strong>Cut</strong><small>Metal is shaped</small></div>
+              <b aria-hidden="true">→</b>
+              <div className="factory-flow-focus"><span>2</span><strong>Press</strong><small>Parts are formed</small></div>
+              <b aria-hidden="true">→</b>
+              <div><span>3</span><strong>Move</strong><small>Parts travel onward</small></div>
+              <b aria-hidden="true">→</b>
+              <div><span>4</span><strong>Cool</strong><small>Parts are finished</small></div>
+            </div>
+            <p className="factory-flow-note">The 3D view highlights the press where each plan changes speed or maintenance timing.</p>
+            <details className="walkthrough-more">
+              <summary>More run data</summary>
+              <div className="walkthrough-data">
             {/* Run Timing & Trace */}
             <div className="subpanel">
               <div className="subpanel-header">
@@ -151,28 +158,6 @@ export const DetailsDock: React.FC<DetailsDockProps> = React.memo(
                   No completed scenario run yet; run timing and snapshot seed ID appear after running a plan.
                 </p>
               )}
-            </div>
-
-            {/* Compiled ScenarioSpec JSON & Compile Path */}
-            <div className="subpanel">
-              <div className="subpanel-header">
-                <h3>Compiled ScenarioSpec &amp; Compile Path</h3>
-                <div className="inline-badges">
-                  <span className="pill badge-neutral">
-                    compile path:{" "}
-                    <strong>{compileResult?.compile_path ?? "form"}</strong>
-                  </span>
-                  {compileResult?.clamped && (
-                    <span className="pill badge-warn">
-                      <StatusIcon tone="warn" />
-                      clamped to validated bounds
-                    </span>
-                  )}
-                </div>
-              </div>
-              <pre className="json-pre">
-                {JSON.stringify(compileResult?.scenario ?? manualSpec, null, 2)}
-              </pre>
             </div>
 
             {/* Deterministic Safety Gate Rules */}
@@ -412,6 +397,9 @@ export const DetailsDock: React.FC<DetailsDockProps> = React.memo(
                 </div>
               </>
             )}
+
+              </div>
+            </details>
 
             <ResidualHistoryChart rHistory={rHistory} />
           </div>

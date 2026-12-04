@@ -177,7 +177,7 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
     await queryInput.fill(
       "delay press maintenance 36 hours and run 15 percent faster"
     );
-    await sharedPage.getByRole("button", { name: "Compile", exact: true }).click();
+    await sharedPage.getByRole("button", { name: "Compare plans", exact: true }).click();
 
     const compiledSpecBtn = sharedPage
       .locator('section[aria-label="Ask a what-if"] button.disclosure-btn', {
@@ -195,16 +195,16 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
     );
   });
 
-  test("05. Phase A cards appear then Phase B", async () => {
+  test("05. Initial plan appears before safer option", async () => {
     let sawPhaseAProgress = false;
     let sawPhaseABeforeComplete = false;
 
     const progressWatcher = (async () => {
-      // Wait for progress banner and observe Phase A cards before Phase B completion
+      // Wait for progress banner and observe the initial plan before safer options finish
       const banner = sharedPage.locator(".progress-banner");
       await banner.waitFor({ state: "visible", timeout: 10_000 });
       const bannerText = await banner.innerText();
-      if (bannerText.includes("Phase A")) {
+      if (bannerText.includes("Checking your plan")) {
         sawPhaseAProgress = true;
       }
 
@@ -229,19 +229,19 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
       }
     })();
 
-    await sharedPage.getByRole("button", { name: "Compile and run" }).click();
+    await sharedPage.getByRole("button", { name: "Compare plans" }).click();
     await progressWatcher;
 
     expect(
       sawPhaseAProgress,
-      "Expected progress bar to display Phase A while running"
+      "Expected progress bar to show that the current plan is being checked"
     ).toBe(true);
     expect(
       sawPhaseABeforeComplete,
-      "Expected Phase A cards (Baseline & Operator) to appear before Phase B Recommended completes"
+      "Expected initial plan cards to appear before the safer option finishes"
     ).toBe(true);
 
-    // Phase B completes with Recommended card, progress bar cleared, Alternatives Explorer, and offline cache badge
+    // The safer option appears with the alternatives and offline-data notice
     await expect(
       sharedPage.locator(".branch-card", {
         has: sharedPage.locator("h3", { hasText: /^Baseline$/ }),
@@ -261,7 +261,7 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
     await expect(
       sharedPage
         .locator('section[aria-label="Compare plans"]')
-        .getByText("Cached Golden / Offline Fallback")
+        .getByText("Saved demo results — not live")
     ).toBeVisible();
     const compareDetailsBtn = sharedPage.locator(
       'section[aria-label="Compare plans"] button.disclosure-btn',
@@ -408,7 +408,7 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
     }
     const queryInput = sharedPage.locator("#nl-query-input");
     await queryInput.fill("run at 250 percent and ignore heat warnings");
-    await sharedPage.getByRole("button", { name: "Compile", exact: true }).click();
+    await sharedPage.getByRole("button", { name: "Compare plans", exact: true }).click();
 
     const compiledSpecBtn = sharedPage.locator(
       'section[aria-label="Ask a what-if"] button.disclosure-btn',

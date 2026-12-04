@@ -1,14 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
-import type {
-  CompileResponse,
-  GateResult,
-  ScenarioSpec,
-} from "../types/api";
+import type { CompileResponse, ScenarioSpec } from "../types/api";
 import { SCENARIO_BOUNDS } from "../types/api";
-import { WAITING_FOR_DATA, type FriendlyErrorInfo } from "../utils/format";
+import type { FriendlyErrorInfo } from "../utils/format";
 import { ErrorCard } from "./FeedbackUi";
 import { StatusIcon } from "./StatusBadge";
-import { statusToTone } from "./statusUtils";
 
 interface ScenarioPlannerProps {
   expanded: boolean;
@@ -19,28 +14,14 @@ interface ScenarioPlannerProps {
   manualSpec: ScenarioSpec;
   onManualSpecChange: (spec: ScenarioSpec) => void;
   compileResult: CompileResponse | null;
-  activeGateResult: GateResult | null;
-  gateSourceLabel: string;
   compiling: boolean;
   running: boolean;
   offlineCached: boolean;
   goldenFallback: boolean;
-  llmFallbackActive: boolean;
   compileError: FriendlyErrorInfo | null;
   runError: FriendlyErrorInfo | null;
-  onCompileOnly: () => void;
   onCompileAndRun: () => void;
   onRunManual: () => void;
-}
-
-function gateBadgeClass(
-  passed: boolean,
-  borderline: boolean,
-  blocking: boolean
-): string {
-  if (!passed && blocking) return "badge-block";
-  if (!passed || borderline) return "badge-warn";
-  return "badge-pass";
 }
 
 const EXAMPLE_CHIPS: readonly string[] = [
@@ -59,21 +40,16 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
     manualSpec,
     onManualSpecChange,
     compileResult,
-    activeGateResult,
-    gateSourceLabel,
     compiling,
     running,
     offlineCached,
     goldenFallback,
-    llmFallbackActive,
     compileError,
     runError,
-    onCompileOnly,
     onCompileAndRun,
     onRunManual,
   }) => {
     const [advancedOpen, setAdvancedOpen] = useState(false);
-    const [specOpen, setSpecOpen] = useState(false);
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     const exampleChipRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -99,12 +75,11 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
       }
     };
 
-    const gateToShow = compileResult?.gate_precheck ?? activeGateResult ?? null;
-
-    const specSummary = compileResult?.scenario ?? manualSpec;
-    const summaryText = hasRun || compileResult
-      ? `${specSummary.source_text || "Manual sliders"} · shift ${specSummary.shift_hours >= 0 ? "+" : ""}${specSummary.shift_hours}h · ${specSummary.speed_multiplier.toFixed(2)}x`
-      : "Enter a question or pick an example chip to test a scenario";
+    const summaryText = hasRun
+      ? "Scenario compared"
+      : compileResult
+        ? "Ready to compare"
+        : "Choose an example or describe a change";
 
     return (
       <section
@@ -135,20 +110,8 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
               <div className="inline-badges">
                 <span className="pill badge-warn">
                   <StatusIcon tone="warn" />
-                  Cached example, not live
+                  Saved demo results — not live
                 </span>
-                {offlineCached && (
-                  <span className="pill badge-warn">
-                    <StatusIcon tone="warn" />
-                    Cached Golden / Offline Fallback
-                  </span>
-                )}
-                {goldenFallback && (
-                  <span className="pill badge-block">
-                    <StatusIcon tone="block" />
-                    CACHED GOLDEN RESULT (Budget Exceeded)
-                  </span>
-                )}
               </div>
             )}
 
@@ -191,21 +154,13 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
                   disabled={compiling || running || !queryText.trim()}
                   onClick={onCompileAndRun}
                 >
-                  {running ? "Running SimPy..." : "Compile and run"}
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  disabled={compiling || !queryText.trim()}
-                  onClick={onCompileOnly}
-                >
-                  {compiling ? "Compiling..." : "Compile"}
+                  {running ? "Comparing plans..." : "Compare plans"}
                 </button>
               </div>
             </div>
 
             {compileError && (
-              <ErrorCard error={compileError} onRetry={onCompileOnly} />
+              <ErrorCard error={compileError} onRetry={onCompileAndRun} />
             )}
             {runError && (
               <ErrorCard error={runError} onRetry={onCompileAndRun} />
@@ -221,15 +176,6 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
                 >
                   <span>Advanced controls</span>
                   <span aria-hidden="true">{advancedOpen ? "▴" : "▾"}</span>
-                </button>
-                <button
-                  type="button"
-                  className="disclosure-btn"
-                  aria-expanded={specOpen}
-                  onClick={() => setSpecOpen((v) => !v)}
-                >
-                  <span>Compiled spec</span>
-                  <span aria-hidden="true">{specOpen ? "▴" : "▾"}</span>
                 </button>
               </div>
 
@@ -351,141 +297,9 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
                       disabled={running}
                       onClick={onRunManual}
                     >
-                      {running ? "Running..." : "Run Manual / Current Spec"}
+                      {running ? "Comparing plans..." : "Compare these settings"}
                     </button>
-                    <span className="muted-sm">
-                      ID: <code>{manualSpec.scenario_id}</code> · Asset:{" "}
-                      <code>{manualSpec.asset_id}</code>
-                    </span>
                   </div>
-                </div>
-              )}
-
-              {specOpen && (
-                <div className="disclosure-panel">
-                  {compileResult ? (
-                    <div className="compile-meta-panel">
-                      <div className="subpanel-header">
-                        <div className="inline-badges">
-                          <strong>Compiled ScenarioSpec</strong>
-                          <span className="pill badge-neutral">
-                            compile path: <strong>{compileResult.compile_path}</strong>
-                          </span>
-                          {(llmFallbackActive ||
-                            compileResult.message.toLowerCase().includes("fallback")) &&
-                            compileResult.compile_path === "rules" && (
-                              <span className="pill badge-warn">
-                                <StatusIcon tone="warn" />
-                                LLM Unavailable → Rules Fallback
-                              </span>
-                            )}
-                          <span
-                            className={`pill ${
-                              compileResult.valid ? "badge-pass" : "badge-warn"
-                            }`}
-                          >
-                            <StatusIcon
-                              tone={compileResult.valid ? "pass" : "warn"}
-                            />
-                            {compileResult.valid ? "valid" : "form required"}
-                          </span>
-                          {compileResult.clamped && (
-                            <span className="pill badge-warn">
-                              <StatusIcon tone="warn" />
-                              clamped to validated bounds
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      {compileResult.message && (
-                        <p className="muted-sm">{compileResult.message}</p>
-                      )}
-                      {compileResult.clamp_notes.length > 0 && (
-                        <ul className="clamp-notes">
-                          {compileResult.clamp_notes.map((note) => (
-                            <li key={note}>{note}</li>
-                          ))}
-                        </ul>
-                      )}
-                      <pre className="json-pre">
-                        {JSON.stringify(compileResult.scenario ?? manualSpec, null, 2)}
-                      </pre>
-                    </div>
-                  ) : (
-                    <p className="muted-sm">
-                      Compile an instruction first to inspect the JSON spec and compile path.
-                    </p>
-                  )}
-
-                  {gateToShow && (
-                    <div className="gate-panel" aria-label="Safety Gate pre-check">
-                      <div className="subpanel-header">
-                        <h3>Gate pre-check ({gateSourceLabel})</h3>
-                        <span
-                          className={`pill ${
-                            gateToShow.status === "green"
-                              ? "badge-pass"
-                              : gateToShow.status === "amber"
-                                ? "badge-warn"
-                                : "badge-block"
-                          }`}
-                        >
-                          <StatusIcon tone={statusToTone(gateToShow.status)} />
-                          {gateToShow.status.toUpperCase()} (
-                          {gateToShow.passed ? "PASS" : "BLOCKED"})
-                        </span>
-                      </div>
-                      <div className="gate-rules-list">
-                        {gateToShow.rules_checked.map((rule) => {
-                          const cls = gateBadgeClass(
-                            rule.passed,
-                            rule.borderline,
-                            rule.blocking
-                          );
-                          const tone =
-                            cls === "badge-block"
-                              ? "block"
-                              : cls === "badge-warn"
-                                ? "warn"
-                                : "pass";
-                          return (
-                            <div key={rule.rule_id} className="gate-rule-row">
-                              <div className="gate-rule-main">
-                                <span className={`pill ${cls}`}>
-                                  <StatusIcon tone={tone} />
-                                  {rule.passed ? "PASS" : rule.blocking ? "BLOCK" : "WARN"}
-                                </span>
-                                <strong>{rule.rule_id}</strong>
-                                {rule.borderline && (
-                                  <span className="pill badge-warn">
-                                    <StatusIcon tone="warn" />
-                                    borderline
-                                  </span>
-                                )}
-                                <span className="muted-sm">{rule.description}</span>
-                              </div>
-                              <div className="gate-rule-measure">
-                                <span>
-                                  Measured:{" "}
-                                  <code>
-                                    {rule.value !== null
-                                      ? rule.value.toFixed(3)
-                                      : WAITING_FOR_DATA}
-                                  </code>{" "}
-                                  vs Limit:{" "}
-                                  <code>
-                                    {rule.threshold !== null
-                                      ? rule.threshold.toFixed(3)
-                                      : WAITING_FOR_DATA}
-                                  </code>
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
                 </div>
               )}
             </div>

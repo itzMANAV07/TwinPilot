@@ -47,6 +47,8 @@ from backend.config import (
     ENV_ENABLE_HTTP_TELEMETRY,
     ENV_OFFLINE_MODE,
     GOLDEN_CACHE_DIR,
+    INJECT_DRIFT_TEMP_BIAS_ADD_C,
+    INJECT_DRIFT_WEAR_MULT_FACTOR,
     LEDGER_DB_PATH,
     LOG_FILE_PATH,
     MINUTES_PER_HOUR,
@@ -955,7 +957,13 @@ def create_app(
                 drift_active=True, drift_injected_tick=inject_tick
             )
             runtime.twin_state.record_event_marker("inject_drift")
-            details.update({"drift_injected_tick": inject_tick})
+            details.update(
+                {
+                    "drift_injected_tick": inject_tick,
+                    "temperature_bias_change_c": INJECT_DRIFT_TEMP_BIAS_ADD_C,
+                    "wear_multiplier_factor": INJECT_DRIFT_WEAR_MULT_FACTOR,
+                }
+            )
         elif name == ShockName.SENSOR_FAULT.value:
             if shock_req.clear:
                 runtime.plant.clear_sensor_fault()
@@ -1001,7 +1009,7 @@ def create_app(
     async def post_twin_recalibrate(
         req: RecalibrateRequest | None = None,
     ) -> dict[str, Any]:
-        """Run two-stage bounded recalibration, refusing on sensor fault, stale feed, or no improvement."""
+        """Assess recalibration; sensor faults remain hard refusals, while other no-change results are returned."""
         body = req if req is not None else RecalibrateRequest()
         eval_tick = runtime.current_eval_tick()
         result = await asyncio.to_thread(
@@ -1046,15 +1054,7 @@ def create_app(
         }
         await runtime.ledger.log_event("recalibrate", payload)
 
-        if not result.accepted:
-            code = (
-                "SENSOR_FAULT_REFUSED"
-                if result.stage1_status == "refused_sensor_fault"
-                else "RECALIBRATION_REFUSED"
-            )
-            raise ApiDomainError(409, code, result.reason)
-
-        return {
+        response = {
             **payload,
             "drift_flag": runtime.twin_state.drift_flag,
             "r_history": [
@@ -1062,6 +1062,10 @@ def create_app(
                 for p in runtime.twin_state.get_r_history(limit=R_HISTORY_LENGTH)
             ],
         }
+        if result.stage1_status == "refused_sensor_fault":
+            raise ApiDomainError(409, "SENSOR_FAULT_REFUSED", result.reason)
+
+        return response
 
     @app.post("/twin/rollback")
     async def post_twin_rollback() -> dict[str, Any]:

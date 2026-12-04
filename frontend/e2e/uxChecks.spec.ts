@@ -179,7 +179,7 @@ test.describe("Step 16 UX, Responsiveness, and A11y Checks", () => {
         }),
       })
     );
-    await page.getByRole("button", { name: "Compile", exact: true }).click();
+    await page.getByRole("button", { name: "Compare plans", exact: true }).click();
     const errCard = page.locator(".step-ask .error-card");
     await expect(errCard).toBeVisible();
     await expect(errCard).toContainText("Compiler temporarily busy");
@@ -191,11 +191,11 @@ test.describe("Step 16 UX, Responsiveness, and A11y Checks", () => {
 
     // Cancel planner run stops client waiting cleanly
     await page.locator("#nl-query-input").fill("Rush order plus 25 percent");
-    await page.getByRole("button", { name: "Compile and run" }).click();
+    await page.getByRole("button", { name: "Compare plans" }).click();
     const progressBanner = page.locator(".progress-banner");
     await expect(progressBanner).toBeVisible({ timeout: 10_000 });
-    await expect(progressBanner).toContainText(/Phase A/);
-    await expect(progressBanner).toContainText(/\d+\.\ds/);
+    await expect(progressBanner).toContainText(/Checking your plan/);
+    await expect(progressBanner).toContainText(/% complete/);
     await page.getByTestId("cancel-run-btn").click();
     await expect(page.getByText(/Stopped waiting for results/)).toBeVisible();
 
@@ -205,7 +205,7 @@ test.describe("Step 16 UX, Responsiveness, and A11y Checks", () => {
         name: "Delay press maintenance 36 hours and run 15 percent faster",
       })
       .click();
-    await page.getByRole("button", { name: "Compile and run" }).click();
+    await page.getByRole("button", { name: "Compare plans" }).click();
 
     const comparePanel = page.locator('section[aria-label="Compare plans"]');
     await expect(comparePanel.locator(".branch-card")).toHaveCount(3, {
@@ -222,7 +222,7 @@ test.describe("Step 16 UX, Responsiveness, and A11y Checks", () => {
     await expect(firstCard).toContainText(/Units by due time/);
     await expect(firstCard).toContainText(/Energy cost/);
     await expect(firstCard).toContainText(/cost units/);
-    await expect(firstCard).toContainText("Cached example, not live");
+    await expect(firstCard).toContainText("Saved demo results");
 
     // Bottom Details dock has ScenarioSpec, Gate rules, Outcome Spread, extra KPIs, Alternatives, Explainer
     const detailsDockBtn = page.locator(
@@ -468,7 +468,7 @@ test.describe("Step 16 UX, Responsiveness, and A11y Checks", () => {
       "Move the batch to off-peak"
     );
 
-    const runBtn = page.getByRole("button", { name: "Compile and run" });
+    const runBtn = page.getByRole("button", { name: "Compare plans" });
     await tabUntilFocused(async () =>
       await runBtn.evaluate((el) => document.activeElement === el)
     );

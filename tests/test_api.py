@@ -433,3 +433,24 @@ def test_concurrent_requests_single_writer_and_persistent_pool(tmp_path: Path) -
                 assert verify["total_entries"] >= 5
 
     asyncio.run(_run_concurrent())
+
+
+def test_recalibration_before_drift_returns_status_and_rollback_stays_unavailable(
+    tmp_path: Path,
+) -> None:
+    """An early recalibration is a clear no-change result, and rollback requires an accepted fit."""
+    app = _build_test_app(
+        tmp_path, offline_mode=True, start_background_ticker=False
+    )
+    with TestClient(app) as client:
+        recal = client.post("/twin/recalibrate", json={"fit_wear": True})
+        assert recal.status_code == 200
+        result = recal.json()
+        assert result["accepted"] is False
+        assert result["stage1_status"] == "drift_not_confirmed"
+        assert "No sustained drift warning has been confirmed" in result["reason"]
+        assert "< 20% required" not in result["reason"]
+
+        rollback_resp = client.post("/twin/rollback")
+        assert rollback_resp.status_code == 409
+        assert rollback_resp.json()["code"] == "NO_PREVIOUS_THETA"

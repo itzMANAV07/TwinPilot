@@ -15,6 +15,8 @@ import {
   formatWholePct,
   WAITING_FOR_DATA,
 } from "../utils/format";
+import { scenarioChangeLabels } from "../utils/planPresentation";
+import { getTrustGuidance } from "../utils/trustPresentation";
 import type { SelectableTarget } from "./GlbMachine";
 import {
   tariffTierToColor,
@@ -90,6 +92,7 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
     ) ??
     latestRunGate?.rules_checked.find((r) => r.rule_id === "breakdown_risk") ??
     null;
+  const trustGuidance = getTrustGuidance(sensorHealth, trustPolicyReason);
 
   const tempRampCss = `linear-gradient(90deg, ${tempToColor(
     tempLimitC * 0.25,
@@ -270,6 +273,7 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
   const renderForkInspector = (entry: ForkEntry) => {
     const verdictHex = verdictToColor(entry.branch.gate_result.status);
     const k = entry.branch.sim_result.kpis;
+    const changes = scenarioChangeLabels(entry.branch.scenario);
     const prsRule =
       entry.branch.gate_result.rules_checked.find(
         (r) => r.rule_id === "prs1_steady_state_temp"
@@ -278,7 +282,6 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
         (r) => r.rule_id === "breakdown_risk"
       ) ??
       null;
-
     return (
       <aside
         className="plant3d-inspector"
@@ -298,8 +301,7 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
               {entry.displayLabel}
             </span>
             <span className="plant3d-inspector-role">
-              Branch PRS1 Ghost · Gate{" "}
-              {entry.branch.gate_result.status.toUpperCase()}
+              Press plan · {entry.branch.gate_result.passed ? "Passes checks" : "Needs review"}
             </span>
           </div>
           {onCloseInspector && (
@@ -315,29 +317,25 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
         </div>
 
         <dl className="plant3d-inspector-grid">
+          <div className="plant3d-inspector-changes">
+            <dt>What changes</dt>
+            <dd>{changes.join(" · ")}</dd>
+          </div>
           <div>
-            <dt>On-time</dt>
+            <dt>Meet deadline</dt>
             <dd>{formatWholePct(k.on_time_probability.value)}</dd>
           </div>
           <div>
-            <dt>Breakdown risk</dt>
+            <dt>Press failure risk</dt>
             <dd>{formatWholePct(k.breakdown_probability.value)}</dd>
           </div>
           <div>
-            <dt>Units by due time</dt>
+            <dt>Parts on time</dt>
             <dd>{formatGroupedInt(k.units_completed.p50)}</dd>
           </div>
           <div>
-            <dt>Cost P50</dt>
-            <dd>{formatGroupedInt(k.energy_cost.p50)}</dd>
-          </div>
-          <div>
-            <dt>Shift</dt>
-            <dd>{entry.branch.scenario.shift_hours.toFixed(0)} h</dd>
-          </div>
-          <div>
-            <dt>Speed</dt>
-            <dd>{entry.branch.scenario.speed_multiplier.toFixed(2)}x</dd>
+            <dt>Energy cost</dt>
+            <dd>{formatGroupedInt(k.energy_cost.p50)} demo units</dd>
           </div>
         </dl>
 
@@ -364,8 +362,7 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
             role="status"
             data-testid="plant3d-unverified-overlay"
           >
-            UNVERIFIED, advisory only
-            {trustPolicyReason ? ` — ${trustPolicyReason}` : ""}
+            {trustGuidance.headline} — {trustGuidance.message}
           </div>
         )}
         {usingPrimitiveFallback && (

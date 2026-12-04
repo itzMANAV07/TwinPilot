@@ -12,6 +12,7 @@ import {
   formatLocaleTimestamp,
   type FriendlyErrorInfo,
 } from "../utils/format";
+import { planDisplayName } from "../utils/planPresentation";
 import { ErrorCard } from "./FeedbackUi";
 import { StatusIcon } from "./StatusBadge";
 
@@ -20,6 +21,24 @@ const TRUST_ORDER: Record<OverallTrustStatus, number> = {
   Warn: 1,
   Block: 2,
 };
+
+function friendlyGateBlockReason(branch: BranchResult): string {
+  const failedRule = branch.gate_result.rules_checked.find(
+    (rule) => rule.blocking && !rule.passed
+  );
+  if (failedRule?.rule_id === "breakdown_risk") {
+    const risk = failedRule.value === null ? "high" : `${Math.round(failedRule.value * 100)}%`;
+    const limit = failedRule.threshold === null ? "the safety limit" : `${Math.round(failedRule.threshold * 100)}%`;
+    return `Press-failure risk is ${risk}, above the ${limit} limit. Approval is paused.`;
+  }
+  if (failedRule?.rule_id === "prs1_steady_state_temp") {
+    return "The press could exceed its temperature limit. Approval is paused.";
+  }
+  if (failedRule?.rule_id === "speed_in_range") {
+    return "The speed change is outside the checked range. Approval is paused.";
+  }
+  return "This plan did not pass a safety check. Review the plan before approving.";
+}
 
 interface ApprovePanelProps {
   expanded: boolean;
@@ -72,11 +91,9 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
     if (alreadyApproved && approvedOrder) {
       disableReason = `Already approved (${approvedOrder.work_order_id}): Approve cannot be pressed twice for this run.`;
     } else if (!selectedBranch) {
-      disableReason = "Not run yet: compile and run a scenario first to select a plan.";
+      disableReason = "Run a comparison to choose a plan first.";
     } else if (gateBlocked) {
-      disableReason =
-        selectedBranch.gate_result.violations.join("; ") ||
-        "Safety gate blocked this branch.";
+      disableReason = friendlyGateBlockReason(selectedBranch);
     } else if (trustBlocked) {
       disableReason =
         TRUST_ORDER[liveTrustStatus] >= TRUST_ORDER[branchTrustStatus]
@@ -101,7 +118,9 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
     const summaryText = approvedOrder
       ? `Approved ${approvedOrder.work_order_id} (${approvedOrder.branch_label})`
       : selectedBranch
-        ? `Ready for ${selectedBranch.label}${disableReason ? " · blocked" : ""}`
+        ? gateBlocked
+          ? `${planDisplayName(selectedBranch)} · review required`
+          : `Ready for ${planDisplayName(selectedBranch)}${disableReason ? " · blocked" : ""}`
         : "Disabled until a simulation run completes";
 
     return (
@@ -148,7 +167,7 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
               <div className="inline-badges">
                 {selectedBranch && (
                   <span className="pill badge-neutral">
-                    Branch: {selectedBranch.label}
+                    Plan: {planDisplayName(selectedBranch)}
                   </span>
                 )}
                 {selectedBranch && offlineCached && (
@@ -268,6 +287,7 @@ interface DemoControlsDockProps {
   recalResult: RecalibrateResponse | null;
   recalError: FriendlyErrorInfo | null;
   rollbackBusy: boolean;
+  rollbackAvailable: boolean;
   rollbackResult: RollbackResponse | null;
   rollbackError: FriendlyErrorInfo | null;
   onTriggerShock: (
@@ -296,6 +316,7 @@ export const DemoControlsDock: React.FC<DemoControlsDockProps> = React.memo(
     recalResult,
     recalError,
     rollbackBusy,
+    rollbackAvailable,
     rollbackResult,
     rollbackError,
     onTriggerShock,
@@ -410,8 +431,13 @@ export const DemoControlsDock: React.FC<DemoControlsDockProps> = React.memo(
                   <button
                     type="button"
                     className="btn-secondary"
-                    disabled={rollbackBusy}
+                    disabled={rollbackBusy || !rollbackAvailable}
                     onClick={onRollback}
+                    title={
+                      rollbackAvailable
+                        ? "Restore the twin parameters from before the last successful recalibration"
+                        : "Available after a successful recalibration"
+                    }
                   >
                     {rollbackBusy ? "Rolling back..." : "Rollback"}
                   </button>
@@ -429,6 +455,11 @@ export const DemoControlsDock: React.FC<DemoControlsDockProps> = React.memo(
                         : "Switch to Virtual Sensor (ON)"}
                   </button>
                 </div>
+                {!rollbackAvailable && (
+                  <p className="muted-sm">
+                    Rollback becomes available after a successful recalibration.
+                  </p>
+                )}
 
                 {virtualError && (
                   <ErrorCard
@@ -439,8 +470,13 @@ export const DemoControlsDock: React.FC<DemoControlsDockProps> = React.memo(
 
                 {recalResult && (
                   <div className="recal-readout">
+                    <strong>
+                      {recalResult.accepted
+                        ? "Twin updated"
+                        : "No model changes made"}
+                    </strong>
                     <div>
-                      Before / After Residual:{" "}
+                      Temperature error before / after:{" "}
                       <code>
                         {recalResult.temp_residual_before.toFixed(3)} →{" "}
                         {recalResult.temp_residual_after.toFixed(3)} °C
@@ -448,7 +484,7 @@ export const DemoControlsDock: React.FC<DemoControlsDockProps> = React.memo(
                       ({recalResult.residual_improvement_pct.toFixed(1)}% improvement)
                     </div>
                     <div>
-                      Stage 2 Status:{" "}
+                      Wear estimate:{" "}
                       <span
                         className={`pill ${
                           recalResult.stage2_status === "accepted"
@@ -461,9 +497,21 @@ export const DemoControlsDock: React.FC<DemoControlsDockProps> = React.memo(
                             recalResult.stage2_status === "accepted" ? "pass" : "warn"
                           }
                         />
-                        {recalResult.stage2_status}
+                        {recalResult.stage2_status === "accepted"
+                          ? "Updated"
+                          : "More readings needed"}
                       </span>
-                      {" · "}Stage 1: <code>{recalResult.stage1_status}</code>
+                      {" · "}Temperature fit: {" "}
+                      {recalResult.stage1_status === "accepted"
+                        ? "Updated"
+                        : recalResult.stage1_status === "drift_not_confirmed"
+                          ? "Waiting for drift warning"
+                          : recalResult.stage1_status ===
+                              "rejected_insufficient_improvement"
+                            ? "Not enough improvement"
+                            : recalResult.stage1_status === "at_bound"
+                              ? "Adjustment limit reached"
+                              : recalResult.stage1_status}
                     </div>
                     <div className="muted-sm">{recalResult.reason}</div>
                   </div>

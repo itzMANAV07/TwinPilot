@@ -38,6 +38,7 @@ if TYPE_CHECKING:
 Stage1Status = Literal[
     "accepted",
     "rejected_insufficient_improvement",
+    "drift_not_confirmed",
     "refused_sensor_fault",
     "at_bound",
     "insufficient_data",
@@ -361,7 +362,12 @@ def recalibrate(
     )
     drift_present = (r_chip_now.status != "Pass") or state.drift_flag
 
-    if not drift_present or improvement_frac < RECALIBRATION_MIN_IMPROVEMENT:
+    if not drift_present:
+        stage1_status: Stage1Status = "drift_not_confirmed"
+        stage1_accepted = False
+        accepted_bias = prev_theta.temp_bias
+        rmse_after = rmse_before
+    elif improvement_frac < RECALIBRATION_MIN_IMPROVEMENT:
         stage1_status: Stage1Status = "rejected_insufficient_improvement"
         stage1_accepted = False
         accepted_bias = prev_theta.temp_bias
@@ -387,8 +393,10 @@ def recalibrate(
         stage2_status: Stage2Status = "not_identifiable_yet"
         stage2_accepted = False
         accepted_wear = prev_theta.wear_multiplier
+        required_hours = MIN_POST_DRIFT_TICKS / MINUTES_PER_HOUR
         stage2_msg = (
-            f"Stage 2 not_identifiable_yet ({post_ticks}/{MIN_POST_DRIFT_TICKS} post-drift ticks)."
+            f"Wear adjustment needs {required_hours:g} simulated hours of post-drift readings "
+            f"({post_ticks}/{MIN_POST_DRIFT_TICKS} available)."
         )
     else:
         (
@@ -429,11 +437,32 @@ def recalibrate(
             f"RMSE {rmse_before:.3f} -> {rmse_after:.3f} C "
             f"({improvement_frac * 100.0:.1f}% improvement). {stage2_msg}"
         )
+    elif stage1_status == "drift_not_confirmed":
+        fit_result = (
+            f"The temperature fit could reduce error by {improvement_frac * 100.0:.1f}%, "
+            f"meeting the {RECALIBRATION_MIN_IMPROVEMENT * 100.0:.0f}% target. "
+            if improvement_frac >= RECALIBRATION_MIN_IMPROVEMENT
+            else f"The temperature fit would reduce error by only {improvement_frac * 100.0:.1f}%. "
+        )
+        reason = (
+            f"{fit_result}No sustained drift warning has been confirmed, so no parameters were changed. "
+            f"Wait for the trust status to show a warning before recalibrating. {stage2_msg}"
+        )
+    elif stage1_status == "rejected_insufficient_improvement":
+        reason = (
+            f"Drift was detected, but the temperature fit improves error by only "
+            f"{improvement_frac * 100.0:.1f}%; at least "
+            f"{RECALIBRATION_MIN_IMPROVEMENT * 100.0:.0f}% is needed. No parameters were changed. "
+            f"{stage2_msg}"
+        )
+    elif stage1_status == "at_bound":
+        reason = (
+            f"The temperature fit reached an allowed limit, so no parameters were changed. "
+            f"{stage2_msg}"
+        )
     else:
         reason = (
-            f"Recalibration rejected (stage1={stage1_status}, stage2={stage2_status}): "
-            f"RMSE {rmse_before:.3f} -> {rmse_candidate:.3f} C "
-            f"({improvement_frac * 100.0:.1f}% improvement < {RECALIBRATION_MIN_IMPROVEMENT * 100.0:.0f}% required). "
+            f"Recalibration was not applied (stage1={stage1_status}, stage2={stage2_status}). "
             f"{stage2_msg}"
         )
 

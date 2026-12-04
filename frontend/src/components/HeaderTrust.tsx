@@ -9,6 +9,7 @@ import type {
 } from "../types/api";
 import { SCHEMA_BUNDLE_TITLE } from "../types/api";
 import { formatGroupedInt, WAITING_FOR_DATA } from "../utils/format";
+import { getTrustGuidance } from "../utils/trustPresentation";
 import { ResidualHistoryChart } from "./ResidualHistoryChart";
 import { StatusIcon } from "./StatusBadge";
 import { statusToClass, statusToTone } from "./statusUtils";
@@ -34,7 +35,7 @@ interface HeaderTrustProps {
 }
 
 function trustPillDisplayText(status: OverallTrustStatus): string {
-  if (status === "Block") return "Unverified";
+  if (status === "Block") return "Needs review";
   if (status === "Warn") return "Caution";
   return "Model verified";
 }
@@ -92,6 +93,7 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
     const sensorTitle = sensorHealth
       ? sensorHealth.reasons.join("; ")
       : WAITING_FOR_DATA;
+    const trustGuidance = getTrustGuidance(sensorHealth, policyReason);
 
     const overallTone = statusToTone(overallStatus);
     const trustPillText = trustPillDisplayText(overallStatus);
@@ -316,12 +318,8 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
         {overallStatus === "Block" && (
           <div className="unverified-banner" role="alert">
             <StatusIcon tone="block" size={16} />
-            <strong>UNVERIFIED, advisory only</strong>
-            <span>
-              Next step:{" "}
-              {policyReason ||
-                "Resolve residual drift, sensor faults, or envelope checks before approval."}
-            </span>
+            <strong>{trustGuidance.headline}</strong>
+            <span>{trustGuidance.message}</span>
           </div>
         )}
       </header>

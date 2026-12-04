@@ -167,6 +167,7 @@ export const App: React.FC = () => {
   const [recalError, setRecalError] = useState<FriendlyErrorInfo | null>(null);
 
   const [rollbackBusy, setRollbackBusy] = useState(false);
+  const [rollbackAvailable, setRollbackAvailable] = useState(false);
   const [rollbackResult, setRollbackResult] = useState<RollbackResponse | null>(null);
   const [rollbackError, setRollbackError] = useState<FriendlyErrorInfo | null>(null);
 
@@ -582,6 +583,7 @@ export const App: React.FC = () => {
     try {
       const res = await recalibrateTwin(true);
       setRecalResult(res);
+      if (res.accepted) setRollbackAvailable(true);
       setRHistory(res.r_history);
       await syncHealthAndState();
       pushToast(
@@ -605,6 +607,7 @@ export const App: React.FC = () => {
     try {
       const res = await rollbackTwin();
       setRollbackResult(res);
+      if (res.rolled_back) setRollbackAvailable(false);
       await syncHealthAndState();
       pushToast(
         res.rolled_back ? "pass" : "warn",
@@ -830,55 +833,46 @@ export const App: React.FC = () => {
               manualSpec={manualSpec}
               onManualSpecChange={setManualSpec}
               compileResult={compileResult}
-              activeGateResult={activeGateResult}
-              gateSourceLabel={
-                compileMatchesRun && selectedBranch
-                  ? "Run Verdict"
-                  : "Compile Pre-check"
-              }
               compiling={compiling}
               running={running}
               offlineCached={Boolean(runResponse?.offline_cached)}
               goldenFallback={Boolean(
                 runResponse?.degradation_applied.includes("cached_golden_result")
               )}
-              llmFallbackActive={Boolean(health?.llm_fallback_active)}
               compileError={compileError}
               runError={runError}
-              onCompileOnly={handleCompileOnly}
               onCompileAndRun={handleCompileAndRun}
               onRunManual={handleRunManual}
             />
-
-            <BranchDiffDeck
-              expanded={expandedSteps.step2}
-              onExpand={toggleStep2}
-              runResponse={runResponse}
-              progress={progress}
-              running={running}
-              runElapsedMs={runElapsedMs}
-              cancelNotice={cancelNotice}
-              runError={runError}
-              onCancelRun={handleCancelRun}
-              onRetryRun={handleCompileAndRun}
-              selectedBranchId={selectedBranchId}
-              onSelectBranch={handleSelectBranch}
-            />
-
-            <ApprovePanel
-              expanded={expandedSteps.step3}
-              onExpand={toggleStep3}
-              selectedBranch={selectedBranch}
-              liveTrustStatus={liveTrustStatus}
-              liveTrustReason={stateData?.trust_policy_reason ?? ""}
-              offlineCached={Boolean(runResponse?.offline_cached)}
-              approveBusy={approveBusy}
-              approvedOrder={approvedOrder}
-              approveError={approveError}
-              onApprove={handleApprove}
-              onVerifyLedger={handleVerifyLedger}
-            />
           </div>
+
+          <BranchDiffDeck
+            expanded={expandedSteps.step2}
+            onExpand={toggleStep2}
+            runResponse={runResponse}
+            progress={progress}
+            running={running}
+            cancelNotice={cancelNotice}
+            runError={runError}
+            onCancelRun={handleCancelRun}
+            onRetryRun={handleCompileAndRun}
+            selectedBranchId={selectedBranchId}
+            onSelectBranch={handleSelectBranch}
+          />
+
+          <ApprovePanel
+            expanded={expandedSteps.step3}
+            onExpand={toggleStep3}
+            selectedBranch={selectedBranch}
+            liveTrustStatus={liveTrustStatus}
+            liveTrustReason={stateData?.trust_policy_reason ?? ""}
+            offlineCached={Boolean(runResponse?.offline_cached)}
+            approveBusy={approveBusy}
+            approvedOrder={approvedOrder}
+            approveError={approveError}
+            onApprove={handleApprove}
+            onVerifyLedger={handleVerifyLedger}
+          />
         </main>
 
         <div className="bottom-docks">
@@ -899,6 +893,7 @@ export const App: React.FC = () => {
             recalResult={recalResult}
             recalError={recalError}
             rollbackBusy={rollbackBusy}
+            rollbackAvailable={rollbackAvailable}
             rollbackResult={rollbackResult}
             rollbackError={rollbackError}
             onTriggerShock={handleTriggerShock}
@@ -908,8 +903,6 @@ export const App: React.FC = () => {
           />
 
           <DetailsDock
-            compileResult={compileResult}
-            manualSpec={manualSpec}
             activeGateResult={activeGateResult}
             gateSourceLabel={
               compileMatchesRun && selectedBranch

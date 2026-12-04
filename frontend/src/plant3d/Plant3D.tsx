@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Html, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
+import { planDisplayName, scenarioChangeLabels } from "../utils/planPresentation";
 import type { ComponentRef } from "react";
 import type {
   AssetId,
@@ -167,7 +168,9 @@ function clampSphericalPosition(
     SCENE_THEME.camera.minPolarAngle,
     SCENE_THEME.camera.maxPolarAngle
   );
-  sph.theta = THREE.MathUtils.clamp(sph.theta, minAzimuth, maxAzimuth);
+  if (Number.isFinite(minAzimuth) && Number.isFinite(maxAzimuth)) {
+    sph.theta = THREE.MathUtils.clamp(sph.theta, minAzimuth, maxAzimuth);
+  }
   return new THREE.Vector3().setFromSpherical(sph).add(target);
 }
 
@@ -266,10 +269,8 @@ const SceneLifecycleHelper: React.FC<SceneLifecycleHelperProps> = ({
     });
   }, [layout, size.width, size.height, hasForks]);
 
-  const minAzimuth =
-    fittedCamera.defaultAzimuthRad - SCENE_THEME.camera.azimuthLimitDeltaRad;
-  const maxAzimuth =
-    fittedCamera.defaultAzimuthRad + SCENE_THEME.camera.azimuthLimitDeltaRad;
+  const minAzimuth = -Infinity;
+  const maxAzimuth = Infinity;
 
   const transitionRef = useRef<{
     active: boolean;
@@ -488,13 +489,13 @@ const SceneLifecycleHelper: React.FC<SceneLifecycleHelperProps> = ({
       return;
     }
 
-    // Gentle +/- 15 deg horizontal sweep around default camera when idle and Auto-rotate enabled
+    // Continuous 360-deg horizontal orbit around default target when idle and Auto-rotate enabled
     if (autoRotateActive && selectedTarget === null) {
-      sweepPhaseRef.current +=
-        Math.min(delta, 0.15) * SCENE_THEME.motion.autoRotateSweepFreqRadPerS;
-      const az =
-        fittedCamera.defaultAzimuthRad +
-        Math.sin(sweepPhaseRef.current) * SCENE_THEME.motion.autoRotateSweepRad;
+      sweepPhaseRef.current =
+        (sweepPhaseRef.current +
+          Math.min(delta, 0.15) * SCENE_THEME.motion.autoRotateSweepFreqRadPerS) %
+        (Math.PI * 2);
+      const az = fittedCamera.defaultAzimuthRad + sweepPhaseRef.current;
       const polar = fittedCamera.defaultPolarRad;
       const r = fittedCamera.distance;
       const [tx, ty, tz] = fittedCamera.target;
@@ -1237,7 +1238,8 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
                     data-verdict={entry.branch.gate_result.status}
                     data-verdict-color={ghostColor}
                   >
-                    {entry.displayLabel}
+                    <strong>{entry.displayLabel}</strong>
+                    <small>{scenarioChangeLabels(entry.branch.scenario).join(" · ")}</small>
                   </div>
                 </Html>
               </group>
@@ -1331,7 +1333,7 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
       ? controlledAutoRotate
       : internalAutoRotate;
 
-  const [idleReady, setIdleReady] = useState(false);
+  const [idleReady, setIdleReady] = useState(true);
   const [tabHidden, setTabHidden] = useState<boolean>(() =>
     typeof document !== "undefined" ? document.visibilityState === "hidden" : false
   );
@@ -1424,14 +1426,14 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
       }
       return;
     }
-    scheduleIdleTimer();
+    setIdleReady(true);
     return () => {
       if (idleTimerRef.current !== null) {
         window.clearTimeout(idleTimerRef.current);
         idleTimerRef.current = null;
       }
     };
-  }, [autoRotatePref, prefersReducedMotion, selectedTarget, scheduleIdleTimer]);
+  }, [autoRotatePref, prefersReducedMotion, selectedTarget]);
 
   const handleUserInteraction = useCallback(() => {
     setIdleReady(false);
@@ -1481,17 +1483,17 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
       out.push(
         {
           key: "baseline",
-          displayLabel: "Baseline",
+          displayLabel: planDisplayName(runResponse.baseline),
           branch: runResponse.baseline,
         },
         {
           key: "operator",
-          displayLabel: "Your plan",
+          displayLabel: planDisplayName(runResponse.operator_plan),
           branch: runResponse.operator_plan,
         },
         {
           key: "recommended",
-          displayLabel: "Recommended",
+          displayLabel: planDisplayName(runResponse.recommended_plan, runResponse.partial),
           branch: runResponse.recommended_plan,
         }
       );

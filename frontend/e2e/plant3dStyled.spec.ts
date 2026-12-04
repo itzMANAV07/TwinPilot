@@ -141,7 +141,7 @@ test.describe("Styled Interactive 3D Plant View (Step 15)", () => {
     }
   });
 
-  test("03. Auto-rotate activates after 4500ms idle and stops on interaction", async ({
+  test("03. Auto-rotate starts active by default, pauses on interaction, and resumes after idle", async ({
     browser,
   }) => {
     const context = await browser.newContext();
@@ -158,9 +158,6 @@ test.describe("Styled Interactive 3D Plant View (Step 15)", () => {
 
       const container = page.getByTestId("plant3d-container");
       await expect(container).toBeVisible();
-      await expect(container).toHaveAttribute("data-autorotate", "false");
-
-      // Idle 4500ms engages OrbitControls auto-rotate
       await expect(container).toHaveAttribute("data-autorotate", "true", {
         timeout: 8_000,
       });
@@ -175,6 +172,11 @@ test.describe("Styled Interactive 3D Plant View (Step 15)", () => {
       await page.mouse.up();
 
       await expect(container).toHaveAttribute("data-autorotate", "false");
+
+      // Resumes automatically after 4500ms idle
+      await expect(container).toHaveAttribute("data-autorotate", "true", {
+        timeout: 8_000,
+      });
       assertZeroErrors(logs, "03 auto-rotate stop on interaction");
     } finally {
       await context.close();

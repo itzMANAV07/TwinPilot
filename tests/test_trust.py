@@ -499,7 +499,9 @@ def test_recalibration_no_drift_rejection_stage1_stage2_bounds_and_rollback() ->
     theta0 = state_clean.theta
     res_clean = recalibrate(state_clean)
     assert not res_clean.accepted
-    assert res_clean.stage1_status == "rejected_insufficient_improvement"
+    assert res_clean.stage1_status == "drift_not_confirmed"
+    assert "No sustained drift warning has been confirmed" in res_clean.reason
+    assert "below" not in res_clean.reason
     assert res_clean.stage2_status == "not_identifiable_yet"
     assert state_clean.theta == theta0
     assert state_clean.previous_theta is None

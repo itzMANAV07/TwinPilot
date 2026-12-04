@@ -133,15 +133,23 @@ export const ValidationTab: React.FC<ValidationTabProps> = ({
   const secRec = sections.recalibration;
   const recMeasured = asRecord(secRec?.measured);
   const recRows = asArray<Record<string, unknown>>(recMeasured.by_magnitude);
+  const coreCheck = data?.checks.find(
+    (check) => check.name === "verification_pytest_suite"
+  );
+  const adversarialCheck = data?.checks.find(
+    (check) => check.name === "adversarial_safety_block_rate"
+  );
+  const rangeCoverage = data?.coverage_90_pct;
+  const rangeCoverageNeedsAttention =
+    typeof rangeCoverage === "number" && rangeCoverage < 80;
 
   return (
     <section className="panel tab-panel" aria-label="Validation results">
       <div className="panel-header">
         <div>
-          <h2>Validation &amp; Calibration Results</h2>
+          <h2>How we checked the demo</h2>
           <p className="muted-sm">
-            Measured simulation-vs-simulation verification, convergence, fidelity,
-            latency, NL/safety, ablation, trust timing, and recalibration outputs.
+            A quick summary of what passed, what needs attention, and what has not been measured.
           </p>
         </div>
         <button
@@ -168,6 +176,45 @@ export const ValidationTab: React.FC<ValidationTabProps> = ({
 
       {data && (
         <>
+          <div className="validation-overview" aria-label="Quick validation summary">
+            <div className="validation-quick-stat">
+              <span>System checks</span>
+              <strong>{coreCheck?.measured || "Not measured"}</strong>
+              <span>{coreCheck?.passed ? "All passed" : "Some need review"}</span>
+            </div>
+            <div className="validation-quick-stat">
+              <span>Safety checks</span>
+              <strong>{adversarialCheck?.measured || "Not measured"}</strong>
+              <span>Risky instructions checked</span>
+            </div>
+            <div className={`validation-accuracy ${rangeCoverageNeedsAttention ? "needs-attention" : ""}`}>
+              <div className="validation-accuracy-heading">
+                <span>Results inside forecast range</span>
+                <strong>
+                  {typeof rangeCoverage === "number" && Number.isFinite(rangeCoverage)
+                    ? `${Math.round(rangeCoverage)}%`
+                    : "Not measured"}
+                </strong>
+              </div>
+              <div className="validation-accuracy-track" role="img" aria-label={`Forecast accuracy ${Math.round(rangeCoverage ?? 0)} percent; target 80 percent`}>
+                <span className="validation-accuracy-fill" style={{ width: `${Math.max(0, Math.min(100, rangeCoverage ?? 0))}%` }} />
+                <i aria-hidden="true" />
+              </div>
+              <div className="validation-accuracy-caption">
+                <span>Current result</span><span>80% goal</span>
+              </div>
+            </div>
+          </div>
+
+          <p className="validation-truth-note">
+            {typeof rangeCoverage === "number"
+              ? `In simulated runs, ${Math.round(rangeCoverage)}% of results fell inside the forecast range.`
+              : "Based on simulated factory runs. This measure is not available yet."}
+          </p>
+
+          <details className="validation-technical">
+            <summary>See how we checked</summary>
+            <div className="validation-technical-body">
           <div className="metric-tiles">
             <div className="metric-tile">
               <span className="meta-caption">Nominal 80% Interval Coverage</span>
@@ -554,17 +601,6 @@ export const ValidationTab: React.FC<ValidationTabProps> = ({
             )}
           </div>
 
-          {data.limitations && data.limitations.length > 0 && (
-            <div className="subpanel">
-              <h3>Limitations &amp; Assumptions</h3>
-              <ul className="notes-list">
-                {data.limitations.map((lim) => (
-                  <li key={lim}>{lim}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
           {data.notes.length > 0 && (
             <ul className="notes-list">
               {data.notes.map((n) => (
@@ -572,6 +608,8 @@ export const ValidationTab: React.FC<ValidationTabProps> = ({
               ))}
             </ul>
           )}
+            </div>
+          </details>
         </>
       )}
     </section>
