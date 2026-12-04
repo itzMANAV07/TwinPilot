@@ -212,6 +212,10 @@ export const ValidationTab: React.FC<ValidationTabProps> = ({
               : "Based on simulated factory runs. This measure is not available yet."}
           </p>
 
+          <p className="validation-truth-note validation-surrogate-note">
+            <strong>Surrogate agreement · Not used</strong> · Not included in score. No surrogate model was used, so this check is excluded from the score.
+          </p>
+
           <details className="validation-technical">
             <summary>See how we checked</summary>
             <div className="validation-technical-body">
