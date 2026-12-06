@@ -6,10 +6,10 @@ The demo brings together a live digital twin, a rotating 3D cell view, plain-lan
 
 ## What you can do
 
-- **Watch a simulated factory cell:** follow the CNC, hydraulic press, conveyor, and chiller through live telemetry in 2D or an automatically rotating 3D view.
+- **Watch a simulated factory cell:** follow the CNC, hydraulic press, conveyor, and chiller through live telemetry in 2D or 3D. The 3D camera starts rotating automatically, pauses while you move it, then resumes after you stop interacting.
 - **Ask a what-if in plain language:** compare supported changes such as a rush order, machine speed, maintenance timing, batch timing, and ambient temperature. Inputs are checked against the scenario schema and supported operating ranges.
 - **Compare three choices:** view the current plan, the requested plan, and the recommended plan with the same delivery chance, press-failure risk, and energy-cost measures. A request the simulator cannot model is identified instead of being assigned invented results.
-- **See why a plan needs review:** deterministic safety and trust checks surface modeled press temperature, failure risk, sensor health, telemetry freshness, and model drift before plan approval.
+- **See why a plan needs review:** safety and trust checks surface press temperature, failure risk, sensor health, telemetry freshness, detected model drift, and injected demo drift before plan approval.
 - **Explore demo conditions:** use the Scenario Simulator dock for controlled order, due-time, tariff, wear, drift, and sensor-fault scenarios.
 - **Review the decision trail:** inspect human-readable actions and verify the SHA-256-linked local audit ledger.
 - **Check how the demo was measured:** review forecast-range coverage, safety guard checks, and validation limits in the Validation view.
@@ -131,11 +131,18 @@ These figures describe simulation-versus-simulation checks, not real factory acc
 npm --prefix frontend run lint
 npm --prefix frontend run build
 
+# Frontend unit tests
+npm --prefix frontend test -- --run
+
 # Browser end-to-end checks (starts an isolated offline demo)
 npm --prefix frontend run test:e2e
 ```
 
 The end-to-end tests use a temporary ledger and work-order directory. They do not use a real factory or the running demo's database.
+
+`npm --prefix frontend run test:e2e` first builds a test-specific frontend that targets the isolated test API. By default, the browser suite uses API port **8001** and frontend port **5174**; it stops with an error if either port is already occupied. The test API uses a temporary database and work-order folder, and limits its simulation pool to four workers. This keeps browser tests separate from the normal demo on ports 8000 and 5173. Set `TWINPILOT_E2E_API_PORT` or `TWINPILOT_E2E_FRONTEND_PORT` to use different test ports.
+
+The browser checks cover the 2D/3D views, camera rotation, machine inspection, plan comparison, keyboard and responsive behavior, safety and drift handling, sensor-fault recovery, the audit ledger, and WebSocket-to-polling fallback.
 
 ## Repository map
 
