@@ -537,6 +537,7 @@ interface PlantSceneContentProps extends Plant3DProps {
   onSelectGhost: (key: string) => void;
   onDeselect: () => void;
   onUserInteraction: () => void;
+  onUserInteractionStart: () => void;
   onModelsReady: () => void;
   onGlbFallback: () => void;
   cancelTransitionRef: React.MutableRefObject<boolean>;
@@ -571,6 +572,7 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
   onSelectGhost,
   onDeselect,
   onUserInteraction,
+  onUserInteractionStart,
   onModelsReady,
   onGlbFallback,
   cancelTransitionRef,
@@ -942,8 +944,9 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
         onStart={() => {
           cancelTransitionRef.current = true;
           userOrbitedRef.current = true;
-          onUserInteraction();
+          onUserInteractionStart();
         }}
+        onEnd={onUserInteraction}
         onChange={() => invalidate()}
       />
 
@@ -1120,6 +1123,9 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
         const pinTemp = isPressPreview ? futurePoint.prs1_temperature_c : frame?.temperature;
         const pinWear = isPressPreview ? futurePoint.prs1_wear : frame?.wear_index;
         const pinLoad = frame?.rpm_multiplier;
+        const pinTempText = pinTemp === null || pinTemp === undefined ? "—" : `${pinTemp.toFixed(1)}°`;
+        const pinWearText = pinWear === undefined ? "—" : `${Math.round(pinWear * 100)}% wear`;
+        const pinLoadText = pinLoad === undefined ? "—" : `${Math.round(pinLoad * 100)}% load`;
         const tempHex = tempToColor(pinTemp, tempLimitC);
         return (
           <Html
@@ -1135,7 +1141,8 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
               style={{ borderColor: meta.color }}
               data-testid={`plant3d-label-${id}`}
               data-temp-color={tempHex}
-              aria-label={`Inspect ${id}: temperature ${pinTemp?.toFixed(1) ?? "unavailable"} degrees, wear ${pinWear === undefined ? "unavailable" : `${Math.round(pinWear * 100)} percent`}, load ${pinLoad === undefined ? "unavailable" : `${Math.round(pinLoad * 100)} percent`}`}
+              title={`Inspect ${id}`}
+              onPointerEnter={onUserInteraction}
               onClick={(event) => {
                 event.stopPropagation();
                 onSelectAsset(id);
@@ -1143,9 +1150,9 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
               }}
             >
               <strong>{id}</strong>
-              <span>{pinTemp === null || pinTemp === undefined ? "—" : `${pinTemp.toFixed(1)}°`}</span>
-              <span>{pinWear === undefined ? "—" : `${Math.round(pinWear * 100)}% wear`}</span>
-              <span>{pinLoad === undefined ? "—" : `${Math.round(pinLoad * 100)}% load`}</span>
+              <span>{pinTempText}</span>
+              <span>{pinWearText}</span>
+              <span>{pinLoadText}</span>
             </button>
           </Html>
         );
@@ -1489,6 +1496,14 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
     }
   }, [autoRotatePref, selectedTarget, scheduleIdleTimer]);
 
+  const handleUserInteractionStart = useCallback(() => {
+    if (idleTimerRef.current !== null) {
+      window.clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = null;
+    }
+    setIdleReady(false);
+  }, []);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1707,6 +1722,7 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
             onSelectGhost={handleSelectGhost}
             onDeselect={handleDeselect}
             onUserInteraction={handleUserInteraction}
+            onUserInteractionStart={handleUserInteractionStart}
             onModelsReady={handleModelsReady}
             onGlbFallback={handleGlbFallback}
             cancelTransitionRef={cancelTransitionRef}

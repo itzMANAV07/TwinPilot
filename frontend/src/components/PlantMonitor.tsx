@@ -712,6 +712,7 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
                 <button
                   type="button"
                   className={`tab-btn ${viewMode === "2d" ? "active" : ""}`}
+                  aria-pressed={viewMode === "2d"}
                   onClick={() => {
                     setCanvasCreated(false);
                     setCanvasWarmupMs(null);
@@ -723,6 +724,7 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
                 <button
                   type="button"
                   className={`tab-btn ${viewMode === "3d" ? "active" : ""}`}
+                  aria-pressed={viewMode === "3d"}
                   disabled={!webglAvailable || chunkFailed}
                   title={
                     !webglAvailable

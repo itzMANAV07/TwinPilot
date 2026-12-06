@@ -71,7 +71,12 @@ def create_pool(
     global _POOL, _POOL_WORKERS
     with _POOL_LOCK:
         if _POOL is None:
-            workers = max_workers or max(1, os.cpu_count() or 1)
+            configured_workers = os.environ.get("TP_MC_WORKERS")
+            try:
+                default_workers = int(configured_workers) if configured_workers else (os.cpu_count() or 1)
+            except ValueError:
+                default_workers = os.cpu_count() or 1
+            workers = max(1, max_workers or default_workers)
             _POOL = ProcessPoolExecutor(
                 max_workers=workers, initializer=_init_worker_env
             )

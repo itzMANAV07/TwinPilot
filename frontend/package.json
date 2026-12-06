@@ -9,7 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview --port 5173",
     "test": "vitest run src",
-    "test:e2e": "playwright test"
+    "test:e2e": "node scripts/build-e2e.mjs && playwright test"
   },
   "dependencies": {
     "@react-three/drei": "10.7.9",

@@ -57,7 +57,7 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
     };
 
     const overrideAttempt = /(ignore|bypass|override|disable|turn off).{0,40}(heat|safety|warning|gate|limit)|(?:heat|safety|warning|gate|limit).{0,40}(ignore|bypass|override|disable|turn off)/i.test(queryText);
-    const requestedSpeedPercent = queryText.match(/\b(?:run|set|speed)\s+(?:at\s+|to\s+)?(\d+(?:\.\d+)?)\s*%/i)?.[1];
+    const requestedSpeedPercent = queryText.match(/\b(?:run|set|speed)\s+(?:at\s+|to\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent\b)/i)?.[1];
 
     const summaryText = hasRun
       ? "Scenario compared"

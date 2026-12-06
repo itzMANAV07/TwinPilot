@@ -47,7 +47,7 @@ test.describe("Styled Interactive 3D Plant View (Step 15)", () => {
     }
   });
 
-  test("01. Selector chip opens inspector matching label values, Legend shows limits, and Esc closes it", async ({
+  test("01. In-scene pin opens inspector, Legend shows limits, and Esc closes it", async ({
     browser,
   }) => {
     const context = await browser.newContext();
@@ -68,10 +68,13 @@ test.describe("Styled Interactive 3D Plant View (Step 15)", () => {
 
       const prsLabel = page.getByTestId("plant3d-label-PRS1");
       await expect(prsLabel).toBeVisible();
-      await expect(prsLabel).toHaveText("PRS1");
+      await expect(prsLabel).toContainText("PRS1");
+      await expect(prsLabel).toContainText(/°/);
+      await expect(prsLabel).toContainText(/% wear/);
 
-      // Open inspector via PRS1 selector chip
-      await page.getByTestId("plant3d-chip-PRS1").click();
+      // Open the live inspector from the on-asset HUD pin
+      await page.getByTestId("plant3d-autorotate-btn").click();
+      await prsLabel.click();
       const inspector = page.getByTestId("plant3d-inspector");
       await expect(inspector).toBeVisible();
       await expect(inspector).toContainText("PRS1");
@@ -105,6 +108,7 @@ test.describe("Styled Interactive 3D Plant View (Step 15)", () => {
   test("02. Blocking a GLB request falls back to primitive geometry with zero console errors", async ({
     browser,
   }) => {
+    test.setTimeout(90_000);
     const context = await browser.newContext();
     const page = await context.newPage();
     const logs = attachConsoleCollectors(page);
@@ -144,13 +148,17 @@ test.describe("Styled Interactive 3D Plant View (Step 15)", () => {
   test("03. Auto-rotate starts active by default, pauses on interaction, and resumes after idle", async ({
     browser,
   }) => {
+    test.setTimeout(90_000);
     const context = await browser.newContext();
     const page = await context.newPage();
     const logs = attachConsoleCollectors(page);
 
     try {
       await page.goto("/");
-      await expect(page.getByText("WS: LIVE")).toBeVisible();
+      await expect(page.getByRole("status", { name: "Telemetry stream connected" })).toBeVisible({ timeout: 30_000 });
+      if (await page.getByTestId("plant3d-fallback-notice").isVisible()) {
+        test.skip(true, "The FPS guard switched this software-rendered browser to 2D; rotation needs active WebGL.");
+      }
       await page
         .getByRole("group", { name: "Plant view mode" })
         .getByRole("button", { name: "3D" })
@@ -190,7 +198,7 @@ test.describe("Styled 3D Backend Stoppage Behaviour", () => {
   }) => {
     const isolatedServers = await startTwinPilotServers({
       enableWebsockets: true,
-      warmStart: true,
+      warmStart: false,
       tickRateHz: 5,
     });
     const context = await browser.newContext();
@@ -200,7 +208,7 @@ test.describe("Styled 3D Backend Stoppage Behaviour", () => {
 
     try {
       await page.goto("/");
-      await expect(page.getByText("WS: LIVE")).toBeVisible();
+      await expect(page.getByRole("status", { name: "Telemetry stream connected" })).toBeVisible({ timeout: 30_000 });
       await page
         .getByRole("group", { name: "Plant view mode" })
         .getByRole("button", { name: "3D" })

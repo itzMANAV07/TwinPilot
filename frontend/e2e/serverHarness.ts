@@ -1,5 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +8,16 @@ import { fileURLToPath } from "node:url";
 const E2E_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const FRONTEND_DIR = path.resolve(E2E_DIR, "..");
 export const REPO_ROOT = path.resolve(FRONTEND_DIR, "..");
+const API_PORT = Number(process.env.TWINPILOT_E2E_API_PORT ?? 8001);
+const FRONTEND_PORT = Number(process.env.TWINPILOT_E2E_FRONTEND_PORT ?? 5174);
+
+async function assertPortAvailable(port: number): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", () => reject(new Error(`E2E port ${port} is already in use; refusing to test against an existing service.`)));
+    server.listen(port, "127.0.0.1", () => server.close(() => resolve()));
+  });
+}
 
 export interface RunningServers {
   apiUrl: string;
@@ -112,6 +123,8 @@ export async function startTwinPilotServers(options?: {
   warmStart?: boolean;
   tickRateHz?: number;
 }): Promise<RunningServers> {
+  await assertPortAvailable(API_PORT);
+  await assertPortAvailable(FRONTEND_PORT);
   const enableWebsockets = options?.enableWebsockets ?? true;
   const warmStart = options?.warmStart ?? true;
   const tickRateHz = options?.tickRateHz ?? 5;
@@ -130,6 +143,8 @@ export async function startTwinPilotServers(options?: {
     TP_E2E_WARM: warmStart ? "1" : "0",
     TP_E2E_TICK_HZ: String(tickRateHz),
     TP_E2E_BLOCK_WS: enableWebsockets ? "0" : "1",
+    TP_MC_WORKERS: "4",
+    API_CORS_ORIGINS: `http://localhost:${FRONTEND_PORT}`,
   };
 
   if (enableWebsockets) {
@@ -160,7 +175,7 @@ export async function startTwinPilotServers(options?: {
     "    tick_rate_hz=float(os.environ.get('TP_E2E_TICK_HZ', '5')),",
     "    offline_mode=True,",
     ")",
-    "uvicorn.run(app, host='127.0.0.1', port=8000, log_level='warning')",
+    `uvicorn.run(app, host='127.0.0.1', port=${API_PORT}, log_level='warning')`,
   ].join("\n");
 
   const backendLogs: string[] = [];
@@ -176,7 +191,7 @@ export async function startTwinPilotServers(options?: {
   const frontendLogs: string[] = [];
   const frontendProc = spawn(
     process.execPath,
-    [viteBin, "preview", "--host", "localhost", "--port", "5173", "--strictPort"],
+    [viteBin, "preview", "--host", "localhost", "--port", String(FRONTEND_PORT), "--strictPort"],
     {
       cwd: FRONTEND_DIR,
       env: { ...process.env },
@@ -189,8 +204,8 @@ export async function startTwinPilotServers(options?: {
   try {
     // Allow 60s headroom for warmStart:true boots (20-worker SimPy pool + 1,440 warm-start ticks on Windows)
     const healthTimeoutMs = warmStart ? 60_000 : 25_000;
-    await waitForHttpOk("http://127.0.0.1:8000/health", healthTimeoutMs);
-    await waitForHttpOk("http://localhost:5173/", 20_000);
+    await waitForHttpOk(`http://127.0.0.1:${API_PORT}/health`, healthTimeoutMs);
+    await waitForHttpOk(`http://localhost:${FRONTEND_PORT}/`, 20_000);
   } catch (err) {
     await killProcessTree(frontendProc);
     await killProcessTree(backendProc);
@@ -201,8 +216,8 @@ export async function startTwinPilotServers(options?: {
   }
 
   return {
-    apiUrl: "http://localhost:8000",
-    frontendUrl: "http://localhost:5173",
+    apiUrl: `http://127.0.0.1:${API_PORT}`,
+    frontendUrl: `http://localhost:${FRONTEND_PORT}`,
     stop: async () => {
       await killProcessTree(frontendProc);
       await killProcessTree(backendProc);

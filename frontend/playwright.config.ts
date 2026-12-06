@@ -11,8 +11,11 @@ export default defineConfig({
   },
   reporter: [["list"]],
   use: {
-    baseURL: "http://localhost:5173",
+    baseURL: `http://localhost:${process.env.TWINPILOT_E2E_FRONTEND_PORT ?? "5174"}`,
     headless: true,
+    launchOptions: {
+      args: ["--enable-webgl", "--ignore-gpu-blocklist"],
+    },
     trace: "retain-on-failure",
   },
   projects: [

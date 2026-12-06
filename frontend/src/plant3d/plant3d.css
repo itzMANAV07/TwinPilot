@@ -273,6 +273,9 @@
   color: #ffffff;
 }
 
+.plant3d-label.selected strong,
+.plant3d-label.selected span { color: #fff; }
+
 .plant3d-fork-label {
   background: rgba(16, 26, 32, 0.94);
   border: 1.5px solid #475569;

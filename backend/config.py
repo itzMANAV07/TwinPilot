@@ -6,6 +6,7 @@ and carries the `# assumption` marker per SPEC.md Rule 4.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 
 
@@ -450,7 +451,11 @@ SENSITIVITY_N_RUNS: int = 50  # assumption
 # ---------------------------------------------------------------------------
 API_TITLE: str = "TwinPilot API"  # assumption
 API_VERSION: str = "0.1.0"  # assumption
-API_CORS_ORIGINS: tuple[str, ...] = ("http://localhost:5173",)  # assumption
+API_CORS_ORIGINS: tuple[str, ...] = tuple(
+    origin.strip()
+    for origin in os.getenv("API_CORS_ORIGINS", "http://localhost:5173").split(",")
+    if origin.strip()
+)  # assumption
 LEDGER_DB_PATH: str = "data/ledger.db"  # assumption
 WORK_ORDERS_DIR: str = "data/work_orders"  # assumption
 LEDGER_GENESIS_HASH: str = "0" * 64  # assumption

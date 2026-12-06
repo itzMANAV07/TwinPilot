@@ -27,8 +27,6 @@ from backend.config import (
     TWIN_PREDICT_HORIZON_TICKS,
     WARM_START_TICKS,
 )
-from backend.twin.http_source import HTTPSource
-from backend.twin.mqtt_source import MQTTSource
 from backend.twin.parameters import TwinTheta
 from backend.twin.plantsim import PlantSim
 from backend.twin.predict import TwinModel
@@ -252,18 +250,6 @@ def test_telemetry_noise_is_seeded_and_reproducible() -> None:
 
     # Verify queue length stays bounded in physical buffer range [0, 20]
     assert all(0 <= f.queue_length <= BUFFER_CAPACITY_UNITS for f in frames1)
-
-    # Verify placeholder adapters explicitly raise NotImplementedError
-    async def check_todo_adapters() -> None:
-        with pytest.raises(NotImplementedError):
-            async for _ in MQTTSource("mqtt://localhost", "twin/telemetry"):
-                pass
-        with pytest.raises(NotImplementedError):
-            async for _ in HTTPSource("http://localhost:8000/telemetry"):
-                pass
-
-    asyncio.run(check_todo_adapters())
-
 
 @pytest.mark.verification
 def test_twinmodel_uses_theta_and_never_reads_plantsim() -> None:

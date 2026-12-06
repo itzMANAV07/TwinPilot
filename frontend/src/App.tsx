@@ -851,7 +851,11 @@ export const App: React.FC = () => {
           "heuristic, not calibrated"
         }
         policyReason={displayPolicyReason}
-        driftFlag={Boolean(stateData?.drift_flag ?? health?.drift_flag)}
+        driftFlag={Boolean(
+          stateData?.snapshot.drift_active ||
+          stateData?.drift_flag ||
+          health?.drift_flag
+        )}
         consecutiveNonPassTicks={stateData?.consecutive_non_pass_ticks ?? 0}
         sensorHealth={stateData?.sensor_health ?? null}
         rHistory={rHistory}
@@ -961,7 +965,9 @@ export const App: React.FC = () => {
             setupResult={demoSetupResult}
             setupError={demoSetupError}
             onApplyDemoSetup={handleApplyDemoSetup}
-            driftFlag={Boolean(stateData?.drift_flag)}
+            driftFlag={Boolean(
+              stateData?.snapshot.drift_active || stateData?.drift_flag
+            )}
             sensorHealthy={stateData?.sensor_health.healthy ?? true}
             virtualSensorActive={Boolean(
               stateData?.virtual_sensor_active ??

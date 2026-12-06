@@ -192,7 +192,7 @@ export const LedgerTab: React.FC<LedgerTabProps> = ({
                   return (
                     <React.Fragment key={entry.entry_id}>
                       <tr key={`chain-${entry.entry_id}-${chainSweepKey}`} className={`ledger-chain-row ${chainIntact ? "chain-intact" : ""}`} style={{ "--chain-delay": `${sweepDelay}ms` } as React.CSSProperties}>
-                        <td className="ledger-chain-cell"><span className="ledger-chain-link" aria-label={chainIntact ? "Chain intact" : "Not verified"} title={chainIntact ? "Chain intact" : "Verify the ledger chain"}><i /></span></td>
+                        <td className="ledger-chain-cell"><span className="ledger-chain-link" role="img" aria-label={chainIntact ? "Chain intact" : "Not verified"} title={chainIntact ? "Chain intact" : "Verify the ledger chain"}><i /></span></td>
                         <td title={`Entry #${entry.entry_id} · UTC: ${entry.timestamp}`}>
                           {formatLocaleTimestamp(entry.timestamp)}
                         </td>

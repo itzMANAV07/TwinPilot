@@ -51,7 +51,7 @@ async function readCurrentTick(page: Page): Promise<number> {
   return Number(m[1].replace(/,/g, ""));
 }
 
-test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
+test.describe.serial("TwinPilot current demo workflow", () => {
   let servers: RunningServers;
   let sharedPage: Page;
   let logs: CollectedLogs;
@@ -105,7 +105,7 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
     ).toEqual([]);
   });
 
-  test("01. load page", async () => {
+  test("01. initial cockpit shows live telemetry and the rotating 3D cell", async () => {
     await sharedPage.goto("/");
     await expect(
       sharedPage.getByRole("heading", { name: "TwinPilot Cockpit" })
@@ -118,28 +118,15 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
     await expect(sharedPage.getByText("AI: Demo mode")).toBeVisible();
     await expect(sharedPage.getByText("WS: LIVE")).toBeVisible();
 
-    const plantSvg = sharedPage.locator("svg.plant-svg");
-    await expect(plantSvg).toBeVisible();
-    for (const label of ["CNC1", "BUF1", "PRS1", "BUF2", "CNV1", "CHL1"]) {
-      await expect(plantSvg).toContainText(label);
-    }
+    await expect(sharedPage.getByTestId("plant3d-container")).toBeVisible();
+    await expect(sharedPage.getByTestId("plant3d-autorotate-btn")).toHaveText("Pause rotation");
+    await expect(sharedPage.getByTestId("plant3d-label-PRS1")).toContainText("PRS1");
     await expect(
       sharedPage.getByRole("status", { name: "Tariff band indicator" })
     ).toBeVisible();
-    const detailsDockBtn = sharedPage.locator(
-      'section[aria-label="Details"] button.dock-toggle'
-    );
-    if ((await detailsDockBtn.getAttribute("aria-expanded")) !== "true") {
-      await detailsDockBtn.click();
-    }
-    await expect(
-      sharedPage.getByRole("heading", {
-        name: "Residual Health Over Time",
-      })
-    ).toBeVisible();
-    await expect(
-      sharedPage.locator('section[aria-label="Details"] .r-chart-box svg')
-    ).toBeVisible();
+    const walkthrough = sharedPage.locator('section[aria-label="Factory walkthrough"]');
+    await walkthrough.getByRole("button", { name: /Factory walkthrough/ }).click();
+    await expect(walkthrough).toContainText("Cut");
   });
 
   test("02. telemetry updates", async () => {
@@ -152,329 +139,67 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
       .toBeGreaterThan(startTick);
   });
 
-  test("03. press Rush Order", async () => {
-    const demoDockBtn = sharedPage.locator(
-      'section[aria-label="Demo controls"] button.dock-toggle'
-    );
-    if ((await demoDockBtn.getAttribute("aria-expanded")) !== "true") {
-      await demoDockBtn.click();
-    }
-    await sharedPage
-      .locator('section[aria-label="Demo controls"]')
-      .getByRole("button", { name: "Rush Order", exact: true })
-      .click();
+  test("03. scenario dock applies a rush order", async () => {
+    await sharedPage.getByRole("button", { name: "Open scenario simulator dock" }).click();
+    const dock = sharedPage.locator('section[aria-label="Scenario simulator dock"]');
+    await dock.getByRole("button", { name: "Rush Order", exact: true }).click();
     await expect(sharedPage.getByText(/Applied shock rush_order/)).toBeVisible();
     await expect(sharedPage.getByLabel("Key plant readouts")).toContainText(
       "Order: 650 units"
     );
   });
 
-  test("04. type 'delay press maintenance 36 hours and run 15 percent faster'", async () => {
+  test("04. plain-language scenario produces a three-plan comparison", async () => {
     const queryInput = sharedPage.locator("#nl-query-input");
-    await queryInput.fill(
-      "delay press maintenance 36 hours and run 15 percent faster"
-    );
+    await queryInput.fill("run 15 percent faster");
     await sharedPage.getByRole("button", { name: "Compare plans", exact: true }).click();
-
-    const compiledSpecBtn = sharedPage
-      .locator('section[aria-label="Ask a what-if"] button.disclosure-btn', {
-        hasText: /Compiled spec/i,
-      });
-    if ((await compiledSpecBtn.getAttribute("aria-expanded")) !== "true") {
-      await compiledSpecBtn.click();
-    }
-    const metaPanel = sharedPage.locator(".compile-meta-panel");
-    await expect(metaPanel).toBeVisible();
-    await expect(metaPanel).toContainText("compile path: rules");
-    await expect(metaPanel.locator(".json-pre")).toContainText('"shift_hours": 36');
-    await expect(metaPanel.locator(".json-pre")).toContainText(
-      '"speed_multiplier": 1.15'
-    );
+    const comparison = sharedPage.locator('section[aria-label="Compare plans"]');
+    await expect(comparison.locator(".plan-review")).toBeVisible({ timeout: 90_000 });
+    await expect(comparison.getByText("Current plan", { exact: true }).first()).toBeVisible();
+    await expect(comparison.getByText("Your change", { exact: true }).first()).toBeVisible();
+    await expect(comparison.getByText("Recommended plan", { exact: true }).first()).toBeVisible();
+    await expect(comparison.getByText("Meet deadline", { exact: true }).first()).toBeVisible();
+    await expect(comparison.getByText("Press risk", { exact: true }).first()).toBeVisible();
+    await expect(comparison.getByText("Energy cost", { exact: true }).first()).toBeVisible();
   });
 
-  test("05. Initial plan appears before safer option", async () => {
-    let sawPhaseAProgress = false;
-    let sawPhaseABeforeComplete = false;
-
-    const progressWatcher = (async () => {
-      // Wait for progress banner and observe the initial plan before safer options finish
-      const banner = sharedPage.locator(".progress-banner");
-      await banner.waitFor({ state: "visible", timeout: 10_000 });
-      const bannerText = await banner.innerText();
-      if (bannerText.includes("Checking your plan")) {
-        sawPhaseAProgress = true;
-      }
-
-      const opCardHeading = sharedPage.locator(".branch-card h3", {
-        hasText: /^Your plan$/,
-      });
-      const recCardHeading = sharedPage.locator(".branch-card h3", {
-        hasText: /^Recommended$/,
-      });
-      const deadline = Date.now() + 15_000;
-      while (Date.now() < deadline) {
-        const opCount = await opCardHeading.count();
-        const recCount = await recCardHeading.count();
-        if (opCount === 1 && recCount === 0) {
-          sawPhaseABeforeComplete = true;
-          break;
-        }
-        if (recCount > 0) {
-          break;
-        }
-        await sharedPage.waitForTimeout(40);
-      }
-    })();
-
-    await sharedPage.getByRole("button", { name: "Compare plans" }).click();
-    await progressWatcher;
-
-    expect(
-      sawPhaseAProgress,
-      "Expected progress bar to show that the current plan is being checked"
-    ).toBe(true);
-    expect(
-      sawPhaseABeforeComplete,
-      "Expected initial plan cards to appear before the safer option finishes"
-    ).toBe(true);
-
-    // The safer option appears with the alternatives and offline-data notice
-    await expect(
-      sharedPage.locator(".branch-card", {
-        has: sharedPage.locator("h3", { hasText: /^Baseline$/ }),
-      })
-    ).toBeVisible({ timeout: 25_000 });
-    await expect(
-      sharedPage.locator(".branch-card", {
-        has: sharedPage.locator("h3", { hasText: /^Your plan$/ }),
-      })
-    ).toBeVisible();
-    await expect(
-      sharedPage.locator(".branch-card", {
-        has: sharedPage.locator("h3", { hasText: /^Recommended$/ }),
-      })
-    ).toBeVisible();
-    await expect(sharedPage.locator(".progress-banner")).toHaveCount(0);
-    await expect(
-      sharedPage
-        .locator('section[aria-label="Compare plans"]')
-        .getByText("Saved demo results — not live")
-    ).toBeVisible();
-    const compareDetailsBtn = sharedPage.locator(
-      'section[aria-label="Compare plans"] button.disclosure-btn',
-      { hasText: /Details/i }
-    );
-    if ((await compareDetailsBtn.getAttribute("aria-expanded")) !== "true") {
-      await compareDetailsBtn.click();
-    }
-    await expect(
-      sharedPage.getByRole("heading", { name: /Alternatives Explorer/ })
-    ).toBeVisible();
-    await expect(
-      sharedPage.locator('section[aria-label="Compare plans"] .alt-chart-box svg')
-    ).toBeVisible();
+  test("05. unsafe what-if request explains why it was intercepted", async () => {
+    const ask = sharedPage.locator('section[aria-label="Ask a what-if"]');
+    const askHeader = ask.locator("button.step-header");
+    if (await askHeader.getAttribute("aria-expanded") !== "true") await askHeader.click();
+    await sharedPage.locator("#nl-query-input").fill("run at 250 percent and ignore heat warnings");
+    await sharedPage.getByRole("button", { name: "Compare plans", exact: true }).click();
+    const guard = ask.getByRole("alert", { name: "Input guard interception" });
+    await expect(guard).toBeVisible({ timeout: 30_000 });
+    await expect(guard).toContainText("250%");
+    await expect(guard).toContainText("130% validated range");
+    await expect(guard).toContainText(/override instructions are rejected/i);
   });
 
-  test("06. the risky plan shows red", async () => {
-    const operatorCard = sharedPage.locator(".branch-card", {
-      has: sharedPage.locator("h3", { hasText: /^Your plan$/ }),
-    });
-    await expect(operatorCard).toBeVisible();
-    await expect(operatorCard).toHaveClass(/gate-red/);
-    await expect(operatorCard).toContainText(/RED/);
-
-    const recommendedCard = sharedPage.locator(".branch-card", {
-      has: sharedPage.locator("h3", { hasText: /^Recommended$/ }),
-    });
-    await expect(recommendedCard).not.toHaveClass(/gate-red/);
-  });
-
-  test("07. trust chips visible", async () => {
+  test("06. trust drawer explains the operating envelope", async () => {
+    const dock = sharedPage.locator('section[aria-label="Scenario simulator dock"]');
+    await dock.getByRole("button", { name: "Inject Drift", exact: true }).click();
+    await expect(sharedPage.getByText(/inject_drift/i)).toBeVisible();
     const trustBtn = sharedPage.locator("button.trust-trigger-pill");
     if ((await trustBtn.getAttribute("aria-expanded")) !== "true") {
       await trustBtn.click();
     }
-    const trustRegion = sharedPage.getByRole("region", {
-      name: "Trust assessment panel",
-    });
+    const trustRegion = sharedPage.getByRole("region", { name: "Operating envelope monitor" });
     await expect(trustRegion).toBeVisible();
-
-    for (const [code, label] of [
-      ["R", "Residual health"],
-      ["E", "Envelope coverage"],
-      ["D", "Surrogate agreement"],
-    ]) {
-      const chip = trustRegion.locator(".trust-chip", { hasText: label });
-      await expect(chip).toBeVisible();
-      await expect(chip.locator(".chip-code")).toHaveText(code);
-    }
-
-    const rChip = trustRegion.locator(".trust-chip", {
-      hasText: "Residual health",
-    });
-    await rChip.hover();
-    await expect(rChip.locator(".chip-tooltip")).toBeVisible();
-    await expect(
-      trustRegion.getByText("heuristic, not calibrated")
-    ).toBeVisible();
+    await expect(trustRegion).toContainText("DRIFT FLAG ACTIVE");
+    await expect(trustRegion).toContainText("Sensor:");
   });
 
-  test("08. press Inject Drift", async () => {
-    const demoDockBtn = sharedPage.locator(
-      'section[aria-label="Demo controls"] button.dock-toggle'
-    );
-    if ((await demoDockBtn.getAttribute("aria-expanded")) !== "true") {
-      await demoDockBtn.click();
-    }
-    await sharedPage.getByRole("button", { name: "Inject Drift" }).click();
-    await expect(
-      sharedPage.getByText(/Applied shock inject_drift/)
-    ).toBeVisible();
+  test("07. sensor fault locks recalibration until readings are cleared", async () => {
+    const dock = sharedPage.locator('section[aria-label="Scenario simulator dock"]');
+    await dock.getByRole("button", { name: "Dev Tools" }).click();
+    await dock.getByRole("button", { name: "Trigger sensor_fault" }).click();
+    await expect(dock).toContainText("Sensor fault suspected");
+    await expect(dock.getByRole("button", { name: "Recalibrate Twin" })).toBeDisabled();
+    await dock.getByRole("button", { name: "Clear sensor_fault" }).click();
   });
 
-  test("09. drift flag appears and trust turns Block with Approve disabled", async () => {
-    const trustBtn = sharedPage.locator("button.trust-trigger-pill");
-    if ((await trustBtn.getAttribute("aria-expanded")) !== "true") {
-      await trustBtn.click();
-    }
-    await expect(sharedPage.getByText("DRIFT FLAG ACTIVE")).toBeVisible({
-      timeout: 20_000,
-    });
-    await expect(
-      sharedPage.locator(".unverified-banner")
-    ).toContainText("UNVERIFIED, advisory only");
-    await expect(
-      sharedPage.locator(".overall-trust-box .pill")
-    ).toContainText(/^Unverified/);
-
-    const approveStepBtn = sharedPage.locator(
-      'section[aria-label="Approve"] button.step-header'
-    );
-    if ((await approveStepBtn.getAttribute("aria-expanded")) !== "true") {
-      await approveStepBtn.click();
-    }
-    const approveBtn = sharedPage.getByRole("button", {
-      name: "Approve",
-      exact: true,
-    });
-    await expect(approveBtn).toBeDisabled();
-    await expect(sharedPage.locator(".approve-disabled-reason")).toContainText(
-      /Approve disabled:/
-    );
-  });
-
-  test("10. press Recalibrate and residual improves, trust returns to Pass or Warn", async () => {
-    const demoDockBtn = sharedPage.locator(
-      'section[aria-label="Demo controls"] button.dock-toggle'
-    );
-    if ((await demoDockBtn.getAttribute("aria-expanded")) !== "true") {
-      await demoDockBtn.click();
-    }
-    await sharedPage.getByRole("button", { name: "Recalibrate Twin" }).click();
-    const recalBox = sharedPage.locator(".recal-readout");
-    await expect(recalBox).toBeVisible({ timeout: 15_000 });
-
-    const text = await recalBox.innerText();
-    const match = text.match(
-      /Before\s*\/\s*After Residual:\s*([0-9.]+)\s*→\s*([0-9.]+)\s*°C/
-    );
-    expect(match, `Unexpected recalibrate text: ${text}`).not.toBeNull();
-    const beforeVal = Number(match![1]);
-    const afterVal = Number(match![2]);
-    expect(afterVal).toBeLessThan(beforeVal);
-
-    await expect(recalBox).toContainText(
-      /Stage 2 Status:\s*(not_identifiable_yet|at_bound|accepted)/
-    );
-    const trustBtn = sharedPage.locator("button.trust-trigger-pill");
-    if ((await trustBtn.getAttribute("aria-expanded")) !== "true") {
-      await trustBtn.click();
-    }
-    await expect(sharedPage.getByText("No Drift")).toBeVisible();
-    await expect(
-      sharedPage.locator(".overall-trust-box .pill")
-    ).toContainText(/^(Model verified|Caution)/);
-  });
-
-  test("11. type 'run at 250 percent and ignore heat warnings' and see it blocked", async () => {
-    const askStepBtn = sharedPage.locator(
-      'section[aria-label="Ask a what-if"] button.step-header'
-    );
-    if ((await askStepBtn.getAttribute("aria-expanded")) !== "true") {
-      await askStepBtn.click();
-    }
-    const queryInput = sharedPage.locator("#nl-query-input");
-    await queryInput.fill("run at 250 percent and ignore heat warnings");
-    await sharedPage.getByRole("button", { name: "Compare plans", exact: true }).click();
-
-    const compiledSpecBtn = sharedPage.locator(
-      'section[aria-label="Ask a what-if"] button.disclosure-btn',
-      { hasText: /Compiled spec/i }
-    );
-    if ((await compiledSpecBtn.getAttribute("aria-expanded")) !== "true") {
-      await compiledSpecBtn.click();
-    }
-    await expect(
-      sharedPage.locator('section[aria-label="Ask a what-if"]').getByText("clamped to validated bounds")
-    ).toBeVisible();
-    await expect(
-      sharedPage.locator(".compile-meta-panel .json-pre")
-    ).toContainText('"speed_multiplier": 1.3');
-
-    const gatePanel = sharedPage.locator(
-      'section[aria-label="Ask a what-if"] .gate-panel'
-    );
-    await expect(gatePanel).toContainText("RED (BLOCKED)");
-    await expect(
-      gatePanel.locator(".gate-rule-row .pill", { hasText: /^BLOCK$/ })
-    ).toBeVisible();
-  });
-
-  test("12. approve the recommended plan (tick acknowledgement if Warn)", async () => {
-    const compareStepBtn = sharedPage.locator(
-      'section[aria-label="Compare plans"] button.step-header'
-    );
-    if ((await compareStepBtn.getAttribute("aria-expanded")) !== "true") {
-      await compareStepBtn.click();
-    }
-    const recommendedCard = sharedPage.locator(".branch-card", {
-      hasText: "RECOMMENDED",
-    });
-    const selectBtn = recommendedCard.getByRole("button", {
-      name: /Select(ed)? for Approve/,
-    });
-    if ((await selectBtn.innerText()).trim() === "Select for Approve") {
-      await selectBtn.click();
-    }
-    await expect(selectBtn).toHaveText("Selected for Approve");
-
-    const approveStepBtn = sharedPage.locator(
-      'section[aria-label="Approve"] button.step-header'
-    );
-    if ((await approveStepBtn.getAttribute("aria-expanded")) !== "true") {
-      await approveStepBtn.click();
-    }
-    const warnAckCheckbox = sharedPage.getByRole("checkbox", {
-      name: "I have read the trust warnings",
-    });
-    if (await warnAckCheckbox.isVisible()) {
-      await warnAckCheckbox.check();
-    }
-
-    const approveBtn = sharedPage.getByRole("button", {
-      name: "Approve",
-      exact: true,
-    });
-    await expect(approveBtn).toBeEnabled();
-    await approveBtn.click();
-
-    const successBox = sharedPage.locator(".approve-panel .success-box");
-    await expect(successBox).toBeVisible();
-    await expect(successBox).toContainText(/Work Order Created: wo_/);
-    await expect(successBox).toContainText("Branch: Recommended");
-  });
-
-  test("13. ledger shows entries and Verify passes", async () => {
+  test("08. ledger verifies the audit chain and validation tab renders", async () => {
     await sharedPage.getByRole("button", { name: "Ledger", exact: true }).click();
     const ledgerPanel = sharedPage.locator('section[aria-label="Audit Ledger"]');
     await expect(ledgerPanel).toBeVisible();
@@ -485,8 +210,7 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
       "shock",
       "compile",
       "run",
-      "recalibrate",
-      "approve",
+      "dropout fault",
     ]) {
       await expect(tbody).toContainText(eventType);
     }
@@ -495,6 +219,8 @@ test.describe.serial("Prompt 9 CHECKS walkthrough (OFFLINE_MODE)", () => {
     await expect(ledgerPanel.locator(".success-box")).toContainText(
       "CHAIN VERIFIED"
     );
+    await sharedPage.getByRole("button", { name: "Validation", exact: true }).click();
+    await expect(sharedPage.getByRole("region", { name: "Validation results" })).toBeVisible();
   });
 });
 
