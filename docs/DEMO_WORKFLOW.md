@@ -16,19 +16,19 @@ Show the live cell view and point to the CNC, press, conveyor, and chiller. Expl
 
 **Judge takeaway:** the recommendation is tied to an understandable production process.
 
-### 2. Create pressure — 30 seconds
+### 2. Set up a repeatable order — 30 seconds
 
-Open **Demo controls** and apply **Rush Order**. The example increases the order from 520 to 650 units. The live twin and simulated order state update together.
+Open the **Scenario Simulator** dock from the small control icon in the header. Set **Order due in** to 72h and apply the setup. In **Ask a what-if**, choose **Rush Order +25%** and compare the plans. Each option sees the same 650-unit order and due time, so the comparison stays fair and has enough time for the order to be achievable.
 
-**Judge takeaway:** the demo starts from a changing scenario rather than a static dashboard.
+**Judge takeaway:** the demo uses an explicit, repeatable setup and compares every plan against the same demand and deadline.
 
 ### 3. Compare the decision — 90 seconds
 
-In **Ask a what-if**, enter a simple change such as:
+In **Ask a what-if**, enter a simple machine change such as:
 
 > Delay press maintenance 36 hours and run 15 percent faster.
 
-Select **Compare plans**. Explain the three cards in plain language:
+Select **Compare plans**. Explain the three cards in plain language. If the recommendation has no meaningful difference for the selected order, use a machine-speed or maintenance change that the simulator supports:
 
 - **Current plan:** the baseline response to the order.
 - **Your plan:** the requested speed and maintenance change.

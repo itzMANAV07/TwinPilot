@@ -4,6 +4,18 @@ TwinPilot is a decision-support demo for a small simulated manufacturing cell. I
 
 The demo brings together a live digital twin, a rotating 3D cell view, plain-language what-if planning, safety checks, model-health signals, and an auditable decision history. It is advisory software: it does not control factory equipment.
 
+## What you can do
+
+- **Watch a simulated factory cell:** follow the CNC, hydraulic press, conveyor, and chiller through live telemetry in 2D or an automatically rotating 3D view.
+- **Ask a what-if in plain language:** compare supported changes such as a rush order, machine speed, maintenance timing, batch timing, and ambient temperature. Inputs are checked against the scenario schema and supported operating ranges.
+- **Compare three choices:** view the current plan, the requested plan, and the recommended plan with the same delivery chance, press-failure risk, and energy-cost measures. A request the simulator cannot model is identified instead of being assigned invented results.
+- **See why a plan needs review:** deterministic safety and trust checks surface modeled press temperature, failure risk, sensor health, telemetry freshness, and model drift before plan approval.
+- **Explore demo conditions:** use the Scenario Simulator dock for controlled order, due-time, tariff, wear, drift, and sensor-fault scenarios.
+- **Review the decision trail:** inspect human-readable actions and verify the SHA-256-linked local audit ledger.
+- **Check how the demo was measured:** review forecast-range coverage, safety guard checks, and validation limits in the Validation view.
+
+Language models, when configured, help interpret requests and draft explanations. TwinPilot's simulator calculates plan outcomes, and application code applies the safety rules and selects the recommendation.
+
 ## The problem and the demo solution
 
 An urgent order, a maintenance delay, or a change in energy prices can affect delivery, machine-failure risk, and operating cost at the same time. Looking at one metric or one plan at a time makes those trade-offs difficult to explain.
@@ -18,7 +30,7 @@ TwinPilot lets a judge or operator:
 
 ## Demo screenshots
 
-The screenshots below are generated from the local demo. The plan-comparison image uses the repository's saved rush-order example and is labeled in the UI as saved example data.
+The screenshots below are captured from the running local demo. The comparison is produced by the application in offline demo mode from the Rush Order +25% starter; it is not a pasted UI mockup or a cached golden result.
 
 | Live cell | Plan comparison |
 | --- | --- |
@@ -33,6 +45,8 @@ Regenerate the images while the local app is running with:
 ```bash
 node scripts/capture_repo_screenshots.mjs
 ```
+
+The capture script uses `http://localhost:5173` and `http://127.0.0.1:8000` by default. Set `TWINPILOT_DEMO_URL` or `TWINPILOT_API_URL` to capture from a different local port. It refuses to save the plan-comparison image if the app displays a saved fallback.
 
 ## Judge walkthrough
 
@@ -80,7 +94,7 @@ cp .env.example .env
 
 Open [http://localhost:5173](http://localhost:5173). The API health endpoint is [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health); the interactive API docs are at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
 
-Offline mode uses the rule-based language parser and deterministic local example data. It needs no API key or external LLM. For a configured language model, copy `.env.example` to `.env` and set the provider values locally. Never commit `.env` or keys.
+Offline mode uses the rule-based language parser and local simulation; it needs no API key or external LLM. A saved example is only used when the live comparison cannot complete, and the interface labels that fallback. For a configured language model, copy `.env.example` to `.env` and set the provider values locally. Never commit `.env` or keys.
 
 ## System architecture
 

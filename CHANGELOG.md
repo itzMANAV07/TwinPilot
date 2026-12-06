@@ -1,5 +1,12 @@
 # Changelog
 
+## [Repository Presentation Refresh] - 2026-12-06
+
+### Updated
+- Replaced the repository screenshots with fresh captures from the current offline demo: live 3D cell, completed rush-order comparison, healthy operating-envelope monitor, and current validation scorecard.
+- Updated screenshot capture to exercise the real planner with a repeatable 72-hour order setup, wait for verified comparison results, and refuse to publish a saved fallback as a live result.
+- Expanded the README feature summary and aligned the judge walkthrough with the current Scenario Simulator and what-if flow.
+
 - Removed the future forecast and unverified fast-preview panels from the live demo. Rush-order comparisons now report median units delivered against the order target; plan selection breaks delivery-probability ties by throughput before energy cost, and expiring rush orders reset to the normal order quantity at cycle rollover.
 
 - Added repeatable Demo Controls for a comparison-only press-wear assumption, time-of-use tariff start, and order due time. Applying the setup resets the demo order to 520 units and records the inputs without changing live sensor readings; press risk remains calculated by the simulator. The live demo starts with matching plant/twin assumptions, while validation runs retain their hidden-parameter mismatch. Rush Order and Peak Tariff honor the selected due window and tariff schedule.

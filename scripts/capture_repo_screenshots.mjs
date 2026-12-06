@@ -8,10 +8,6 @@ const repoRoot = path.resolve(scriptDir, "..");
 const imageDir = path.join(repoRoot, "docs", "images");
 const frontendUrl = process.env.TWINPILOT_DEMO_URL ?? "http://localhost:5173";
 const apiUrl = process.env.TWINPILOT_API_URL ?? "http://127.0.0.1:8000";
-const rushExample = JSON.parse(
-  await fs.readFile(path.join(repoRoot, "data", "golden", "rush_order.json"), "utf8")
-);
-
 await fs.mkdir(imageDir, { recursive: true });
 const health = await fetch(`${apiUrl}/health`);
 if (!health.ok) {
@@ -31,7 +27,7 @@ async function createPage() {
   const page = await context.newPage();
   await page.goto(frontendUrl, { waitUntil: "networkidle", timeout: 45_000 });
   await page.getByRole("heading", { name: "TwinPilot Cockpit" }).waitFor();
-  await page.getByText("API: ok", { exact: true }).waitFor({ timeout: 15_000 });
+  await page.locator(".status-pills").getByText(/API:\s*ok/).waitFor({ timeout: 15_000 });
   return { context, page };
 }
 
@@ -57,33 +53,23 @@ try {
 
   {
     const { context, page } = await createPage();
-    await page.route("**/scenario/run", async (route) => {
-      const request = route.request().postDataJSON();
-      const example = structuredClone(rushExample);
-      example.scenario_id = request.scenario.scenario_id;
-      example.operator_plan.scenario = request.scenario;
-      example.operator_plan.sim_result.scenario_id = request.scenario.scenario_id;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(example),
-      });
-    });
-
+    await page.getByRole("button", { name: "Open scenario simulator dock" }).click();
+    const dueSlider = page.getByRole("slider", { name: "Hours until the order is due" });
+    await dueSlider.focus();
+    await dueSlider.press("End");
+    await page.getByRole("button", { name: "Apply demo setup" }).click();
+    await page.getByText(/due in 72h/).waitFor({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Close scenario simulator" }).click();
     const askPanel = page.locator('section[aria-label="Ask a what-if"]');
-    const advanced = askPanel.getByRole("button", { name: /Advanced controls/ });
-    if ((await advanced.getAttribute("aria-expanded")) !== "true") await advanced.click();
-    for (const [selector, value] of [["#shift-slider", 36], ["#speed-slider", 1.15]]) {
-      await page.locator(selector).evaluate((element, nextValue) => {
-        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
-        setter.call(element, String(nextValue));
-        element.dispatchEvent(new Event("input", { bubbles: true }));
-        element.dispatchEvent(new Event("change", { bubbles: true }));
-      }, value);
+    await askPanel.getByRole("button", { name: "Rush Order +25%" }).click();
+    await askPanel.getByRole("button", { name: "Compare plans" }).click();
+    await page.locator('section[aria-label="Compare plans"] .plan-review-row').first().waitFor({ timeout: 45_000 });
+    await page.getByText("Compare the plans", { exact: true }).waitFor({ timeout: 10_000 });
+    await page.locator(".recommended-verifying-card").waitFor({ state: "detached", timeout: 60_000 });
+    await page.locator(".progress-banner").waitFor({ state: "detached", timeout: 10_000 });
+    if (await page.locator(".saved-example-note").count()) {
+      throw new Error("A saved fallback appeared; refusing to publish it as a current plan comparison screenshot.");
     }
-    await askPanel.getByRole("button", { name: "Compare these settings" }).click();
-    await page.locator('section[aria-label="Compare plans"] .plan-review-row').first().waitFor({ timeout: 20_000 });
-    await page.getByText("Saved example results.").waitFor({ timeout: 10_000 });
     await page.locator('section[aria-label="Compare plans"]').screenshot({
       path: path.join(imageDir, "plan-comparison.png"),
       animations: "disabled",
