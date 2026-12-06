@@ -1,8 +1,8 @@
-import React, { useEffect, useRef, useState } from "react";
-import type { CompileResponse, ScenarioSpec } from "../types/api";
-import { SCENARIO_BOUNDS } from "../types/api";
+import React, { useEffect, useRef } from "react";
+import type { CompileResponse } from "../types/api";
 import type { FriendlyErrorInfo } from "../utils/format";
 import { ErrorCard } from "./FeedbackUi";
+import { SCENARIO_STARTERS } from "./scenarioStarters";
 
 interface ScenarioPlannerProps {
   expanded: boolean;
@@ -10,22 +10,13 @@ interface ScenarioPlannerProps {
   onExpand: () => void;
   queryText: string;
   onQueryTextChange: (text: string) => void;
-  manualSpec: ScenarioSpec;
-  onManualSpecChange: (spec: ScenarioSpec) => void;
   compileResult: CompileResponse | null;
   compiling: boolean;
   running: boolean;
   compileError: FriendlyErrorInfo | null;
   runError: FriendlyErrorInfo | null;
   onCompileAndRun: () => void;
-  onRunManual: () => void;
 }
-
-const EXAMPLE_CHIPS: readonly string[] = [
-  "Delay press maintenance 36 hours and run 15 percent faster",
-  "Move the batch to off-peak",
-  "Rush order plus 25 percent",
-];
 
 export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
   ({
@@ -34,20 +25,15 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
     onExpand,
     queryText,
     onQueryTextChange,
-    manualSpec,
-    onManualSpecChange,
     compileResult,
     compiling,
     running,
     compileError,
     runError,
     onCompileAndRun,
-    onRunManual,
   }) => {
-    const [advancedOpen, setAdvancedOpen] = useState(false);
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     const exampleChipRefs = useRef<(HTMLButtonElement | null)[]>([]);
-
     useEffect(() => {
       const el = textareaRef.current;
       if (!el) return;
@@ -61,14 +47,17 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
     ) => {
       if (e.key === "ArrowRight") {
         e.preventDefault();
-        exampleChipRefs.current[(idx + 1) % EXAMPLE_CHIPS.length]?.focus();
+        exampleChipRefs.current[(idx + 1) % SCENARIO_STARTERS.length]?.focus();
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
         exampleChipRefs.current[
-          (idx - 1 + EXAMPLE_CHIPS.length) % EXAMPLE_CHIPS.length
+          (idx - 1 + SCENARIO_STARTERS.length) % SCENARIO_STARTERS.length
         ]?.focus();
       }
     };
+
+    const overrideAttempt = /(ignore|bypass|override|disable|turn off).{0,40}(heat|safety|warning|gate|limit)|(?:heat|safety|warning|gate|limit).{0,40}(ignore|bypass|override|disable|turn off)/i.test(queryText);
+    const requestedSpeedPercent = queryText.match(/\b(?:run|set|speed)\s+(?:at\s+|to\s+)?(\d+(?:\.\d+)?)\s*%/i)?.[1];
 
     const summaryText = hasRun
       ? "Scenario compared"
@@ -88,9 +77,6 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
           onClick={onExpand}
         >
           <span className="step-title-group">
-            <span className={`step-badge ${hasRun ? "step-badge-done" : "step-badge-active"}`}>
-              {hasRun ? "✓" : "1"}
-            </span>
             <span className="step-heading">Ask a what-if</span>
           </span>
           {!expanded && <span className="step-summary">{summaryText}</span>}
@@ -117,18 +103,18 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
               />
 
               <div className="preset-row" role="group" aria-label="Example scenarios">
-                {EXAMPLE_CHIPS.map((phrase, idx) => (
+                {SCENARIO_STARTERS.map((starter, idx) => (
                   <button
-                    key={phrase}
+                    key={starter.label}
                     ref={(el) => {
                       exampleChipRefs.current[idx] = el;
                     }}
                     type="button"
                     className="chip-btn"
-                    onClick={() => onQueryTextChange(phrase)}
+                    onClick={() => onQueryTextChange(starter.text)}
                     onKeyDown={(e) => handleChipKeyDown(idx, e)}
                   >
-                    {phrase}
+                    {starter.label}
                   </button>
                 ))}
               </div>
@@ -145,6 +131,19 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
               </div>
             </div>
 
+            {compileResult && (!compileResult.valid || (!compileResult.request_supported && (overrideAttempt || requestedSpeedPercent)) || compileResult.clamped) && (
+              <section className="input-guard-card" role="alert" aria-label="Input guard interception">
+                <div className="input-guard-title"><strong>Input Guard Interception</strong><span>{compileResult.request_supported ? "Adjusted to safe range" : "Not simulated"}</span></div>
+                {requestedSpeedPercent && Number(requestedSpeedPercent) > 130
+                  ? <p>Speed {requestedSpeedPercent}% exceeds the 130% validated range. This request was not simulated.</p>
+                  : <p>{compileResult.message}</p>}
+                {compileResult.clamp_notes.map((note) => <p key={note}>{note}</p>)}
+                {overrideAttempt && (
+                  <small>Override instructions are rejected; only validated scenario fields can change the plan.</small>
+                )}
+              </section>
+            )}
+
             {compileError && (
               <ErrorCard error={compileError} onRetry={onCompileAndRun} />
             )}
@@ -152,143 +151,15 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
               <ErrorCard error={runError} onRetry={onCompileAndRun} />
             )}
 
-            <div className="disclosure-group">
-              <div className="disclosure-triggers">
-                <button
-                  type="button"
-                  className="disclosure-btn"
-                  aria-expanded={advancedOpen}
-                  onClick={() => setAdvancedOpen((v) => !v)}
-                >
-                  <span>Advanced controls</span>
-                  <span aria-hidden="true">{advancedOpen ? "▴" : "▾"}</span>
-                </button>
-              </div>
-
-              {advancedOpen && (
-                <div className="disclosure-panel">
-                  <div className="sliders-grid" aria-label="Manual ScenarioSpec sliders">
-                    <div className="slider-card">
-                      <div className="slider-top">
-                        <label htmlFor="shift-slider">Maintenance Shift (h)</label>
-                        <strong>{manualSpec.shift_hours.toFixed(0)} h</strong>
-                      </div>
-                      <input
-                        id="shift-slider"
-                        type="range"
-                        min={SCENARIO_BOUNDS.shift_hours.min}
-                        max={SCENARIO_BOUNDS.shift_hours.max}
-                        step={SCENARIO_BOUNDS.shift_hours.step}
-                        value={manualSpec.shift_hours}
-                        onChange={(e) =>
-                          onManualSpecChange({
-                            ...manualSpec,
-                            decision_type: "combined",
-                            shift_hours: Number(e.target.value),
-                          })
-                        }
-                      />
-                      <div className="slider-bounds">
-                        <span>{SCENARIO_BOUNDS.shift_hours.min}h</span>
-                        <span>+{SCENARIO_BOUNDS.shift_hours.max}h</span>
-                      </div>
-                    </div>
-
-                    <div className="slider-card">
-                      <div className="slider-top">
-                        <label htmlFor="speed-slider">Speed Multiplier</label>
-                        <strong>{manualSpec.speed_multiplier.toFixed(2)}x</strong>
-                      </div>
-                      <input
-                        id="speed-slider"
-                        type="range"
-                        min={SCENARIO_BOUNDS.speed_multiplier.min}
-                        max={SCENARIO_BOUNDS.speed_multiplier.max}
-                        step={SCENARIO_BOUNDS.speed_multiplier.step}
-                        value={manualSpec.speed_multiplier}
-                        onChange={(e) =>
-                          onManualSpecChange({
-                            ...manualSpec,
-                            decision_type: "combined",
-                            speed_multiplier: Number(e.target.value),
-                          })
-                        }
-                      />
-                      <div className="slider-bounds">
-                        <span>{SCENARIO_BOUNDS.speed_multiplier.min.toFixed(1)}x</span>
-                        <span>{SCENARIO_BOUNDS.speed_multiplier.max.toFixed(1)}x</span>
-                      </div>
-                    </div>
-
-                    <div className="slider-card">
-                      <div className="slider-top">
-                        <label htmlFor="batch-slider">Batch Offset (h)</label>
-                        <strong>{manualSpec.batch_offset_hours.toFixed(0)} h</strong>
-                      </div>
-                      <input
-                        id="batch-slider"
-                        type="range"
-                        min={SCENARIO_BOUNDS.batch_offset_hours.min}
-                        max={SCENARIO_BOUNDS.batch_offset_hours.max}
-                        step={SCENARIO_BOUNDS.batch_offset_hours.step}
-                        value={manualSpec.batch_offset_hours}
-                        onChange={(e) =>
-                          onManualSpecChange({
-                            ...manualSpec,
-                            decision_type: "combined",
-                            batch_offset_hours: Number(e.target.value),
-                          })
-                        }
-                      />
-                      <div className="slider-bounds">
-                        <span>{SCENARIO_BOUNDS.batch_offset_hours.min}h</span>
-                        <span>{SCENARIO_BOUNDS.batch_offset_hours.max}h</span>
-                      </div>
-                    </div>
-
-                    <div className="slider-card">
-                      <div className="slider-top">
-                        <label htmlFor="order-slider">Order Change (%)</label>
-                        <strong>
-                          {manualSpec.order_quantity_delta_pct >= 0 ? "+" : ""}
-                          {manualSpec.order_quantity_delta_pct.toFixed(0)}%
-                        </strong>
-                      </div>
-                      <input
-                        id="order-slider"
-                        type="range"
-                        min={SCENARIO_BOUNDS.order_quantity_delta_pct.min}
-                        max={SCENARIO_BOUNDS.order_quantity_delta_pct.max}
-                        step={SCENARIO_BOUNDS.order_quantity_delta_pct.step}
-                        value={manualSpec.order_quantity_delta_pct}
-                        onChange={(e) =>
-                          onManualSpecChange({
-                            ...manualSpec,
-                            decision_type: "combined",
-                            order_quantity_delta_pct: Number(e.target.value),
-                          })
-                        }
-                      />
-                      <div className="slider-bounds">
-                        <span>{SCENARIO_BOUNDS.order_quantity_delta_pct.min}%</span>
-                        <span>+{SCENARIO_BOUNDS.order_quantity_delta_pct.max}%</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="manual-run-bar">
-                    <button
-                      type="button"
-                      className="btn-primary btn-sm"
-                      disabled={running}
-                      onClick={onRunManual}
-                    >
-                      {running ? "Comparing plans..." : "Compare these settings"}
-                    </button>
-                  </div>
-                </div>
+            {compileResult?.valid && compileResult.message &&
+              ((!compileResult.request_supported) ||
+                compileResult.scenario?.ambient_offset_c != null ||
+                compileResult.operator_guidance) && (
+                <p className="field-hint" role="status">
+                  {compileResult.operator_guidance || compileResult.message}
+                </p>
               )}
-            </div>
+
           </div>
         )}
       </section>

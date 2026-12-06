@@ -91,6 +91,8 @@ interface PlantSvgViewProps {
   buf1: number;
   buf2: number;
   chillerOn: boolean;
+  selectedAsset: AssetId | null;
+  onSelectAsset: (asset: AssetId) => void;
 }
 
 function renderAssetBox(
@@ -101,7 +103,9 @@ function renderAssetBox(
   h: number,
   title: string,
   frame: TelemetryFrame | undefined,
-  isBottleneck = false
+  isBottleneck = false,
+  selected = false,
+  onSelect?: (asset: AssetId) => void
 ) {
   const isRunning = frame ? frame.rpm_multiplier > 0 : false;
   const missingReading =
@@ -117,14 +121,28 @@ function renderAssetBox(
         ? "var(--status-pass)"
         : "#7b8580";
   return (
-    <g key={id} transform={`translate(${x}, ${y})`}>
+    <g
+      key={id}
+      transform={`translate(${x}, ${y})`}
+      role="button"
+      tabIndex={0}
+      aria-label={`Inspect ${id}, ${title}`}
+      className="plant-svg-asset"
+      onClick={() => onSelect?.(id)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onSelect?.(id);
+        }
+      }}
+    >
       <rect
         width={w}
         height={h}
         rx={8}
         fill="#1e293b"
-        stroke={stroke}
-        strokeWidth={isBottleneck ? 2.5 : 1.75}
+        stroke={selected ? "#38bdf8" : stroke}
+        strokeWidth={selected ? 3 : isBottleneck ? 2.5 : 1.75}
       />
       <text x={10} y={19} fill="#f8fafc" fontSize={12} fontWeight={700}>
         {id} {isBottleneck ? "(Bottleneck)" : ""}
@@ -152,12 +170,12 @@ function renderAssetBox(
 }
 
 const PlantSvgView: React.FC<PlantSvgViewProps> = React.memo(
-  ({ cnc, prs, cnv, chl, buf1, buf2, chillerOn }) => (
+  ({ cnc, prs, cnv, chl, buf1, buf2, chillerOn, selectedAsset, onSelectAsset }) => (
     <svg
       viewBox="0 0 640 250"
       className="plant-svg"
-      role="img"
-      aria-label="CNC1, Buffer, PRS1, Buffer, CNV1, and CHL1 plant diagram"
+      role="group"
+      aria-label="Plant diagram. Select a machine to inspect its live details."
     >
       <line x1="150" y1="68" x2="185" y2="68" stroke="#64748b" strokeWidth="2" />
       <line x1="225" y1="68" x2="255" y2="68" stroke="#64748b" strokeWidth="2" />
@@ -179,7 +197,7 @@ const PlantSvgView: React.FC<PlantSvgViewProps> = React.memo(
         strokeDasharray="4 3"
       />
 
-      {renderAssetBox("CNC1", 12, 16, 138, 108, "Machining", cnc, false)}
+      {renderAssetBox("CNC1", 12, 16, 138, 108, "Machining", cnc, false, selectedAsset === "CNC1", onSelectAsset)}
 
       <g transform="translate(185, 36)">
         <rect
@@ -208,7 +226,7 @@ const PlantSvgView: React.FC<PlantSvgViewProps> = React.memo(
         </text>
       </g>
 
-      {renderAssetBox("PRS1", 255, 16, 150, 108, "Hydraulic Press", prs, true)}
+      {renderAssetBox("PRS1", 255, 16, 150, 108, "Hydraulic Press", prs, true, selectedAsset === "PRS1", onSelectAsset)}
 
       <g transform="translate(435, 36)">
         <rect
@@ -237,16 +255,30 @@ const PlantSvgView: React.FC<PlantSvgViewProps> = React.memo(
         </text>
       </g>
 
-      {renderAssetBox("CNV1", 505, 16, 124, 108, "Conveyor", cnv, false)}
+      {renderAssetBox("CNV1", 505, 16, 124, 108, "Conveyor", cnv, false, selectedAsset === "CNV1", onSelectAsset)}
 
-      <g transform="translate(245, 155)">
+      <g
+        transform="translate(245, 155)"
+        role="button"
+        tabIndex={0}
+        aria-label="Inspect CHL1, Chiller utility"
+        data-testid="plant3d-chip-CHL1"
+        className="plant-svg-asset"
+        onClick={() => onSelectAsset("CHL1")}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onSelectAsset("CHL1");
+          }
+        }}
+      >
         <rect
           width={185}
           height={78}
           rx={8}
           fill="#1e293b"
-          stroke={chillerOn ? "#38bdf8" : "#64748b"}
-          strokeWidth={1.75}
+          stroke={selectedAsset === "CHL1" ? "#38bdf8" : chillerOn ? "#38bdf8" : "#64748b"}
+          strokeWidth={selectedAsset === "CHL1" ? 3 : 1.75}
         />
         <text x={12} y={20} fill="#f8fafc" fontSize={12} fontWeight={700}>
           CHL1 — Chiller Utility
@@ -410,7 +442,7 @@ export const LeftPlantRail: React.FC<LeftPlantRailProps> = React.memo(
                   {peakShockActive && (
                     <span className="pill badge-block">
                       <StatusIcon tone="block" />
-                      Peak Shock
+                      Peak scenario
                     </span>
                   )}
                 </div>
@@ -480,6 +512,7 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
     const [viewMode, setViewMode] = useState<"2d" | "3d">(() =>
       webglAvailable ? "3d" : "2d"
     );
+    const [compareIn3D, setCompareIn3D] = useState(false);
     const [canvasCreated, setCanvasCreated] = useState(false);
     const [canvasWarmupMs, setCanvasWarmupMs] = useState<number | null>(null);
     const [chunkFailed, setChunkFailed] = useState(false);
@@ -488,33 +521,13 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
     const [selectedTarget, setSelectedTarget] =
       useState<SelectableTarget | null>(null);
     const [resetCounter, setResetCounter] = useState(0);
-    const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(
-      () =>
-        typeof window !== "undefined" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    );
     const [autoRotatePref, setAutoRotatePref] = useState<boolean>(
-      () =>
-        !(
-          typeof window !== "undefined" &&
-          window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        )
+      () => true
     );
 
     const chipButtonRefs = useRef<(HTMLButtonElement | null)[]>([]);
     const viewModeRef = useRef(viewMode);
     viewModeRef.current = viewMode;
-
-    useEffect(() => {
-      if (typeof window === "undefined") return;
-      const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-      const onChange = () => {
-        setPrefersReducedMotion(mq.matches);
-        if (mq.matches) setAutoRotatePref(false);
-      };
-      mq.addEventListener("change", onChange);
-      return () => mq.removeEventListener("change", onChange);
-    }, []);
 
     useEffect(() => {
       const onKey = (e: KeyboardEvent) => {
@@ -576,24 +589,19 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
       },
     });
 
-    const handleSelectChip = useCallback((id: AssetId) => {
+    const handleSelectAsset = useCallback((id: AssetId) => {
       setSelectedTarget((prev) =>
         prev?.kind === "asset" && prev.id === id ? null : { kind: "asset", id }
       );
     }, []);
 
-    const handleChipKeyDown = (
-      idx: number,
-      e: React.KeyboardEvent<HTMLButtonElement>
-    ) => {
-      if (e.key === "ArrowRight") {
-        e.preventDefault();
-        const next = (idx + 1) % ASSET_ORDER.length;
-        chipButtonRefs.current[next]?.focus();
-      } else if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        const prev = (idx - 1 + ASSET_ORDER.length) % ASSET_ORDER.length;
-        chipButtonRefs.current[prev]?.focus();
+    const handleChipKeyDown = (idx: number, event: React.KeyboardEvent<HTMLButtonElement>) => {
+      if (event.key === "ArrowRight") {
+        event.preventDefault();
+        chipButtonRefs.current[(idx + 1) % ASSET_ORDER.length]?.focus();
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        chipButtonRefs.current[(idx - 1 + ASSET_ORDER.length) % ASSET_ORDER.length]?.focus();
       }
     };
 
@@ -618,7 +626,9 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
       viewMode === "2d" && selectedTarget?.kind === "asset"
         ? selectedTarget.id
         : null;
-    const frame2D = selectedAsset2D ? frames[selectedAsset2D] : undefined;
+    const frame2D = selectedAsset2D
+      ? frames[selectedAsset2D]
+      : undefined;
 
     return (
       <section className="panel plant-panel" aria-label="Live plant telemetry">
@@ -626,7 +636,7 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
           <div>
             <h2>Live cell</h2>
             <p className={`muted-sm ${liveCls}`}>
-              Read-only view of the plant · Ambient{" "}
+              Live machine signals · Ambient{" "}
               {ambientC !== undefined && Number.isFinite(ambientC) ? (
                 `${formatFixedLocale(ambientC, 1)} °C`
               ) : (
@@ -651,26 +661,18 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
               <>
                 <button
                   type="button"
-                  className={`plant-link-btn ${
-                    viewMode === "3d" && autoRotatePref && !prefersReducedMotion
-                      ? "active"
-                      : ""
-                  }`}
-                  aria-pressed={
-                    viewMode === "3d" && autoRotatePref && !prefersReducedMotion
-                  }
-                  disabled={viewMode !== "3d" || prefersReducedMotion}
+                  className={`plant-link-btn ${viewMode === "3d" && autoRotatePref ? "active" : ""}`}
+                  aria-pressed={viewMode === "3d" && autoRotatePref}
+                  disabled={viewMode !== "3d"}
                   title={
-                    prefersReducedMotion
-                      ? "Auto-rotate disabled by reduced-motion preference"
-                      : viewMode !== "3d"
-                        ? "Switch to 3D view for auto-rotate"
-                        : "Toggle idle ±15° camera sweep"
+                    viewMode !== "3d"
+                      ? "Switch to 3D view for auto-rotate"
+                      : "Pause or resume the 3D camera orbit"
                   }
                   data-testid="plant3d-autorotate-btn"
                   onClick={() => setAutoRotatePref((v) => !v)}
                 >
-                  {viewMode === "3d" && autoRotatePref && !prefersReducedMotion
+                  {viewMode === "3d" && autoRotatePref
                     ? "Pause rotation"
                     : "Auto-rotate"}
                 </button>
@@ -687,6 +689,17 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
                 >
                   Reset view
                 </button>
+                {runResponse && viewMode === "3d" && (
+                  <button
+                    type="button"
+                    className={`plant-link-btn ${compareIn3D ? "active" : ""}`}
+                    aria-pressed={compareIn3D}
+                    title="Show or hide plan previews in the 3D cell"
+                    onClick={() => setCompareIn3D((value) => !value)}
+                  >
+                    Compare in 3D
+                  </button>
+                )}
               </>
             )}
 
@@ -782,6 +795,7 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
                   runResponse={runResponse}
                   progress={progress}
                   running={running}
+                  compareIn3D={compareIn3D}
                   hidden={hidden || viewMode !== "3d"}
                   onCanvasCreated={handleCanvasCreated}
                   selectedTarget={selectedTarget}
@@ -802,6 +816,8 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
                 buf1={buf1}
                 buf2={buf2}
                 chillerOn={chillerOn}
+                selectedAsset={selectedAsset2D}
+                onSelectAsset={handleSelectAsset}
               />
               {selectedAsset2D && (
                 <aside
@@ -853,12 +869,7 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
           )}
         </div>
 
-        <div className="plant-tile-footer">
-          <div
-            className="plant-chip-strip"
-            role="group"
-            aria-label="Inspect plant machine"
-          >
+        <div className="sr-only" role="group" aria-label="Inspect a plant machine">
             {ASSET_ORDER.map((id, idx) => {
               const meta = ASSET_IDENTITY[id];
               const active =
@@ -866,9 +877,7 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
               return (
                 <button
                   key={id}
-                  ref={(el) => {
-                    chipButtonRefs.current[idx] = el;
-                  }}
+                  ref={(element) => { chipButtonRefs.current[idx] = element; }}
                   type="button"
                   className={`plant-selector-chip ${active ? "active" : ""}`}
                   style={
@@ -879,8 +888,8 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
                   aria-pressed={active}
                   aria-label={`Inspect ${id} (${meta.roleText})`}
                   data-testid={`plant3d-chip-${id}`}
-                  onClick={() => handleSelectChip(id)}
-                  onKeyDown={(e) => handleChipKeyDown(idx, e)}
+                  onClick={() => handleSelectAsset(id)}
+                  onKeyDown={(event) => handleChipKeyDown(idx, event)}
                 >
                   <span
                     className="plant3d-chip-dot"
@@ -891,10 +900,6 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
                 </button>
               );
             })}
-          </div>
-          <p className="muted-sm">
-            Click a machine to see its live details. Press Esc to close.
-          </p>
         </div>
       </section>
     );

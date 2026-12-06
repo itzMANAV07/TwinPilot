@@ -7,6 +7,8 @@ import type { ComponentRef } from "react";
 import type {
   AssetId,
   GateResult,
+  BranchResult,
+  HourlyTrajectoryPoint,
   OverallTrustStatus,
   ProgressResponse,
   RunResponse,
@@ -73,6 +75,9 @@ export interface Plant3DProps {
   autoRotatePref?: boolean;
   onAutoRotateChange?: (enabled: boolean) => void;
   resetCounter?: number;
+  futurePoint?: HourlyTrajectoryPoint | null;
+  futureBranch?: BranchResult | null;
+  compareIn3D?: boolean;
 }
 
 interface Plant3DDebugStats {
@@ -545,6 +550,8 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
   activeGateResult,
   progress,
   running = false,
+  futurePoint,
+  futureBranch,
   isPaused,
   controlsRef,
   htmlPortalRef,
@@ -605,11 +612,11 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
   const chl = frames.CHL1;
 
   const tempLimitC = resolveTemperatureLimitC(activeGateResult);
-  const buf1 = prs?.queue_length ?? snapshot?.buffer_cnc_to_prs ?? 0;
-  const buf2 = cnv?.queue_length ?? snapshot?.buffer_prs_to_cnv ?? 0;
+  const buf1 = futurePoint?.buffer_cnc_to_prs ?? prs?.queue_length ?? snapshot?.buffer_cnc_to_prs ?? 0;
+  const buf2 = futurePoint?.buffer_prs_to_cnv ?? cnv?.queue_length ?? snapshot?.buffer_prs_to_cnv ?? 0;
   const chillerOn = snapshot?.chiller_on ?? true;
   const tariffTier =
-    prs?.tariff_tier || cnc?.tariff_tier || cnv?.tariff_tier || "mid";
+    futurePoint?.tariff_tier || prs?.tariff_tier || cnc?.tariff_tier || cnv?.tariff_tier || "mid";
 
   const buf1CubeCount = queueToUnitCount(
     buf1,
@@ -636,7 +643,7 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
     underRepair: snapshot?.assets.CNV1?.under_repair,
   });
   const beltSpeed = computeBeltSpeed(
-    cnv?.rpm_multiplier,
+    futureBranch?.scenario.speed_multiplier ?? cnv?.rpm_multiplier,
     hasFreshFrame && cnvOpState === "running"
   );
 
@@ -757,11 +764,12 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
         : chlRunning
           ? 0.3
           : 0.04;
+    const tariffFlow = futurePoint?.tariff_tier === "peak" ? 1.45 : 1;
     if (pipeMat1Ref.current) {
-      pipeMat1Ref.current.emissiveIntensity = pipePulse;
+      pipeMat1Ref.current.emissiveIntensity = pipePulse * tariffFlow;
     }
     if (pipeMat2Ref.current) {
-      pipeMat2Ref.current.emissiveIntensity = pipePulse;
+      pipeMat2Ref.current.emissiveIntensity = pipePulse * tariffFlow;
     }
 
     // Update InstancedMesh (Bay 1 cubes 0..19, Bay 2 cubes 20..39, CNV1 belt cubes 40..45)
@@ -866,8 +874,11 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
     </group>
   );
 
+  const cellFrames = futurePoint && frames.PRS1
+    ? { ...frames, PRS1: { ...frames.PRS1, temperature: futurePoint.prs1_temperature_c, wear_index: futurePoint.prs1_wear } }
+    : frames;
   const cellProps = {
-    frames,
+    frames: cellFrames,
     snapshotAssets: snapshot?.assets,
     chillerOn,
     hasFreshFrame,
@@ -1102,10 +1113,14 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
         const meta = ASSET_IDENTITY[id];
         const xCenter = lineLayout.centers[id];
         const frame = frames[id];
-        const tempHex = tempToColor(frame?.temperature, tempLimitC);
         const isSelected =
           selectedTarget?.kind === "asset" && selectedTarget.id === id;
 
+        const isPressPreview = id === "PRS1" && futurePoint !== null && futurePoint !== undefined;
+        const pinTemp = isPressPreview ? futurePoint.prs1_temperature_c : frame?.temperature;
+        const pinWear = isPressPreview ? futurePoint.prs1_wear : frame?.wear_index;
+        const pinLoad = frame?.rpm_multiplier;
+        const tempHex = tempToColor(pinTemp, tempLimitC);
         return (
           <Html
             key={`lbl-${id}`}
@@ -1114,17 +1129,59 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
             portal={htmlPortalRef}
             zIndexRange={[3, 0]}
           >
-            <div
+            <button
+              type="button"
               className={`plant3d-label ${isSelected ? "selected" : ""}`}
               style={{ borderColor: meta.color }}
               data-testid={`plant3d-label-${id}`}
               data-temp-color={tempHex}
+              aria-label={`Inspect ${id}: temperature ${pinTemp?.toFixed(1) ?? "unavailable"} degrees, wear ${pinWear === undefined ? "unavailable" : `${Math.round(pinWear * 100)} percent`}, load ${pinLoad === undefined ? "unavailable" : `${Math.round(pinLoad * 100)} percent`}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onSelectAsset(id);
+                onUserInteraction();
+              }}
             >
-              {id}
-            </div>
+              <strong>{id}</strong>
+              <span>{pinTemp === null || pinTemp === undefined ? "—" : `${pinTemp.toFixed(1)}°`}</span>
+              <span>{pinWear === undefined ? "—" : `${Math.round(pinWear * 100)}% wear`}</span>
+              <span>{pinLoad === undefined ? "—" : `${Math.round(pinLoad * 100)}% load`}</span>
+            </button>
           </Html>
         );
       })}
+
+      {futurePoint && (
+        <>
+          {(() => {
+            const thermalRatio = futurePoint.prs1_temperature_c / Math.max(1, tempLimitC);
+            const thermalColor = thermalRatio >= 0.9 ? "#ff6158" : thermalRatio >= 0.75 ? "#ffbd5c" : "#5de5a8";
+            return (
+          <mesh position={[lineLayout.centers.PRS1, 0.07, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
+            <ringGeometry args={[1.02, 1.18, 48]} />
+            <meshBasicMaterial
+              color={thermalColor}
+              transparent
+              opacity={0.35 + Math.min(0.5, Math.max(0, thermalRatio - 0.4))}
+              depthWrite={false}
+            />
+          </mesh>
+            );
+          })()}
+          <Html
+            position={[lineLayout.centers.PRS1, lineLayout.sizes.PRS1.height + 1.5, 0]}
+            center
+            portal={htmlPortalRef}
+            zIndexRange={[8, 1]}
+          >
+            <div className={`plant3d-future-pin ${futurePoint.cumulative_failure_risk >= 0.15 ? "blocked" : "safe"}`}>
+              <b>Hour {futurePoint.hour} · PRS1 {futurePoint.prs1_temperature_c.toFixed(1)}°C</b>
+              <span>{futureBranch?.label ?? "Plan preview"} · Risk {Math.round(futurePoint.cumulative_failure_risk * 100)}%</span>
+              {futurePoint.cumulative_failure_risk >= 0.15 && <strong>15% risk gate crossed</strong>}
+            </div>
+          </Html>
+        </>
+      )}
 
       {/* Translucent PRS1 GLB fork ghosts behind the row on a low platform */}
       {forkEntries.length > 0 && (
@@ -1270,6 +1327,7 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
     autoRotatePref: controlledAutoRotate,
     onAutoRotateChange,
     resetCounter: controlledResetCounter,
+    compareIn3D = false,
   } = props;
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -1321,17 +1379,10 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
   );
-  const [internalAutoRotate, setInternalAutoRotate] = useState<boolean>(
-    () =>
-      !(
-        typeof window !== "undefined" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      )
-  );
   const autoRotatePref =
     controlledAutoRotate !== undefined
       ? controlledAutoRotate
-      : internalAutoRotate;
+      : true;
 
   const [idleReady, setIdleReady] = useState(true);
   const [tabHidden, setTabHidden] = useState<boolean>(() =>
@@ -1366,10 +1417,6 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
     const onChange = () => {
       setPrefersReducedMotion(mq.matches);
-      if (mq.matches) {
-        setInternalAutoRotate(false);
-        onAutoRotateChange?.(false);
-      }
     };
     mq.addEventListener("change", onChange);
     return () => {
@@ -1418,7 +1465,7 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
   }, []);
 
   useEffect(() => {
-    if (!autoRotatePref || prefersReducedMotion || selectedTarget !== null) {
+    if (!autoRotatePref || selectedTarget !== null) {
       setIdleReady(false);
       if (idleTimerRef.current !== null) {
         window.clearTimeout(idleTimerRef.current);
@@ -1433,14 +1480,14 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
         idleTimerRef.current = null;
       }
     };
-  }, [autoRotatePref, prefersReducedMotion, selectedTarget]);
+  }, [autoRotatePref, selectedTarget]);
 
   const handleUserInteraction = useCallback(() => {
     setIdleReady(false);
-    if (autoRotatePref && !prefersReducedMotion && selectedTarget === null) {
+    if (autoRotatePref && selectedTarget === null) {
       scheduleIdleTimer();
     }
-  }, [autoRotatePref, prefersReducedMotion, selectedTarget, scheduleIdleTimer]);
+  }, [autoRotatePref, selectedTarget, scheduleIdleTimer]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -1506,8 +1553,10 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
         });
       }
     }
-    return out;
-  }, [running, progress, runResponse]);
+    return compareIn3D
+      ? out.filter((entry) => entry.key === "operator" || entry.key === "recommended")
+      : [];
+  }, [running, progress, runResponse, compareIn3D]);
 
   const handleSelectAsset = useCallback(
     (id: AssetId) => {
@@ -1560,11 +1609,14 @@ export const Plant3D: React.FC<Plant3DProps> = (props) => {
   }, [usingPrimitiveFallback, handleGlbFallback]);
 
   const isPaused = hidden || tabHidden || !inViewport;
-  const frameloopMode: "never" | "demand" = isPaused ? "never" : "demand";
+  const frameloopMode: "never" | "demand" | "always" = isPaused
+    ? "never"
+    : autoRotatePref && idleReady && selectedTarget === null
+      ? "always"
+      : "demand";
   const autoRotateActive =
     !isPaused &&
     autoRotatePref &&
-    !prefersReducedMotion &&
     idleReady &&
     selectedTarget === null;
 

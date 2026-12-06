@@ -53,6 +53,7 @@ def _synthetic_sim_result(
     breakdown: float,
     breakdown_ci: tuple[float, float] | None = None,
     cost_p50: float = 20000.0,
+    units_p50: float = 520.0,
 ) -> SimResult:
     ot_ci = on_time_ci or (max(0.0, on_time - 0.08), min(1.0, on_time + 0.08))
     bd_ci = breakdown_ci or (max(0.0, breakdown - 0.04), min(1.0, breakdown + 0.08))
@@ -64,7 +65,7 @@ def _synthetic_sim_result(
         n_runs=N_RUNS_FINAL,
         horizon_hours=72.0,
         kpis=SimKPIs(
-            units_completed=KPIBand(p10=500.0, p50=520.0, p90=540.0),
+            units_completed=KPIBand(p10=min(500.0, units_p50), p50=units_p50, p90=max(540.0, units_p50)),
             on_time_probability=ProbabilityKPI(
                 value=on_time, wilson_low=ot_ci[0], wilson_high=ot_ci[1]
             ),
@@ -259,6 +260,41 @@ def test_tie_band_selection_002_tied_vs_005_not_tied() -> None:
 
 
 @pytest.mark.verification
+def test_zero_deadline_probability_tie_prefers_more_units_before_energy() -> None:
+    """When every candidate misses the deadline, avoid recommending a slower energy-only plan."""
+    high_output = ScenarioSpec(
+        scenario_id="high_output",
+        decision_type="speed_change",
+        asset_id=ASSET_PRS1,
+        speed_multiplier=1.15,
+    )
+    low_output = high_output.model_copy(
+        update={"scenario_id": "low_output", "speed_multiplier": 0.9}
+    )
+    high_output_result = _synthetic_sim_result(
+        scenario_id="high_output",
+        on_time=0.0,
+        breakdown=0.08,
+        cost_p50=23000,
+        units_p50=596,
+    )
+    low_output_result = _synthetic_sim_result(
+        scenario_id="low_output",
+        on_time=0.0,
+        breakdown=0.08,
+        cost_p50=20000,
+        units_p50=540,
+    )
+    winner = select_recommended_candidate(
+        [
+            (high_output, high_output_result, evaluate_safety_gate(high_output, high_output_result)),
+            (low_output, low_output_result, evaluate_safety_gate(low_output, low_output_result)),
+        ]
+    )
+    assert winner[0].scenario_id == "high_output"
+
+
+@pytest.mark.verification
 def test_run_scenario_determinism_and_progress_callback_order() -> None:
     """Identical seeds & snapshot produce identical RunResponse; progress_cb fires Phase A then Phase B."""
     snap = make_default_snapshot()
@@ -279,8 +315,13 @@ def test_run_scenario_determinism_and_progress_callback_order() -> None:
     r1 = run_scenario(snap, op_spec, base_seed=DEFAULT_MASTER_SEED, progress_cb=cb1)
     r2 = run_scenario(snap, op_spec, base_seed=DEFAULT_MASTER_SEED, progress_cb=cb2)
 
-    assert phases_1 == ["Phase A", "Phase B"]
-    assert phases_2 == ["Phase A", "Phase B"]
+    assert phases_1[0] == "Phase A"
+    assert any(phase.startswith("Screening") for phase in phases_1)
+    assert phases_1[-1] == "Phase B"
+    assert phases_2[0] == "Phase A"
+    assert any(phase.startswith("Screening") for phase in phases_2)
+    assert phases_2[-1] == "Phase B"
+    assert done_1 == sorted(done_1)
     assert done_1[0] < done_1[1]
 
     # Check wall_time_ms is recorded on every branch, while everything else is deterministic

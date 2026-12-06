@@ -112,12 +112,12 @@ def compute_steady_state_temp_c(
 
 
 def compute_gate_steady_state_temp_c(
-    speed: float, asset_id: str = cfg.ASSET_PRS1
+    speed: float, asset_id: str = cfg.ASSET_PRS1, ambient_offset_c: float = 0.0
 ) -> float:
     """Compute deterministic steady-state gate temperature at P90 ambient and w_gate."""
     return compute_steady_state_temp_c(
         asset_id=asset_id,
-        ambient_temp_c=cfg.AMBIENT_P90_C,
+        ambient_temp_c=cfg.AMBIENT_P90_C + ambient_offset_c,
         speed=speed,
         chiller_on=True,
         wear=cfg.W_GATE,
@@ -181,3 +181,22 @@ def get_tariff_rate_per_kwh(clock_min: int) -> float:
         elif hour >= band.start_hour or hour < band.end_hour:
             return band.rate_per_kwh
     return cfg.TARIFF_BANDS[0].rate_per_kwh
+
+
+def tariff_start_offset_minutes(clock_min: int, tier_name: str) -> int:
+    """Shift the simulated tariff clock forward to the next requested tier window."""
+    current_tier = next(
+        band.name
+        for band in cfg.TARIFF_BANDS
+        if get_tariff_rate_per_kwh(clock_min) == band.rate_per_kwh
+    )
+    if current_tier == tier_name:
+        return 0
+    target_band = next(band for band in cfg.TARIFF_BANDS if band.name == tier_name)
+    day_start = (clock_min // (cfg.HOURS_PER_DAY * cfg.MINUTES_PER_HOUR)) * (
+        cfg.HOURS_PER_DAY * cfg.MINUTES_PER_HOUR
+    )
+    target_minute = day_start + target_band.start_hour * cfg.MINUTES_PER_HOUR
+    if target_minute <= clock_min:
+        target_minute += cfg.HOURS_PER_DAY * cfg.MINUTES_PER_HOUR
+    return target_minute - clock_min

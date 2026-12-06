@@ -80,7 +80,6 @@ def test_twin_state_rollover_over_6000_ticks_and_tick_5552() -> None:
     assert snap_6000.order_due_tick > snap_6000.tick
     assert snap_6000.maintenance_start_tick >= snap_6000.tick
     assert snap_6000.batch_start_tick >= snap_6000.tick
-
     res_6000 = run_scenario(
         snap_6000,
         rush_spec,
@@ -92,6 +91,23 @@ def test_twin_state_rollover_over_6000_ticks_and_tick_5552() -> None:
         budget_s=PLANNER_BUDGET_S * 4.0,
     )
     assert res_6000.recommended_plan.sim_result.kpis.units_completed.p50 > 0.0
+
+
+@pytest.mark.verification
+def test_rush_quantity_applies_to_one_order_cycle_then_resets() -> None:
+    """A one-off rush order must not silently inflate every later order cycle."""
+    plant = PlantSim(seed=PLANTSIM_SEED)
+    state = TwinState(plant=plant, warm_start=False)
+    state.set_order(
+        order_quantity=round(DEFAULT_ORDER_QTY * (1.0 + RUSH_ORDER_DELTA_PCT / PCT_SCALE)),
+        order_due_tick=1,
+        order_completed_units=0,
+    )
+    state.ingest_tick_frames(plant.step_tick())
+    snapshot = state.snapshot()
+    assert snapshot.order_quantity == DEFAULT_ORDER_QTY
+    assert snapshot.order_completed_units == 0
+    assert snapshot.order_due_tick > snapshot.tick
 
 
 @pytest.mark.verification
@@ -112,6 +128,7 @@ def test_rush_order_shock_reanchors_due_after_6000_ticks(tmp_path: Path) -> None
             runtime.twin_state.ingest_tick_frames(runtime.plant.step_tick())
         tick_now = runtime.twin_state.tick
         assert tick_now == WARM_START_TICKS + 6000
+        runtime.twin_state.set_order(order_completed_units=35)
 
         shock_resp = client.post("/shock/rush_order")
         assert shock_resp.status_code == 200
@@ -120,6 +137,7 @@ def test_rush_order_shock_reanchors_due_after_6000_ticks(tmp_path: Path) -> None
         expected_due = tick_now + round(DEFAULT_ORDER_DUE_HOURS * MINUTES_PER_HOUR)
         assert shock_payload["snapshot_summary"]["order_quantity"] == expected_qty
         assert shock_payload["snapshot_summary"]["order_due_tick"] == expected_due
+        assert runtime.twin_state.snapshot().order_completed_units == 0
 
         rush_spec = ScenarioSpec(
             scenario_id="reg_rush_api",

@@ -91,6 +91,10 @@ class ScenarioSpec(BaseModel):
         default=1.0,
         description="Production speed multiplier applied to the cell.",
     )
+    speed_duration_hours: float | None = Field(
+        default=None,
+        description="Optional duration of a temporary production speed change; then speed returns to baseline.",
+    )
     batch_offset_hours: float = Field(
         default=0.0,
         description="Deferrable batch offset from default 18:00 start in hours.",
@@ -102,6 +106,17 @@ class ScenarioSpec(BaseModel):
     horizon_hours: float = Field(
         default=DEFAULT_HORIZON_HOURS,
         description="Simulation look-ahead horizon in hours.",
+    )
+    ambient_offset_c: float | None = Field(
+        default=None,
+        ge=AMBIENT_OFFSET_MIN_C,
+        le=AMBIENT_OFFSET_MAX_C,
+        description="Optional modeled ambient temperature baseline change, in Celsius.",
+    )
+    reported_issue: Literal["unusual_sound"] | None = Field(
+        default=None,
+        max_length=80,
+        description="Short tag for an operator-reported machine symptom; not sensor-confirmed.",
     )
     source_text: str = Field(
         default="",
@@ -119,6 +134,18 @@ class ScenarioSpec(BaseModel):
     def check_speed_multiplier(cls, value: float) -> float:
         """Ensure speed_multiplier stays within validated config bounds."""
         return _validate_range(value, SPEED_MIN, SPEED_MAX, "speed_multiplier")
+
+    @field_validator("speed_duration_hours")
+    @classmethod
+    def check_speed_duration_hours(cls, value: float | None) -> float | None:
+        """Require a positive, bounded duration when a temporary speed is requested."""
+        if value is None:
+            return None
+        if value <= 0.0 or value > HORIZON_MAX_HOURS:
+            raise ValueError(
+                f"speed_duration_hours must be between 0 and {HORIZON_MAX_HOURS}, got {value}."
+            )
+        return value
 
     @field_validator("batch_offset_hours")
     @classmethod
@@ -205,6 +232,7 @@ class TwinSnapshot(BaseModel):
     drift_active: bool = False
     drift_injected_tick: int | None = Field(default=None, ge=0)
     peak_tariff_active: bool = False
+    tariff_override: Literal["off_peak", "mid", "peak"] | None = None
     sensor_fault_active: bool = False
 
 
@@ -248,6 +276,27 @@ class SimResult(BaseModel):
     wall_time_ms: float = Field(..., ge=0.0)
     consistency_passed: bool = True
     consistency_errors: list[str] = Field(default_factory=list)
+
+
+class HourlyTrajectoryPoint(BaseModel):
+    """Hourly state sample from one seeded SimPy trajectory."""
+
+    hour: int = Field(..., ge=0)
+    prs1_temperature_c: float
+    prs1_wear: float = Field(..., ge=0.0, le=1.0)
+    cumulative_units: int = Field(..., ge=0)
+    buffer_cnc_to_prs: int = Field(..., ge=0)
+    buffer_prs_to_cnv: int = Field(..., ge=0)
+    cumulative_failure_risk: float = Field(..., ge=0.0, le=1.0)
+    tariff_tier: Literal["off_peak", "mid", "peak"]
+
+
+class RiskAttribution(BaseModel):
+    """Screening-level Shapley contribution to press-failure probability."""
+
+    driver: Literal["Maintenance timing", "Production speed", "Batch timing"]
+    contribution: float = Field(..., ge=-1.0, le=1.0)
+    screening_runs: int = Field(..., ge=1)
 
 
 class GateRuleCheck(BaseModel):
@@ -355,6 +404,8 @@ class BranchResult(BaseModel):
     trust_result: TrustResult
     is_recommended: bool = False
     is_in_envelope: bool = True
+    hourly_trajectory: list[HourlyTrajectoryPoint] = Field(default_factory=list)
+    risk_attributions: list[RiskAttribution] = Field(default_factory=list)
 
 
 class RunResponse(BaseModel):
@@ -362,6 +413,19 @@ class RunResponse(BaseModel):
 
     scenario_id: str = Field(..., min_length=1)
     snapshot_tick: int = Field(..., ge=0)
+    request_supported: bool = True
+    request_message: str = Field(default="", max_length=500)
+    operator_guidance: str = Field(default="", max_length=500)
+    order_target_units: int | None = Field(
+        default=None,
+        ge=0,
+        description="Order units the branch plans must complete before the active deadline.",
+    )
+    order_hours_available: float | None = Field(
+        default=None,
+        ge=0.0,
+        description="Hours remaining until the active order deadline at comparison start.",
+    )
     baseline: BranchResult
     operator_plan: BranchResult
     recommended_plan: BranchResult
@@ -435,6 +499,8 @@ class CompileResponse(BaseModel):
     scenario: ScenarioSpec | None = None
     compile_path: CompilePath
     valid: bool
+    request_supported: bool = True
+    operator_guidance: str = Field(default="", max_length=500)
     clamped: bool = False
     clamp_notes: list[str] = Field(default_factory=list)
     gate_precheck: GateResult | None = None
@@ -447,6 +513,9 @@ class RunRequest(BaseModel):
     scenario: ScenarioSpec
     use_surrogate: bool = False
     n_runs: int | None = Field(default=None, ge=1)
+    request_supported: bool = True
+    request_message: str = Field(default="", max_length=500)
+    operator_guidance: str = Field(default="", max_length=500)
 
 
 class ResidualPoint(BaseModel):

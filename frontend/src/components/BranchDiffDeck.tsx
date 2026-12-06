@@ -1,7 +1,9 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   CartesianGrid,
   ResponsiveContainer,
+  ReferenceArea,
+  ReferenceLine,
   Scatter,
   ScatterChart,
   Tooltip,
@@ -11,6 +13,7 @@ import {
 } from "recharts";
 import type {
   BranchResult,
+  CompileResponse,
   ProgressResponse,
   RunResponse,
 } from "../types/api";
@@ -20,8 +23,8 @@ import {
   formatWholePct,
   type FriendlyErrorInfo,
 } from "../utils/format";
-import { planDisplayName, scenarioChangeLabels } from "../utils/planPresentation";
-import { CardSkeleton, ErrorCard, SpreadRangeBar } from "./FeedbackUi";
+import { allPlansMissDeadlineGoal, planDisplayName, scenarioChangeLabels } from "../utils/planPresentation";
+import { ErrorCard, SpreadRangeBar } from "./FeedbackUi";
 import { FadeContent } from "./FadeContent";
 import { StatusIcon } from "./StatusBadge";
 import { statusToTone } from "./statusUtils";
@@ -30,6 +33,7 @@ interface BranchDiffDeckProps {
   expanded: boolean;
   onExpand: () => void;
   runResponse: RunResponse | null;
+  compileResult: CompileResponse | null;
   progress: ProgressResponse | null;
   running: boolean;
   cancelNotice: string | null;
@@ -46,131 +50,81 @@ function gatePillClass(status: string): string {
   return "badge-block";
 }
 
+const DELIVERY_GOAL = 0.7;
+
 function gateVerdictWord(status: string): string {
   if (status === "green") return "Safe";
   if (status === "amber") return "Caution";
   return "High risk";
 }
 
-function buildRecommendationNote(runResponse: RunResponse): string {
+function explainBlockingRules(branch: BranchResult): string[] {
+  const gate = branch.gate_result;
+  const failedRules = (gate?.rules_checked ?? [])
+    .filter((rule) => rule.blocking && !rule.passed)
+    .map((rule) => {
+      if (rule.rule_id === "prs1_steady_state_temp" && rule.value !== null && rule.threshold !== null) {
+        return `At this speed, modeled press temperature reaches ${rule.value.toFixed(1)}°C, above the ${rule.threshold.toFixed(0)}°C limit.`;
+      }
+      if (rule.rule_id === "breakdown_risk" && rule.value !== null && rule.threshold !== null) {
+        return `Press-failure risk is ${Math.round(rule.value * 100)}%, above the ${Math.round(rule.threshold * 100)}% limit.`;
+      }
+      if (rule.rule_id === "reported_symptom_precaution") {
+        return "A reported machine sound requires reduced speed and earlier maintenance before this plan can be approved.";
+      }
+      if (rule.rule_id === "speed_in_range") {
+        return "The requested speed is outside the validated range.";
+      }
+      return rule.message || rule.description;
+    });
+
+  if (failedRules.length > 0) return failedRules;
+
+  // Keep the reason visible with older or reduced backend responses that only
+  // include the gate's human-readable violations, not its per-rule details.
+  const violationReasons = (gate?.violations ?? []).map((violation) => {
+    const temperature = violation.match(/temp=([\d.]+)\s*C\s*>\s*([\d.]+)\s*C/i);
+    if (violation.startsWith("prs1_steady_state_temp") && temperature) {
+      return `At this speed, modeled press temperature reaches ${Number(temperature[1]).toFixed(1)}°C, above the ${Number(temperature[2]).toFixed(0)}°C limit.`;
+    }
+
+    const breakdown = violation.match(/breakdown_prob=([\d.]+)\s*>\s*([\d.]+)/i);
+    if (violation.startsWith("breakdown_risk") && breakdown) {
+      return `Press-failure risk is ${Math.round(Number(breakdown[1]) * 100)}%, above the ${Math.round(Number(breakdown[2]) * 100)}% limit.`;
+    }
+
+    if (violation.startsWith("reported_symptom_precaution")) {
+      return "A reported machine sound requires reduced speed and earlier maintenance before this plan can be approved.";
+    }
+    if (violation.startsWith("speed_in_range")) {
+      return "The requested speed is outside the validated range.";
+    }
+    return violation.replace(/^[^:]+:\s*(?:BLOCK:\s*)?/, "");
+  });
+
+  if (violationReasons.length > 0) return violationReasons;
+  return gate?.passed === false ? ["A required safety check failed. Review the plan before approving it."] : [];
+}
+
+function buildRecommendationNote(
+  runResponse: RunResponse,
+  unsupportedMessage?: string,
+  operatorGuidance?: string
+): string {
+  if (unsupportedMessage) {
+    return "This request could not be simulated. Current settings are shown for reference.";
+  }
+  if (operatorGuidance) {
+    return `${operatorGuidance} The comparison shows schedule outcomes; it cannot diagnose machine sounds.`;
+  }
   if (runResponse.partial || runResponse.budget_exceeded) {
-    const current = runResponse.baseline;
-    const userPlan = runResponse.operator_plan;
-    const currentKpis = current.sim_result.kpis;
-    const userKpis = userPlan.sim_result.kpis;
-    const settingsMatch =
-      current.scenario.shift_hours === userPlan.scenario.shift_hours &&
-      current.scenario.speed_multiplier === userPlan.scenario.speed_multiplier &&
-      current.scenario.batch_offset_hours === userPlan.scenario.batch_offset_hours &&
-      current.scenario.order_quantity_delta_pct === userPlan.scenario.order_quantity_delta_pct;
-    const sameResults =
-      runResponse.deltas.operator_vs_baseline.on_time_probability_delta === 0 &&
-      runResponse.deltas.operator_vs_baseline.breakdown_probability_delta === 0 &&
-      runResponse.deltas.operator_vs_baseline.energy_cost_p50_delta === 0;
-
-    const countOnTime = (value: number, total: number) =>
-      `${Math.round(value * total)} of ${total}`;
-    const onTimeSummary = sameResults
-      ? `${countOnTime(currentKpis.on_time_probability.value, current.sim_result.n_runs)} simulated runs met the deadline for both plans.`
-      : `On-time results: current ${countOnTime(currentKpis.on_time_probability.value, current.sim_result.n_runs)}; your change ${countOnTime(userKpis.on_time_probability.value, userPlan.sim_result.n_runs)} simulated runs.`;
-
-    const breakdownRule = userPlan.gate_result.rules_checked.find(
-      (rule) => rule.rule_id === "breakdown_risk"
-    );
-    const failurePct = Math.round(userKpis.breakdown_probability.value * 100);
-    const failureLimitPct = Math.round((breakdownRule?.threshold ?? 0.15) * 100);
-    const blockedSummary = !userPlan.gate_result.passed
-      ? `${settingsMatch && !current.gate_result.passed ? "Both plans are" : "Your change is"} blocked because press-failure risk is ${failurePct}%, above the ${failureLimitPct}% safety limit.`
-      : "Your change passes the safety checks.";
-    const orderIncrease = userPlan.scenario.order_quantity_delta_pct;
-    const sharedOrderNote =
-      settingsMatch && orderIncrease > 0
-        ? `The +${formatGroupedInt(orderIncrease)}% rush order applies to both plans, so their results match.`
-        : sameResults
-          ? "The current plan and your change have the same results so far."
-          : "";
-
-    return [
-      "The planner hit its time limit before it finished checking every option, so this comparison is preliminary.",
-      sharedOrderNote,
-      onTimeSummary,
-      blockedSummary,
-    ].filter(Boolean).join(" ");
+    return "Early results. The recommendation may change while more options are checked.";
   }
-
-  const op = runResponse.operator_plan;
-  const rec = runResponse.recommended_plan;
-  const headlinePlans = [runResponse.baseline, op, rec];
-  const allMissDeadline = headlinePlans.every(
-    (branch) => branch.sim_result.kpis.on_time_probability.value === 0
-  );
-  const deadlineContext = allMissDeadline
-    ? `None of the ${runResponse.baseline.sim_result.n_runs} simulated runs met the order deadline.`
-    : "";
-  const blockedPlans = headlinePlans.filter((branch) => !branch.gate_result.passed);
-  const failedBreakdownRules = blockedPlans.map((branch) =>
-    branch.gate_result.rules_checked.find((rule) => rule.rule_id === "breakdown_risk")
-  );
-  const allBlockedByBreakdown =
-    blockedPlans.length > 0 &&
-    failedBreakdownRules.every((rule) => rule && !rule.passed);
-  const breakdownValues = failedBreakdownRules.flatMap((rule) =>
-    rule && rule.value !== null ? [Math.round(rule.value * 100)] : []
-  );
-  const breakdownLimit = failedBreakdownRules[0]?.threshold;
-  const safetyContext =
-    allBlockedByBreakdown && breakdownValues.length > 0 && breakdownLimit !== null && breakdownLimit !== undefined
-      ? `Blocked: press-failure risk is ${Math.min(...breakdownValues)}%–${Math.max(...breakdownValues)}%, above the ${Math.round(breakdownLimit * 100)}% safety limit.`
-      : "";
-  const outcomeContext = [deadlineContext, safetyContext].filter(Boolean).join(" ");
-  if (rec.branch_id === op.branch_id) {
-    return rec.gate_result.passed
-      ? `Your change is also the recommended plan and passes the checks. ${outcomeContext}`.trim()
-      : `Your change is recommended, but still needs review. ${outcomeContext}`.trim();
-  }
-
-  const describeChange = (delta: typeof runResponse.deltas.recommended_vs_operator) => {
-    const reasons: string[] = [];
-    const onTimePoints = Math.round(delta.on_time_probability_delta * 100);
-    if (onTimePoints > 0) reasons.push(`deadline chance +${onTimePoints} points`);
-    else if (onTimePoints < 0) reasons.push(`deadline chance −${Math.abs(onTimePoints)} points`);
-    else if (delta.on_time_probability_delta === 0) reasons.push("deadline chance unchanged");
-    const failurePoints = Math.round(delta.breakdown_probability_delta * 100);
-    if (failurePoints > 0) reasons.push(`press-failure risk +${failurePoints} points`);
-    else if (failurePoints < 0) reasons.push(`press-failure risk −${Math.abs(failurePoints)} points`);
-    else if (delta.breakdown_probability_delta === 0) reasons.push("press-failure risk unchanged");
-    const costDelta = Math.round(delta.energy_cost_p50_delta);
-    if (costDelta > 0) reasons.push(`energy cost +${formatGroupedInt(costDelta)} demo units`);
-    else if (costDelta < 0) reasons.push(`energy cost −${formatGroupedInt(Math.abs(costDelta))} demo units`);
-    if (reasons.length === 0) return "similar results";
-    return reasons.join("; ");
-  };
-  const operatorComparison = describeChange(runResponse.deltas.recommended_vs_operator);
-  const currentComparison = describeChange(runResponse.deltas.recommended_vs_baseline);
-  const currentMatchesYourChange =
-    runResponse.deltas.operator_vs_baseline.on_time_probability_delta === 0 &&
-    runResponse.deltas.operator_vs_baseline.breakdown_probability_delta === 0 &&
-    runResponse.deltas.operator_vs_baseline.energy_cost_p50_delta === 0;
-  const anyPassingPlan = runResponse.branches.some((branch) => branch.gate_result.passed);
-  const gateText = rec.gate_result.passed
-    ? op.gate_result.passed
-      ? "Both plans pass checks."
-      : "The recommended plan passes checks; your change needs review."
-    : anyPassingPlan
-      ? "This option does not pass safety checks; review the option marked as passing."
-      : "None of these options pass safety checks yet; adjust the change before choosing.";
-  if (currentMatchesYourChange) {
-    const optionName = rec.gate_result.passed ? "recommended plan" : "lowest-cost option";
-    const orderIncrease = op.scenario.order_quantity_delta_pct;
-    const sharedScenario =
-      orderIncrease > 0 &&
-      runResponse.baseline.scenario.order_quantity_delta_pct === orderIncrease
-        ? `The +${formatGroupedInt(orderIncrease)}% rush order applies to both plans, so their results match.`
-        : "The current plan and your change have the same results.";
-    return `${sharedScenario} The ${optionName}: ${operatorComparison}. ${gateText} ${outcomeContext}`.trim();
-  }
-  const optionName = rec.gate_result.passed ? "The recommended plan" : "The lowest-cost option";
-  return `${optionName} vs your change: ${operatorComparison}. Vs the current plan: ${currentComparison}. ${gateText} ${outcomeContext}`.trim();
+  const delta = runResponse.deltas.recommended_vs_operator;
+  const describe = (value: number, unit: string) =>
+    `${value > 0 ? "+" : value < 0 ? "−" : ""}${Math.abs(value)}${unit}`;
+  const energy = Math.round(delta.energy_cost_p50_delta);
+  return `Vs your change: deadline ${describe(Math.round(delta.on_time_probability_delta * 100), " pts")} · press risk ${describe(Math.round(delta.breakdown_probability_delta * 100), " pts")} · energy ${energy > 0 ? "+" : energy < 0 ? "−" : ""}${formatGroupedInt(Math.abs(energy))} units.`;
 }
 
 interface ScatterPoint {
@@ -187,6 +141,7 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
     expanded,
     onExpand,
     runResponse,
+    compileResult,
     progress,
     running,
     cancelNotice,
@@ -197,22 +152,39 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
     onSelectBranch,
   }) => {
     const [detailsOpen, setDetailsOpen] = useState(false);
+    const [runElapsedSeconds, setRunElapsedSeconds] = useState(0);
+
+    useEffect(() => {
+      if (!running) {
+        setRunElapsedSeconds(0);
+        return;
+      }
+      const startedAt = Date.now();
+      const timer = window.setInterval(() => setRunElapsedSeconds((Date.now() - startedAt) / 1000), 100);
+      return () => window.clearInterval(timer);
+    }, [running]);
+
+    const requestNotSupported = Boolean(runResponse && !runResponse.request_supported);
+    const sameCurrentAndUserSchedule = Boolean(runResponse &&
+      runResponse.baseline.scenario.shift_hours === runResponse.operator_plan.scenario.shift_hours &&
+      runResponse.baseline.scenario.speed_multiplier === runResponse.operator_plan.scenario.speed_multiplier &&
+      runResponse.baseline.scenario.batch_offset_hours === runResponse.operator_plan.scenario.batch_offset_hours);
 
     const headlineBranches: BranchResult[] = runResponse
-      ? [
-          runResponse.baseline,
-          runResponse.operator_plan,
-          runResponse.recommended_plan,
-        ]
+      ? requestNotSupported
+        ? [runResponse.baseline]
+        : [
+            runResponse.baseline,
+            runResponse.operator_plan,
+            runResponse.recommended_plan,
+          ]
       : (progress?.partial_branches ?? []);
 
     const progressPct =
       progress && progress.runs_total > 0
         ? Math.min(100, Math.round((progress.runs_done / progress.runs_total) * 100))
         : 0;
-    const progressTitle = progress?.phase.toLowerCase().includes("b")
-      ? "Comparing safer options"
-      : "Checking your plan";
+    const progressTitle = progress?.phase ?? "Starting comparison";
 
     const selectedBranch =
       headlineBranches.find((b) => b.branch_id === selectedBranchId) ??
@@ -222,7 +194,7 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
 
     const stepSummary =
       runResponse && selectedBranch
-        ? `Selected: ${planDisplayName(selectedBranch, Boolean(runResponse?.partial))} · ${formatWholePct(selectedBranch.sim_result.kpis.on_time_probability.value)} on time`
+        ? `Selected: ${planDisplayName(selectedBranch, Boolean(runResponse?.partial))} · median ${formatGroupedInt(Math.round(selectedBranch.sim_result.kpis.units_completed.p50))} units · ${formatWholePct(selectedBranch.sim_result.kpis.on_time_probability.value)} full-order chance`
         : running
           ? `Comparing plans (${progressPct}%)`
           : "Choose a change above to compare plans";
@@ -232,6 +204,7 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
 
     if (runResponse) {
       for (const br of runResponse.branches) {
+        if (requestNotSupported && br.branch_id === "operator") continue;
         const pt: ScatterPoint = {
           name: planDisplayName(br, Boolean(runResponse.partial)),
           branchId: br.branch_id,
@@ -250,6 +223,41 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
       }
     }
 
+    const safePareto = scatterPass.filter((point) =>
+      !scatterPass.some((other) => other.branchId !== point.branchId &&
+        other.cost <= point.cost && other.onTimePct >= point.onTimePct &&
+        (other.cost < point.cost || other.onTimePct > point.onTimePct))
+    ).sort((a, b) => a.cost - b.cost);
+    const counterfactual = runResponse?.counterfactual;
+    const counterfactualBranch = counterfactual?.scenario
+      ? runResponse?.branches.find((branch) =>
+          Math.abs(branch.scenario.shift_hours - counterfactual.scenario!.shift_hours) < 1e-6 &&
+          Math.abs(branch.scenario.speed_multiplier - counterfactual.scenario!.speed_multiplier) < 1e-6 &&
+          Math.abs(branch.scenario.batch_offset_hours - counterfactual.scenario!.batch_offset_hours) < 1e-6 &&
+          Math.abs(branch.scenario.order_quantity_delta_pct - counterfactual.scenario!.order_quantity_delta_pct) < 1e-6
+        ) ?? null
+      : null;
+    const counterfactualLevers = counterfactual?.scenario && runResponse
+      ? [
+          counterfactual.scenario.shift_hours === runResponse.operator_plan.scenario.shift_hours
+            ? "Keep scheduled maintenance"
+            : `Maintenance ${counterfactual.scenario.shift_hours > runResponse.operator_plan.scenario.shift_hours ? "+" : "−"}${Math.abs(counterfactual.scenario.shift_hours - runResponse.operator_plan.scenario.shift_hours)}h`,
+          ...(counterfactual.scenario.speed_multiplier !== runResponse.operator_plan.scenario.speed_multiplier
+            ? [`Speed ${Math.round((counterfactual.scenario.speed_multiplier - runResponse.operator_plan.scenario.speed_multiplier) * 100) > 0 ? "+" : "−"}${Math.abs(Math.round((counterfactual.scenario.speed_multiplier - runResponse.operator_plan.scenario.speed_multiplier) * 100))}%`]
+            : []),
+          ...(counterfactual.scenario.batch_offset_hours !== runResponse.operator_plan.scenario.batch_offset_hours
+            ? [`Batch ${counterfactual.scenario.batch_offset_hours > runResponse.operator_plan.scenario.batch_offset_hours ? "+" : "−"}${Math.abs(counterfactual.scenario.batch_offset_hours - runResponse.operator_plan.scenario.batch_offset_hours)}h`]
+            : []),
+        ]
+      : [];
+
+    const selectScatterPoint = (payload: unknown) => {
+      if (!payload || typeof payload !== "object") return;
+      const candidate = payload as Partial<ScatterPoint> & { payload?: Partial<ScatterPoint> };
+      const point = candidate.branchId ? candidate : candidate.payload;
+      if (point?.branchId) onSelectBranch(point.branchId);
+    };
+
     return (
       <section
         className={`panel step-card diff-deck-panel ${
@@ -264,17 +272,6 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
           onClick={onExpand}
         >
           <span className="step-title-group">
-            <span
-              className={`step-badge ${
-                runResponse && !expanded
-                  ? "step-badge-done"
-                  : expanded
-                    ? "step-badge-active"
-                    : "step-badge-pending"
-              }`}
-            >
-              {runResponse && !expanded ? "✓" : "2"}
-            </span>
             <span className="step-heading">Compare</span>
           </span>
           {!expanded && <span className="step-summary">{stepSummary}</span>}
@@ -303,7 +300,7 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                       : "Preparing your comparison"}
                   </strong>
                   <span className="progress-meta-right">
-                    <span>{progressPct}% complete</span>
+                    <code className="compute-progress-readout">{progressTitle} · {formatGroupedInt(progress?.runs_done ?? 0)} / {formatGroupedInt(progress?.runs_total ?? 0)} SimPy runs · {runElapsedSeconds.toFixed(1)}s</code>
                     <button
                       type="button"
                       className="btn-secondary btn-xs"
@@ -335,26 +332,21 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
             )}
 
             {running && headlineBranches.length === 0 && (
-              <CardSkeleton lines={3} label="Comparing plan options" />
+              <div className="active-run-status" role="status"><span className="compute-pulse" />Preparing baseline and your plan… <code>{runElapsedSeconds.toFixed(1)}s</code></div>
             )}
 
             {!runResponse && !running && headlineBranches.length === 0 && !cancelNotice && (
-              <p className="muted-sm">
-                Choose an example above to compare the current plan, your change, and the recommended plan.
-              </p>
+              <div className="compare-empty-state">
+                <strong>Live cell ready</strong><p>Choose a scenario above to see how the current, changed and suggested plans compare.</p>
+              </div>
             )}
 
             {runResponse &&
+              runResponse.offline_cached &&
               runResponse.degradation_applied.includes("cached_golden_result") && (
-                <div className="error-card" role="status">
-                  <div className="error-card-body">
-                    <StatusIcon tone="warn" size={16} />
-                    <div className="error-card-copy">
-                      <p className="error-card-message">
-                        <strong>Saved example results.</strong> This result was not calculated for the current plant state.
-                      </p>
-                    </div>
-                  </div>
+                <div className="saved-example-note" role="status">
+                  <StatusIcon tone="neutral" size={15} />
+                  <span><strong>Offline fallback</strong> · A saved example is shown because the live comparison could not complete.</span>
                 </div>
               )}
 
@@ -377,94 +369,216 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
               <FadeContent key={runResponse?.scenario_id ?? "plan-progress"} className="plan-review-reveal">
               <section className="plan-review" aria-label="Plan review">
                 <div className="plan-review-heading">
-                  <h3>What each plan means</h3>
-                  <p>Compare the changes, delivery chance, and press-failure risk.</p>
+                  <h3>Compare the plans</h3>
+                  <p>Same order, three plans. Compare deadline, press risk and energy at a glance.</p>
+                  {runResponse && runResponse.operator_plan.scenario.order_quantity_delta_pct !== 0 && (
+                    <span className="shared-demand-note">
+                      Order +{Math.round(runResponse.operator_plan.scenario.order_quantity_delta_pct)}% applies to all plans. {sameCurrentAndUserSchedule ? "Current and Your change match because the machine schedule did not change." : `${runResponse.order_target_units === null ? "Same order" : `${formatGroupedInt(runResponse.order_target_units)} units due`} for each plan.`}
+                    </span>
+                  )}
                 </div>
+                {runResponse && (
+                  <div className={`decision-takeaway ${runResponse.partial || !runResponse.recommended_plan.gate_result.passed ? "needs-review" : "is-clear"}`} role="status">
+                    <strong>{requestNotSupported ? "No plan simulated" : `${planDisplayName(runResponse.recommended_plan, Boolean(runResponse.partial))}${runResponse.recommended_plan.gate_result.passed ? " · Safety checks pass" : " · Safety review needed"}`}</strong>
+                    <span>{buildRecommendationNote(
+                      runResponse,
+                      requestNotSupported ? runResponse.request_message || compileResult?.message : undefined,
+                      !requestNotSupported ? runResponse.operator_guidance || compileResult?.operator_guidance : undefined
+                    )}</span>
+                  </div>
+                )}
+                {runResponse && !requestNotSupported && !runResponse.offline_cached && !runResponse.partial && runResponse.order_target_units !== null && (() => {
+                  const allPlansMissGoal = allPlansMissDeadlineGoal(
+                    headlineBranches.map((branch) => branch.sim_result.kpis.on_time_probability.value)
+                  );
+                  const bestShown = [...headlineBranches].sort((a, b) => b.sim_result.kpis.units_completed.p50 - a.sim_result.kpis.units_completed.p50)[0];
+                  if (!bestShown || !allPlansMissGoal) return null;
+                  return (
+                    <p className="demand-feasibility-note">
+                      <strong>No plan reaches the 70% deadline goal.</strong> The best plan is expected to deliver {formatGroupedInt(Math.round(bestShown.sim_result.kpis.units_completed.p50))} of {formatGroupedInt(runResponse.order_target_units)} units by the deadline. Try a smaller order or allow more time. Extra shifts or machines must be added to the model first.
+                    </p>
+                  );
+                })()}
+                {runResponse && runResponse.explanation.length > 0 && (
+                  <>
+                    <div className="ai-insight-teaser">
+                      <strong>{runResponse.explanation_source === "llm" ? "AI insight" : "Planner insight"}</strong>
+                      <span>{runResponse.explanation.at(-1)?.replace(/^-\s*[^:]+:\s*/, "")}</span>
+                    </div>
+                    <details className="ai-insight-details">
+                    <summary>Read the full explanation<span>{runResponse.explanation_source === "llm" ? "LLM" : "number-checked"}</span></summary>
+                    <div className="ai-insight-copy">
+                      {runResponse.explanation.slice(-2).map((line, index) => (
+                        <p key={`${runResponse.scenario_id}-insight-${index}`}>{line.replace(/^-\s*[^:]+:\s*/, "")}</p>
+                      ))}
+                    </div>
+                    </details>
+                  </>
+                )}
                 <div className="plan-review-list">
                 {headlineBranches.map((branch) => {
                   const k = branch.sim_result.kpis;
                   const isSelected = branch.branch_id === selectedBranchId;
                   const isPreliminary = Boolean(runResponse?.partial && branch.is_recommended);
                   const cardTitle = planDisplayName(branch, isPreliminary);
-                  const gateWord = gateVerdictWord(branch.gate_result.status);
                   const onTimePercent = Math.round(k.on_time_probability.value * 100);
                   const failurePercent = Math.round(k.breakdown_probability.value * 100);
-                  const changeLabels = scenarioChangeLabels(branch.scenario);
+                  const baselineKpis = runResponse?.baseline.sim_result.kpis;
+                  const onTimeDelta = baselineKpis
+                    ? Math.round((k.on_time_probability.value - baselineKpis.on_time_probability.value) * 100)
+                    : 0;
+                  const failureDelta = baselineKpis
+                    ? Math.round((k.breakdown_probability.value - baselineKpis.breakdown_probability.value) * 100)
+                    : 0;
+                  const energyDelta = baselineKpis
+                    ? Math.round(k.energy_cost.p50 - baselineKpis.energy_cost.p50)
+                    : 0;
+                  const failureGate = branch.gate_result.rules_checked.find(
+                    (rule) => rule.rule_id === "breakdown_risk"
+                  );
+                  const failureGatePct = Math.max(0, Math.min(100, (failureGate?.threshold ?? 0.15) * 100));
+                  const blockingReasons = explainBlockingRules(branch);
+                  const onTimeTone = onTimePercent >= 90
+                    ? "good"
+                    : onTimePercent >= 70
+                      ? "caution"
+                      : "bad";
+                  const riskTone = !branch.gate_result.passed && failureGate && !failureGate.passed
+                    ? "bad"
+                    : failurePercent >= failureGatePct * 0.8
+                      ? "caution"
+                      : "good";
+                  const sharedOrderContext = Boolean(
+                    runResponse &&
+                    branch.scenario.order_quantity_delta_pct ===
+                    runResponse.baseline.scenario.order_quantity_delta_pct
+                  );
+                  const targetUnits = runResponse?.order_target_units ?? null;
+                  const medianUnits = Math.max(0, Math.round(k.units_completed.p50));
+                  const changeLabels = scenarioChangeLabels(
+                    sharedOrderContext
+                      ? { ...branch.scenario, order_quantity_delta_pct: 0 }
+                      : branch.scenario
+                  );
+                  const meetsDeadlineGoal = k.on_time_probability.value >= DELIVERY_GOAL;
+                  const planStatus = requestNotSupported
+                    ? "Reference only"
+                    : !branch.gate_result.passed
+                      ? "Safety blocked"
+                      : branch.branch_id === "operator" && sameCurrentAndUserSchedule
+                        ? "Same schedule as current"
+                      : branch.is_recommended
+                        ? meetsDeadlineGoal ? "Suggested" : "Best available"
+                        : branch.branch_id === "baseline" ? "Current plan" : "Your change";
+
+                  if (branch.branch_id === "operator" && sameCurrentAndUserSchedule) {
+                    return (
+                      <article className="same-plan-row" key={branch.branch_id}>
+                        <div className="plan-row-header">
+                          <div className="plan-review-name">
+                            <strong>Your change</strong>
+                            <span>No speed, maintenance or batch change</span>
+                          </div>
+                          <span className="plan-state-tag">Same as current</span>
+                          {branch.gate_result.passed && (
+                            <button
+                              type="button"
+                              className={isSelected ? "btn-primary btn-xs" : "btn-secondary btn-xs"}
+                              aria-label={`${isSelected ? "Selected" : "Choose"} your unchanged plan`}
+                              onClick={() => onSelectBranch(branch.branch_id)}
+                            >
+                              {isSelected ? "Selected" : "Choose"}
+                            </button>
+                          )}
+                        </div>
+                        <p>
+                          {runResponse?.operator_plan.scenario.order_quantity_delta_pct
+                            ? `The +${Math.round(runResponse.operator_plan.scenario.order_quantity_delta_pct)}% order changes demand for every plan, not the machine schedule. The results match Current plan.`
+                            : "No machine setting changed, so the results match Current plan."}
+                        </p>
+                      </article>
+                    );
+                  }
 
                   return (
+                    <React.Fragment key={branch.branch_id}>
                     <article
-                      key={branch.branch_id}
                       className={`plan-review-row ${isSelected ? "selected" : ""}`}
-                      data-status={branch.gate_result.status}
+                      data-status={!branch.gate_result.passed ? "block" : branch.is_recommended ? "recommended" : "safe"}
                     >
-                      <div className="plan-review-name">
-                        <div className="plan-review-titleline">
+                      <div className="plan-row-header">
+                        <div className="plan-review-name">
                           <strong>{cardTitle}</strong>
+                          <span>{changeLabels.join(" · ")}</span>
                         </div>
-                        <span>{changeLabels.join(" · ")}</span>
-                      </div>
-
-                      <div className="plan-review-metrics">
-                        <div className="plan-review-metric">
-                          <div><span>Chance to meet deadline</span><strong>{onTimePercent}%</strong></div>
-                          <div
-                            className="plan-review-track delivery"
-                            role="img"
-                            aria-label={`${onTimePercent}% chance to meet deadline`}
+                        <span className={`plan-state-tag ${requestNotSupported || !branch.gate_result.passed ? "blocked" : branch.is_recommended ? "suggested" : ""}`}>{planStatus}</span>
+                        {!requestNotSupported && branch.gate_result.passed && (
+                          <button
+                            type="button"
+                            className={isSelected ? "btn-primary btn-xs" : "btn-secondary btn-xs"}
+                            aria-label={`${isSelected ? "Selected" : "Choose"} ${cardTitle}`}
+                            onClick={() => onSelectBranch(branch.branch_id)}
                           >
-                            <span style={{ width: `${Math.max(0, Math.min(100, onTimePercent))}%` }} />
+                            {isSelected ? "Selected" : "Choose"}
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="plan-review-metrics simple-plan-metrics">
+                        <div className={`simple-plan-metric deadline ${onTimeTone}`}>
+                          <div><span>Meet deadline</span><strong>{onTimePercent}%</strong></div>
+                          <div className="simple-meter" role="img" aria-label={`${onTimePercent}% chance of meeting the deadline; target ${Math.round(DELIVERY_GOAL * 100)}%`}>
+                            <i className="deadline-target" aria-hidden="true" />
+                            <span style={{ width: `${onTimePercent}%` }} />
                           </div>
+                          <small>{onTimeDelta > 0 ? `+${onTimeDelta} points vs current` : onTimeDelta < 0 ? `${onTimeDelta} points vs current` : branch.branch_id === "baseline" ? "Starting point" : "Same as current"}</small>
                         </div>
-                        <div className="plan-review-metric">
-                          <div><span>Press failure</span><strong>{failurePercent}%</strong></div>
-                          <div
-                            className="plan-review-track risk"
-                            role="img"
-                            aria-label={`${failurePercent}% press failure risk`}
-                          >
-                            <span style={{ width: `${Math.max(0, Math.min(100, failurePercent))}%` }} />
+                        <div className={`simple-plan-metric press-risk ${riskTone}`}>
+                          <div><span>Press risk</span><strong>{failurePercent}%</strong></div>
+                          <div className="simple-meter" role="img" aria-label={`${failurePercent}% press failure risk; limit ${Math.round(failureGatePct)}%`}>
+                            <i className="risk-target" style={{ left: `${failureGatePct}%` }} aria-hidden="true" />
+                            <span style={{ width: `${failurePercent}%` }} />
                           </div>
+                          <small>{Math.round(failureGatePct)}% limit{branch.branch_id === "baseline" ? "" : ` · ${failureDelta > 0 ? "+" : failureDelta < 0 ? "−" : ""}${Math.abs(failureDelta)} pts vs current`}</small>
+                        </div>
+                        <div className="simple-plan-metric energy-cost">
+                          <div><span>Energy cost</span><strong>{formatGroupedInt(k.energy_cost.p50)}</strong></div>
+                          <small>{branch.branch_id === "baseline" ? "Current cost" : `${energyDelta > 0 ? "+" : energyDelta < 0 ? "−" : ""}${formatGroupedInt(Math.abs(energyDelta))} vs current`} · demo units</small>
                         </div>
                       </div>
 
-                      <div className="plan-review-cost" title="Simulated cost, in demo units">
-                        <span>Energy cost</span>
-                        <strong>{formatGroupedInt(k.energy_cost.p50)}</strong>
-                        <small>demo units</small>
-                      </div>
+                      {blockingReasons.length > 0 && (
+                        <p className="plan-block-reason">
+                          <strong>Why blocked:</strong> {blockingReasons.join(" ")}
+                        </p>
+                      )}
 
-                      <div className={`plan-review-status ${branch.gate_result.passed ? "pass" : "review"}`}>
-                        <StatusIcon tone={statusToTone(branch.gate_result.status)} size={14} />
-                        {branch.gate_result.passed ? "Passes checks" : gateWord === "Caution" ? "Review" : "Blocked"}
-                      </div>
-
-                      <div className="plan-review-action">
-                        <button
-                          type="button"
-                          className={
-                            isSelected ? "btn-primary btn-xs" : "btn-secondary btn-xs"
-                          }
-                          onClick={() => onSelectBranch(branch.branch_id)}
-                        >
-                          {isSelected ? "Chosen" : "Choose"}
-                        </button>
-                      </div>
+                      {targetUnits !== null && (
+                        <p className="simple-delivery-note">
+                          Typical delivery: <strong>{formatGroupedInt(medianUnits)} / {formatGroupedInt(targetUnits)} units</strong> by the deadline
+                        </p>
+                      )}
+                      {requestNotSupported && (
+                        <p className="simple-delivery-note">
+                          Request not simulated: {runResponse?.request_message || compileResult?.message}
+                        </p>
+                      )}
                     </article>
+                    </React.Fragment>
                   );
                 })}
-              </div>
-                {runResponse && (
-                  <div className={`recommendation-note ${runResponse.partial ? "preliminary" : ""}`} role="status">
-                    <strong>
-                      {runResponse.partial
-                        ? "Early view"
-                        : runResponse.recommended_plan.gate_result.passed
-                          ? "Why this plan?"
-                          : "What to know"}
-                    </strong>
-                    <span>{buildRecommendationNote(runResponse)}</span>
-                  </div>
+                {running && !runResponse && headlineBranches.length >= 2 && (
+                  <article className="plan-review-row recommended-verifying-card" aria-live="polite">
+                    <div className="plan-review-name"><strong>Recommended plan</strong><span>Checking the safest finalists</span></div>
+                    <div className="recommended-compute-state">
+                      <strong>{progressTitle}</strong>
+                      <code>{formatGroupedInt(progress?.runs_done ?? 0)} / {formatGroupedInt(progress?.runs_total ?? 0)} SimPy runs · {runElapsedSeconds.toFixed(1)}s</code>
+                      <div className="progress-track"><div className="progress-fill" style={{ width: `${progressPct}%` }} /></div>
+                    </div>
+                    <span className="verifying-pill">Verifying</span>
+                  </article>
                 )}
+              </div>
               </section>
               </FadeContent>
             )}
@@ -530,55 +644,16 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                       })}
                     </div>
 
-                    {/* Explanation, display_facts & Counterfactual */}
-                    <div className="explainer-grid">
-                      <div className="subpanel">
-                        <div className="subpanel-header">
-                          <h3>Decision Brief</h3>
-                          <span className="pill badge-neutral">
-                            source: {runResponse.explanation_source}
-                          </span>
-                        </div>
-                        <ul className="explanation-list">
-                          {runResponse.explanation.slice(0, 3).map((line, i) => (
-                            <li key={i}>{line}</li>
-                          ))}
-                        </ul>
-                        {runResponse.operator_plan.gate_result.violations.length >
-                          0 && (
-                          <div className="risk-callout">
-                            <strong>Your Plan Gate Risks:</strong>
-                            <ul>
-                              {runResponse.operator_plan.gate_result.violations.map(
-                                (v) => (
-                                  <li key={v}>{v}</li>
-                                )
-                              )}
-                            </ul>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="subpanel">
-                        <h3>Closest Safe Counterfactual &amp; Verified Facts</h3>
-                        <p className="counterfactual-line">
-                          {runResponse.counterfactual?.summary ??
-                            runResponse.explanation[3] ??
-                            "Compare Recommended against the closest gate-passing counterfactual."}
-                        </p>
-                        {runResponse.display_facts.length > 0 && (
-                          <ul className="explanation-list">
-                            {runResponse.display_facts.map((fact, idx) => (
-                              <li key={idx}>{fact}</li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    </div>
-
                     {/* Alternatives scatter & table */}
                     <div className="alternatives-panel">
-                      <h3>Alternatives Explorer (Max Throughput, Min Energy, Balanced Safe)</h3>
+                      <h3>Cost and deadline chance</h3>
+                      {counterfactual?.available && counterfactual.scenario && counterfactual.sim_result && (
+                        <div className="counterfactual-jump">
+                          <strong>Nearest safe alternative</strong>
+                          <span>{counterfactualLevers.join(" · ")} · press risk {Math.round((runResponse?.operator_plan.sim_result.kpis.breakdown_probability.value ?? 0) * 100)}% → {Math.round(counterfactual.sim_result.kpis.breakdown_probability.value * 100)}%</span>
+                          {counterfactualBranch && <button type="button" className="btn-secondary btn-xs" onClick={() => onSelectBranch(counterfactualBranch.branch_id)}>Preview this plan</button>}
+                        </div>
+                      )}
                       <div className="alt-split">
                         <div className="alt-chart-box">
                           <ResponsiveContainer width="100%" height={220}>
@@ -586,6 +661,8 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                               margin={{ top: 10, right: 16, bottom: 10, left: 0 }}
                             >
                               <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                              <ReferenceArea y1={0} y2={70} fill="#dc2626" fillOpacity={0.08} />
+                              <ReferenceLine y={70} stroke="#b91c1c" strokeDasharray="5 4" label={{ value: "70% deadline goal", fill: "#fecaca", fontSize: 12, position: "insideTopRight" }} />
                               <XAxis
                                 type="number"
                                 dataKey="cost"
@@ -627,13 +704,30 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                                 name="Gate Passed"
                                 data={scatterPass}
                                 fill="#1f8a5b"
+                                onClick={selectScatterPoint}
+                                cursor="pointer"
                                 isAnimationActive={false}
                               />
                               <Scatter
                                 name="Gate Blocked"
                                 data={scatterWarnOrBlock}
-                                fill="#c0392b"
+                                fill="none"
+                                stroke="#dc2626"
+                                strokeWidth={2}
+                                shape="cross"
+                                onClick={selectScatterPoint}
+                                cursor="pointer"
                                 isAnimationActive={false}
+                              />
+                              <Scatter
+                                name="Safe Pareto frontier"
+                                data={safePareto}
+                                fill="#15803d"
+                                line={{ stroke: "#15803d", strokeWidth: 1.5 }}
+                                lineType="joint"
+                                isAnimationActive={false}
+                                onClick={selectScatterPoint}
+                                cursor="pointer"
                               />
                             </ScatterChart>
                           </ResponsiveContainer>

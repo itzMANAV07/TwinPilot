@@ -281,22 +281,7 @@ export const DetailsDock: React.FC<DetailsDockProps> = React.memo(
                   })}
                 </div>
 
-                <div className="explainer-grid">
-                  <div className="subpanel">
-                    <div className="subpanel-header">
-                      <h3>Decision Brief (Explainer Text)</h3>
-                      <span className="pill badge-neutral">
-                        source: {runResponse.explanation_source}
-                      </span>
-                    </div>
-                    <ul className="explanation-list">
-                      {runResponse.explanation.map((line, i) => (
-                        <li key={i}>{line}</li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div className="subpanel">
+                <div className="subpanel">
                     <h3>Alternatives Scatter &amp; Table</h3>
                     <div className="alt-chart-box">
                       <ResponsiveContainer width="100%" height={190}>
@@ -393,7 +378,6 @@ export const DetailsDock: React.FC<DetailsDockProps> = React.memo(
                         </tbody>
                       </table>
                     </div>
-                  </div>
                 </div>
               </>
             )}

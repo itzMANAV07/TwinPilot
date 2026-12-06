@@ -322,7 +322,7 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
             <dd>{changes.join(" · ")}</dd>
           </div>
           <div>
-            <dt>Meet deadline</dt>
+            <dt>Full-order on-time chance</dt>
             <dd>{formatWholePct(k.on_time_probability.value)}</dd>
           </div>
           <div>
@@ -330,7 +330,7 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
             <dd>{formatWholePct(k.breakdown_probability.value)}</dd>
           </div>
           <div>
-            <dt>Parts on time</dt>
+            <dt>Median units delivered</dt>
             <dd>{formatGroupedInt(k.units_completed.p50)}</dd>
           </div>
           <div>

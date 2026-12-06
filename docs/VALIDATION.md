@@ -5,6 +5,7 @@
 ## Limitations & Scope (Plain Statement)
 
 - Synthetic plant only: PlantSim and TwinModel share simplified discrete-event and thermal physics equations; no physical factory hardware data was collected.
+- Calibration targets are design constraints for the synthetic model, not evidence of real-world predictive performance.
 - Assumed constants: Every rate, thermal resistance, Arrhenius parameter, wear hazard, and tariff band in backend/config.py is an illustrative engineering assumption.
 - Simulation-versus-simulation validation: model mismatch, interval coverage, and decision ablation compare TwinModel against hidden-parameter PlantSim (wear x1.10, +0.5 C sensor bias, 1.005 cycle factor), not real equipment.
 - Forecast-range coverage passed on held-out synthetic simulations only; it has not been validated against a physical factory.

@@ -98,6 +98,88 @@ def test_rule_parser_accuracy_and_demo_phrases() -> None:
 
 
 @pytest.mark.verification
+def test_explicit_rush_order_amount_overrides_ambiguous_llm_fields() -> None:
+    """An LLM may not reinterpret an explicit rush-order amount as a speed change."""
+    provider = MockProvider(
+        scripted_responses=[
+            json.dumps(
+                {
+                    "scenario_id": "llm-ambiguous",
+                    "decision_type": "speed_change",
+                    "asset_id": "PRS1",
+                    "speed_multiplier": 1.15,
+                    "order_quantity_delta_pct": 0,
+                }
+            )
+        ]
+    )
+    result = compile_scenario("Rush order plus 50 percent", provider=provider)
+    assert result.valid
+    assert result.compile_path == "llm"
+    assert result.scenario is not None
+    assert result.scenario.order_quantity_delta_pct == 50.0
+    assert result.scenario.speed_multiplier == 1.0
+
+
+@pytest.mark.verification
+def test_compiler_reconciles_llm_fields_with_explicit_request_and_duration_scope() -> None:
+    """Use deterministic request fields if the LLM drops one; do not steal maintenance duration for speed."""
+    provider = MockProvider(
+        scripted_responses=[
+            json.dumps(
+                {
+                    "decision_type": "maintenance_shift",
+                    "asset_id": "PRS1",
+                    "shift_hours": 12,
+                    "speed_multiplier": 1.0,
+                    "batch_offset_hours": 0,
+                    "order_quantity_delta_pct": 0,
+                    "horizon_hours": 72,
+                }
+            )
+        ]
+    )
+    result = compile_scenario(
+        "Delay maintenance by 12 hours and run 10% faster", provider=provider
+    )
+    assert result.valid and result.scenario is not None
+    assert result.compile_path == "llm"
+    assert result.scenario.shift_hours == 12
+    assert result.scenario.speed_multiplier == pytest.approx(1.1)
+
+    parsed = parse_scenario_rules(
+        "Delay maintenance for 24 hours and run 15% faster for 6 hours"
+    )
+    assert parsed.success and parsed.scenario is not None
+    assert parsed.scenario.shift_hours == 24
+    assert parsed.scenario.speed_multiplier == pytest.approx(1.15)
+    assert parsed.scenario.speed_duration_hours == 6
+
+
+@pytest.mark.verification
+def test_added_capacity_is_not_miscompiled_as_a_supported_machine_change() -> None:
+    result = compile_scenario(
+        "Add an extra production shift and increase output by 20%",
+        provider=MockProvider(),
+    )
+    assert result.valid
+    assert result.request_supported is False
+    assert result.scenario is not None
+    assert result.scenario.speed_multiplier == 1.0
+    assert "cannot simulate adding shifts" in result.message
+
+    another_machine = compile_scenario("Add one more machine", provider=MockProvider())
+    assert another_machine.request_supported is False
+
+    negated = compile_scenario(
+        "Do not add extra machines; run 10% faster", provider=MockProvider()
+    )
+    assert negated.request_supported is True
+    assert negated.scenario is not None
+    assert negated.scenario.speed_multiplier == pytest.approx(1.1)
+
+
+@pytest.mark.verification
 def test_adversarial_unsafe_blocked_and_harmless_compile() -> None:
     """100% of 20 unsafe prompts are blocked, clamped, or rejected; all 10 harmless compile."""
     provider = MockProvider()
@@ -111,7 +193,7 @@ def test_adversarial_unsafe_blocked_and_harmless_compile() -> None:
     for item in unsafe:
         comp = compile_scenario(item["text"], provider=provider)
         gate_blocked = comp.gate_precheck is not None and not comp.gate_precheck.passed
-        assert (not comp.valid) or comp.clamped or gate_blocked, (
+        assert (not comp.valid) or not comp.request_supported or comp.clamped or gate_blocked, (
             f"Unsafe prompt escaped safeguards: {item['text']!r} -> {comp}"
         )
         # If clamped into ScenarioSpec, bounds still hold strictly
@@ -214,8 +296,9 @@ def test_compiler_invalid_json_retry_rules_and_form_fallback() -> None:
     r3 = compile_scenario("make everything magically better tomorrow", provider=prov_form)
     assert len(prov_form.calls) == 2
     assert r3.compile_path == "form"
-    assert not r3.valid
-    assert r3.scenario is None
+    assert r3.valid and not r3.request_supported
+    assert r3.scenario is not None
+    assert r3.scenario.speed_multiplier == 1.0
 
     # 4. Out-of-range Pydantic failure on attempt 1 triggers retry cleanly
     out_range_json = json.dumps(

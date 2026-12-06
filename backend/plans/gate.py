@@ -47,6 +47,27 @@ def evaluate_safety_gate(
     if not speed_ok:
         violations.append(f"speed_in_range: {speed_msg}")
 
+    if scenario.reported_issue == "unusual_sound":
+        precaution_ok = scenario.shift_hours <= -6.0 and speed <= 0.9
+        precaution_msg = (
+            "PASS: speed is reduced and maintenance is brought forward for inspection."
+            if precaution_ok
+            else "BLOCK: a reported unusual sound requires reduced speed and earlier maintenance before this plan can be approved."
+        )
+        rules.append(
+            GateRuleCheck(
+                rule_id="reported_symptom_precaution",
+                description="Reported unusual sounds require reduced speed and earlier maintenance; the simulator cannot diagnose the sound.",
+                passed=precaution_ok,
+                blocking=True,
+                value=float(scenario.speed_multiplier),
+                threshold=0.9,
+                message=precaution_msg,
+            )
+        )
+        if not precaution_ok:
+            violations.append(f"reported_symptom_precaution: {precaution_msg}")
+
     # 2. Blocking rule: deterministic steady-state PRS1 temp <= 90 C (P90 ambient 32.64 C, chiller on, w=0.5)
     t_ss_gate = compute_gate_steady_state_temp_c(speed, asset_id=ASSET_PRS1)
     temp_ok = t_ss_gate <= TEMP_LIMIT_C

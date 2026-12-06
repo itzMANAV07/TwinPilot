@@ -1,5 +1,35 @@
 # Changelog
 
+- Removed the future forecast and unverified fast-preview panels from the live demo. Rush-order comparisons now report median units delivered against the order target; plan selection breaks delivery-probability ties by throughput before energy cost, and expiring rush orders reset to the normal order quantity at cycle rollover.
+
+- Added repeatable Demo Controls for a comparison-only press-wear assumption, time-of-use tariff start, and order due time. Applying the setup resets the demo order to 520 units and records the inputs without changing live sensor readings; press risk remains calculated by the simulator. The live demo starts with matching plant/twin assumptions, while validation runs retain their hidden-parameter mismatch. Rush Order and Peak Tariff honor the selected due window and tariff schedule.
+
+- Production/output increase wording now maps to machine speed rather than order size. A stated duration (for example, “increase production for 48 hours by 20%”) is simulated as a temporary speed change, then returns to baseline; plan cards use plain-language effect labels and the forecast section no longer says “See the next 72 hours.”
+
+## [Future Playback and Decision Preview] - 2026-12-05
+
+### Added
+- Added hourly seeded SimPy trajectories for the current, operator, and recommended plans, with temperature, wear, throughput, buffers, cumulative press-failure risk, and tariff tier.
+- Added synchronized 72-hour playback, selectable plan previews, 3D/2D press-state visualization, thermal margin coloring, clickable asset readings, and optional ghost-plan comparison.
+- Added an explicitly unverified fast what-if estimate for deadline, energy, and safety trade-offs; full SimPy comparison remains required for verified plan selection and approval.
+- Added Production, Maintenance, and Energy trade-off summaries, Operating Envelope Monitor wording, and a printable approved shift decision brief with screening-level Shapley risk attribution, safety checks, and ledger hash.
+
+## [Always Show What-If Comparison] - 2026-12-05
+
+### Added
+- Unsupported, unsafe, or out-of-range requests now continue to a comparison with current and recommended plans, while the requested idea is explicitly marked as not simulated.
+- Scenario compilation no longer clamps impossible values into a different plan without telling the operator.
+- The live LLM now turns reported unusual machine sounds into a clearly labeled precautionary comparison, with earlier maintenance and reduced speed, and advice to inspect the machine without claiming a diagnosis.
+- The backend now carries request support and operator guidance into the run response, skips optimization for unmodeled ideas, blocks work-order approval for them, and gates symptom reports on the precautionary plan.
+- Contradictory or unitless inputs are rejected for clarification, recognized machine-sound negations do not trigger unnecessary maintenance, and offline parsing retains a cautious fallback.
+- Time-bounded machine shutdown requests are identified before LLM compilation so their duration cannot be misread as a maintenance shift.
+
+## [Temperature Scenario Input] - 2026-12-05
+
+### Added
+- Natural-language Celsius targets now compile as ambient-condition scenarios and flow into the full plan comparison under the existing validated ambient-offset limits.
+- Comparison output keeps the ambient adjustment on baseline and candidate plans; machine temperature remains a simulated result and the thermal gate includes the requested ambient shift.
+
 ## [Repository Guide] - 2026-12-04
 
 ### Documentation and Demo Assets

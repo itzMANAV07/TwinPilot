@@ -108,7 +108,8 @@ def test_failure_mode_invalid_llm_json_retries_then_falls_back(
         r2 = client.post("/scenario/compile", json={"text": "unparseable gibberish input"})
         assert r2.status_code == 200
         c2 = CompileResponse.model_validate(r2.json())
-        assert c2.valid is False
+        assert c2.valid is True
+        assert c2.request_supported is False
         assert c2.compile_path == "form"
 
 

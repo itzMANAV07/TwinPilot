@@ -144,8 +144,13 @@ def test_validation_api_endpoint_serves_generated_sections(tmp_path: Path) -> No
 
 
 @pytest.mark.verification
-def test_validation_deterministic_repeatability() -> None:
+def test_validation_deterministic_repeatability(monkeypatch: pytest.MonkeyPatch) -> None:
     """Confirm deterministic scenario builders, NL/safety eval, and PlantSim steps match identically."""
+    # Live-provider accuracy is intentionally variable and should not be part of
+    # the deterministic offline repeatability check.
+    monkeypatch.setattr(
+        "scripts.run_validation._has_live_llm_key", lambda: (False, "")
+    )
     nl_a, saf_a, ng_v_a, ng_i_a = _measure_nl_and_safety()
     nl_b, saf_b, ng_v_b, ng_i_b = _measure_nl_and_safety()
     assert nl_a == nl_b

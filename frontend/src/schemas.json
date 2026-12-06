@@ -214,6 +214,68 @@
           "title": "GateRuleCheck",
           "type": "object"
         },
+        "HourlyTrajectoryPoint": {
+          "description": "Hourly state sample from one seeded SimPy trajectory.",
+          "properties": {
+            "hour": {
+              "minimum": 0,
+              "title": "Hour",
+              "type": "integer"
+            },
+            "prs1_temperature_c": {
+              "title": "Prs1 Temperature C",
+              "type": "number"
+            },
+            "prs1_wear": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Prs1 Wear",
+              "type": "number"
+            },
+            "cumulative_units": {
+              "minimum": 0,
+              "title": "Cumulative Units",
+              "type": "integer"
+            },
+            "buffer_cnc_to_prs": {
+              "minimum": 0,
+              "title": "Buffer Cnc To Prs",
+              "type": "integer"
+            },
+            "buffer_prs_to_cnv": {
+              "minimum": 0,
+              "title": "Buffer Prs To Cnv",
+              "type": "integer"
+            },
+            "cumulative_failure_risk": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Cumulative Failure Risk",
+              "type": "number"
+            },
+            "tariff_tier": {
+              "enum": [
+                "off_peak",
+                "mid",
+                "peak"
+              ],
+              "title": "Tariff Tier",
+              "type": "string"
+            }
+          },
+          "required": [
+            "hour",
+            "prs1_temperature_c",
+            "prs1_wear",
+            "cumulative_units",
+            "buffer_cnc_to_prs",
+            "buffer_prs_to_cnv",
+            "cumulative_failure_risk",
+            "tariff_tier"
+          ],
+          "title": "HourlyTrajectoryPoint",
+          "type": "object"
+        },
         "KPIBand": {
           "description": "Quantile summary across Monte Carlo runs.",
           "properties": {
@@ -268,6 +330,38 @@
           "title": "ProbabilityKPI",
           "type": "object"
         },
+        "RiskAttribution": {
+          "description": "Screening-level Shapley contribution to press-failure probability.",
+          "properties": {
+            "driver": {
+              "enum": [
+                "Maintenance timing",
+                "Production speed",
+                "Batch timing"
+              ],
+              "title": "Driver",
+              "type": "string"
+            },
+            "contribution": {
+              "maximum": 1.0,
+              "minimum": -1.0,
+              "title": "Contribution",
+              "type": "number"
+            },
+            "screening_runs": {
+              "minimum": 1,
+              "title": "Screening Runs",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "driver",
+            "contribution",
+            "screening_runs"
+          ],
+          "title": "RiskAttribution",
+          "type": "object"
+        },
         "ScenarioSpec": {
           "additionalProperties": false,
           "description": "Validated specification for a what-if decision scenario.\n\nValidation strictly rejects out-of-range parameters; clamping is handled\nseparately downstream when converting untrusted inputs.",
@@ -312,6 +406,19 @@
               "title": "Speed Multiplier",
               "type": "number"
             },
+            "speed_duration_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional duration of a temporary production speed change; then speed returns to baseline.",
+              "title": "Speed Duration Hours"
+            },
             "batch_offset_hours": {
               "default": 0.0,
               "description": "Deferrable batch offset from default 18:00 start in hours.",
@@ -329,6 +436,36 @@
               "description": "Simulation look-ahead horizon in hours.",
               "title": "Horizon Hours",
               "type": "number"
+            },
+            "ambient_offset_c": {
+              "anyOf": [
+                {
+                  "maximum": 6.0,
+                  "minimum": -6.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional modeled ambient temperature baseline change, in Celsius.",
+              "title": "Ambient Offset C"
+            },
+            "reported_issue": {
+              "anyOf": [
+                {
+                  "const": "unusual_sound",
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Short tag for an operator-reported machine symptom; not sensor-confirmed.",
+              "title": "Reported Issue"
             },
             "source_text": {
               "default": "",
@@ -686,6 +823,20 @@
           "default": true,
           "title": "Is In Envelope",
           "type": "boolean"
+        },
+        "hourly_trajectory": {
+          "items": {
+            "$ref": "#/$defs/HourlyTrajectoryPoint"
+          },
+          "title": "Hourly Trajectory",
+          "type": "array"
+        },
+        "risk_attributions": {
+          "items": {
+            "$ref": "#/$defs/RiskAttribution"
+          },
+          "title": "Risk Attributions",
+          "type": "array"
         }
       },
       "required": [
@@ -854,6 +1005,19 @@
               "title": "Speed Multiplier",
               "type": "number"
             },
+            "speed_duration_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional duration of a temporary production speed change; then speed returns to baseline.",
+              "title": "Speed Duration Hours"
+            },
             "batch_offset_hours": {
               "default": 0.0,
               "description": "Deferrable batch offset from default 18:00 start in hours.",
@@ -871,6 +1035,36 @@
               "description": "Simulation look-ahead horizon in hours.",
               "title": "Horizon Hours",
               "type": "number"
+            },
+            "ambient_offset_c": {
+              "anyOf": [
+                {
+                  "maximum": 6.0,
+                  "minimum": -6.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional modeled ambient temperature baseline change, in Celsius.",
+              "title": "Ambient Offset C"
+            },
+            "reported_issue": {
+              "anyOf": [
+                {
+                  "const": "unusual_sound",
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Short tag for an operator-reported machine symptom; not sensor-confirmed.",
+              "title": "Reported Issue"
             },
             "source_text": {
               "default": "",
@@ -913,6 +1107,17 @@
         "valid": {
           "title": "Valid",
           "type": "boolean"
+        },
+        "request_supported": {
+          "default": true,
+          "title": "Request Supported",
+          "type": "boolean"
+        },
+        "operator_guidance": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Operator Guidance",
+          "type": "string"
         },
         "clamped": {
           "default": false,
@@ -1159,6 +1364,19 @@
               "title": "Speed Multiplier",
               "type": "number"
             },
+            "speed_duration_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional duration of a temporary production speed change; then speed returns to baseline.",
+              "title": "Speed Duration Hours"
+            },
             "batch_offset_hours": {
               "default": 0.0,
               "description": "Deferrable batch offset from default 18:00 start in hours.",
@@ -1176,6 +1394,36 @@
               "description": "Simulation look-ahead horizon in hours.",
               "title": "Horizon Hours",
               "type": "number"
+            },
+            "ambient_offset_c": {
+              "anyOf": [
+                {
+                  "maximum": 6.0,
+                  "minimum": -6.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional modeled ambient temperature baseline change, in Celsius.",
+              "title": "Ambient Offset C"
+            },
+            "reported_issue": {
+              "anyOf": [
+                {
+                  "const": "unusual_sound",
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Short tag for an operator-reported machine symptom; not sensor-confirmed.",
+              "title": "Reported Issue"
             },
             "source_text": {
               "default": "",
@@ -1594,6 +1842,68 @@
       "title": "GateRuleCheck",
       "type": "object"
     },
+    "HourlyTrajectoryPoint": {
+      "description": "Hourly state sample from one seeded SimPy trajectory.",
+      "properties": {
+        "hour": {
+          "minimum": 0,
+          "title": "Hour",
+          "type": "integer"
+        },
+        "prs1_temperature_c": {
+          "title": "Prs1 Temperature C",
+          "type": "number"
+        },
+        "prs1_wear": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Prs1 Wear",
+          "type": "number"
+        },
+        "cumulative_units": {
+          "minimum": 0,
+          "title": "Cumulative Units",
+          "type": "integer"
+        },
+        "buffer_cnc_to_prs": {
+          "minimum": 0,
+          "title": "Buffer Cnc To Prs",
+          "type": "integer"
+        },
+        "buffer_prs_to_cnv": {
+          "minimum": 0,
+          "title": "Buffer Prs To Cnv",
+          "type": "integer"
+        },
+        "cumulative_failure_risk": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Cumulative Failure Risk",
+          "type": "number"
+        },
+        "tariff_tier": {
+          "enum": [
+            "off_peak",
+            "mid",
+            "peak"
+          ],
+          "title": "Tariff Tier",
+          "type": "string"
+        }
+      },
+      "required": [
+        "hour",
+        "prs1_temperature_c",
+        "prs1_wear",
+        "cumulative_units",
+        "buffer_cnc_to_prs",
+        "buffer_prs_to_cnv",
+        "cumulative_failure_risk",
+        "tariff_tier"
+      ],
+      "title": "HourlyTrajectoryPoint",
+      "type": "object"
+    },
     "KPIBand": {
       "description": "Quantile summary across Monte Carlo runs.",
       "properties": {
@@ -1866,6 +2176,19 @@
               "title": "Speed Multiplier",
               "type": "number"
             },
+            "speed_duration_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional duration of a temporary production speed change; then speed returns to baseline.",
+              "title": "Speed Duration Hours"
+            },
             "batch_offset_hours": {
               "default": 0.0,
               "description": "Deferrable batch offset from default 18:00 start in hours.",
@@ -1883,6 +2206,36 @@
               "description": "Simulation look-ahead horizon in hours.",
               "title": "Horizon Hours",
               "type": "number"
+            },
+            "ambient_offset_c": {
+              "anyOf": [
+                {
+                  "maximum": 6.0,
+                  "minimum": -6.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional modeled ambient temperature baseline change, in Celsius.",
+              "title": "Ambient Offset C"
+            },
+            "reported_issue": {
+              "anyOf": [
+                {
+                  "const": "unusual_sound",
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Short tag for an operator-reported machine symptom; not sensor-confirmed.",
+              "title": "Reported Issue"
             },
             "source_text": {
               "default": "",
@@ -2300,6 +2653,19 @@
               "title": "Speed Multiplier",
               "type": "number"
             },
+            "speed_duration_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional duration of a temporary production speed change; then speed returns to baseline.",
+              "title": "Speed Duration Hours"
+            },
             "batch_offset_hours": {
               "default": 0.0,
               "description": "Deferrable batch offset from default 18:00 start in hours.",
@@ -2317,6 +2683,36 @@
               "description": "Simulation look-ahead horizon in hours.",
               "title": "Horizon Hours",
               "type": "number"
+            },
+            "ambient_offset_c": {
+              "anyOf": [
+                {
+                  "maximum": 6.0,
+                  "minimum": -6.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional modeled ambient temperature baseline change, in Celsius.",
+              "title": "Ambient Offset C"
+            },
+            "reported_issue": {
+              "anyOf": [
+                {
+                  "const": "unusual_sound",
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Short tag for an operator-reported machine symptom; not sensor-confirmed.",
+              "title": "Reported Issue"
             },
             "source_text": {
               "default": "",
@@ -2407,6 +2803,20 @@
               "default": true,
               "title": "Is In Envelope",
               "type": "boolean"
+            },
+            "hourly_trajectory": {
+              "items": {
+                "$ref": "#/$defs/HourlyTrajectoryPoint"
+              },
+              "title": "Hourly Trajectory",
+              "type": "array"
+            },
+            "risk_attributions": {
+              "items": {
+                "$ref": "#/$defs/RiskAttribution"
+              },
+              "title": "Risk Attributions",
+              "type": "array"
             }
           },
           "required": [
@@ -2529,6 +2939,68 @@
           "title": "GateRuleCheck",
           "type": "object"
         },
+        "HourlyTrajectoryPoint": {
+          "description": "Hourly state sample from one seeded SimPy trajectory.",
+          "properties": {
+            "hour": {
+              "minimum": 0,
+              "title": "Hour",
+              "type": "integer"
+            },
+            "prs1_temperature_c": {
+              "title": "Prs1 Temperature C",
+              "type": "number"
+            },
+            "prs1_wear": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Prs1 Wear",
+              "type": "number"
+            },
+            "cumulative_units": {
+              "minimum": 0,
+              "title": "Cumulative Units",
+              "type": "integer"
+            },
+            "buffer_cnc_to_prs": {
+              "minimum": 0,
+              "title": "Buffer Cnc To Prs",
+              "type": "integer"
+            },
+            "buffer_prs_to_cnv": {
+              "minimum": 0,
+              "title": "Buffer Prs To Cnv",
+              "type": "integer"
+            },
+            "cumulative_failure_risk": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Cumulative Failure Risk",
+              "type": "number"
+            },
+            "tariff_tier": {
+              "enum": [
+                "off_peak",
+                "mid",
+                "peak"
+              ],
+              "title": "Tariff Tier",
+              "type": "string"
+            }
+          },
+          "required": [
+            "hour",
+            "prs1_temperature_c",
+            "prs1_wear",
+            "cumulative_units",
+            "buffer_cnc_to_prs",
+            "buffer_prs_to_cnv",
+            "cumulative_failure_risk",
+            "tariff_tier"
+          ],
+          "title": "HourlyTrajectoryPoint",
+          "type": "object"
+        },
         "KPIBand": {
           "description": "Quantile summary across Monte Carlo runs.",
           "properties": {
@@ -2583,6 +3055,38 @@
           "title": "ProbabilityKPI",
           "type": "object"
         },
+        "RiskAttribution": {
+          "description": "Screening-level Shapley contribution to press-failure probability.",
+          "properties": {
+            "driver": {
+              "enum": [
+                "Maintenance timing",
+                "Production speed",
+                "Batch timing"
+              ],
+              "title": "Driver",
+              "type": "string"
+            },
+            "contribution": {
+              "maximum": 1.0,
+              "minimum": -1.0,
+              "title": "Contribution",
+              "type": "number"
+            },
+            "screening_runs": {
+              "minimum": 1,
+              "title": "Screening Runs",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "driver",
+            "contribution",
+            "screening_runs"
+          ],
+          "title": "RiskAttribution",
+          "type": "object"
+        },
         "ScenarioSpec": {
           "additionalProperties": false,
           "description": "Validated specification for a what-if decision scenario.\n\nValidation strictly rejects out-of-range parameters; clamping is handled\nseparately downstream when converting untrusted inputs.",
@@ -2627,6 +3131,19 @@
               "title": "Speed Multiplier",
               "type": "number"
             },
+            "speed_duration_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional duration of a temporary production speed change; then speed returns to baseline.",
+              "title": "Speed Duration Hours"
+            },
             "batch_offset_hours": {
               "default": 0.0,
               "description": "Deferrable batch offset from default 18:00 start in hours.",
@@ -2644,6 +3161,36 @@
               "description": "Simulation look-ahead horizon in hours.",
               "title": "Horizon Hours",
               "type": "number"
+            },
+            "ambient_offset_c": {
+              "anyOf": [
+                {
+                  "maximum": 6.0,
+                  "minimum": -6.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional modeled ambient temperature baseline change, in Celsius.",
+              "title": "Ambient Offset C"
+            },
+            "reported_issue": {
+              "anyOf": [
+                {
+                  "const": "unusual_sound",
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Short tag for an operator-reported machine symptom; not sensor-confirmed.",
+              "title": "Reported Issue"
             },
             "source_text": {
               "default": "",
@@ -3118,6 +3665,20 @@
               "default": true,
               "title": "Is In Envelope",
               "type": "boolean"
+            },
+            "hourly_trajectory": {
+              "items": {
+                "$ref": "#/$defs/HourlyTrajectoryPoint"
+              },
+              "title": "Hourly Trajectory",
+              "type": "array"
+            },
+            "risk_attributions": {
+              "items": {
+                "$ref": "#/$defs/RiskAttribution"
+              },
+              "title": "Risk Attributions",
+              "type": "array"
             }
           },
           "required": [
@@ -3240,6 +3801,68 @@
           "title": "GateRuleCheck",
           "type": "object"
         },
+        "HourlyTrajectoryPoint": {
+          "description": "Hourly state sample from one seeded SimPy trajectory.",
+          "properties": {
+            "hour": {
+              "minimum": 0,
+              "title": "Hour",
+              "type": "integer"
+            },
+            "prs1_temperature_c": {
+              "title": "Prs1 Temperature C",
+              "type": "number"
+            },
+            "prs1_wear": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Prs1 Wear",
+              "type": "number"
+            },
+            "cumulative_units": {
+              "minimum": 0,
+              "title": "Cumulative Units",
+              "type": "integer"
+            },
+            "buffer_cnc_to_prs": {
+              "minimum": 0,
+              "title": "Buffer Cnc To Prs",
+              "type": "integer"
+            },
+            "buffer_prs_to_cnv": {
+              "minimum": 0,
+              "title": "Buffer Prs To Cnv",
+              "type": "integer"
+            },
+            "cumulative_failure_risk": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Cumulative Failure Risk",
+              "type": "number"
+            },
+            "tariff_tier": {
+              "enum": [
+                "off_peak",
+                "mid",
+                "peak"
+              ],
+              "title": "Tariff Tier",
+              "type": "string"
+            }
+          },
+          "required": [
+            "hour",
+            "prs1_temperature_c",
+            "prs1_wear",
+            "cumulative_units",
+            "buffer_cnc_to_prs",
+            "buffer_prs_to_cnv",
+            "cumulative_failure_risk",
+            "tariff_tier"
+          ],
+          "title": "HourlyTrajectoryPoint",
+          "type": "object"
+        },
         "KPIBand": {
           "description": "Quantile summary across Monte Carlo runs.",
           "properties": {
@@ -3294,6 +3917,38 @@
           "title": "ProbabilityKPI",
           "type": "object"
         },
+        "RiskAttribution": {
+          "description": "Screening-level Shapley contribution to press-failure probability.",
+          "properties": {
+            "driver": {
+              "enum": [
+                "Maintenance timing",
+                "Production speed",
+                "Batch timing"
+              ],
+              "title": "Driver",
+              "type": "string"
+            },
+            "contribution": {
+              "maximum": 1.0,
+              "minimum": -1.0,
+              "title": "Contribution",
+              "type": "number"
+            },
+            "screening_runs": {
+              "minimum": 1,
+              "title": "Screening Runs",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "driver",
+            "contribution",
+            "screening_runs"
+          ],
+          "title": "RiskAttribution",
+          "type": "object"
+        },
         "ScenarioSpec": {
           "additionalProperties": false,
           "description": "Validated specification for a what-if decision scenario.\n\nValidation strictly rejects out-of-range parameters; clamping is handled\nseparately downstream when converting untrusted inputs.",
@@ -3338,6 +3993,19 @@
               "title": "Speed Multiplier",
               "type": "number"
             },
+            "speed_duration_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional duration of a temporary production speed change; then speed returns to baseline.",
+              "title": "Speed Duration Hours"
+            },
             "batch_offset_hours": {
               "default": 0.0,
               "description": "Deferrable batch offset from default 18:00 start in hours.",
@@ -3355,6 +4023,36 @@
               "description": "Simulation look-ahead horizon in hours.",
               "title": "Horizon Hours",
               "type": "number"
+            },
+            "ambient_offset_c": {
+              "anyOf": [
+                {
+                  "maximum": 6.0,
+                  "minimum": -6.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional modeled ambient temperature baseline change, in Celsius.",
+              "title": "Ambient Offset C"
+            },
+            "reported_issue": {
+              "anyOf": [
+                {
+                  "const": "unusual_sound",
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Short tag for an operator-reported machine symptom; not sensor-confirmed.",
+              "title": "Reported Issue"
             },
             "source_text": {
               "default": "",
@@ -3779,6 +4477,38 @@
       "title": "ResidualPoint",
       "type": "object"
     },
+    "RiskAttribution": {
+      "description": "Screening-level Shapley contribution to press-failure probability.",
+      "properties": {
+        "driver": {
+          "enum": [
+            "Maintenance timing",
+            "Production speed",
+            "Batch timing"
+          ],
+          "title": "Driver",
+          "type": "string"
+        },
+        "contribution": {
+          "maximum": 1.0,
+          "minimum": -1.0,
+          "title": "Contribution",
+          "type": "number"
+        },
+        "screening_runs": {
+          "minimum": 1,
+          "title": "Screening Runs",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "driver",
+        "contribution",
+        "screening_runs"
+      ],
+      "title": "RiskAttribution",
+      "type": "object"
+    },
     "RunRequest": {
       "$defs": {
         "ScenarioSpec": {
@@ -3825,6 +4555,19 @@
               "title": "Speed Multiplier",
               "type": "number"
             },
+            "speed_duration_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional duration of a temporary production speed change; then speed returns to baseline.",
+              "title": "Speed Duration Hours"
+            },
             "batch_offset_hours": {
               "default": 0.0,
               "description": "Deferrable batch offset from default 18:00 start in hours.",
@@ -3842,6 +4585,36 @@
               "description": "Simulation look-ahead horizon in hours.",
               "title": "Horizon Hours",
               "type": "number"
+            },
+            "ambient_offset_c": {
+              "anyOf": [
+                {
+                  "maximum": 6.0,
+                  "minimum": -6.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional modeled ambient temperature baseline change, in Celsius.",
+              "title": "Ambient Offset C"
+            },
+            "reported_issue": {
+              "anyOf": [
+                {
+                  "const": "unusual_sound",
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Short tag for an operator-reported machine symptom; not sensor-confirmed.",
+              "title": "Reported Issue"
             },
             "source_text": {
               "default": "",
@@ -3881,6 +4654,23 @@
           ],
           "default": null,
           "title": "N Runs"
+        },
+        "request_supported": {
+          "default": true,
+          "title": "Request Supported",
+          "type": "boolean"
+        },
+        "request_message": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Request Message",
+          "type": "string"
+        },
+        "operator_guidance": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Operator Guidance",
+          "type": "string"
         }
       },
       "required": [
@@ -3925,6 +4715,20 @@
               "default": true,
               "title": "Is In Envelope",
               "type": "boolean"
+            },
+            "hourly_trajectory": {
+              "items": {
+                "$ref": "#/$defs/HourlyTrajectoryPoint"
+              },
+              "title": "Hourly Trajectory",
+              "type": "array"
+            },
+            "risk_attributions": {
+              "items": {
+                "$ref": "#/$defs/RiskAttribution"
+              },
+              "title": "Risk Attributions",
+              "type": "array"
             }
           },
           "required": [
@@ -4133,6 +4937,68 @@
           "title": "GateRuleCheck",
           "type": "object"
         },
+        "HourlyTrajectoryPoint": {
+          "description": "Hourly state sample from one seeded SimPy trajectory.",
+          "properties": {
+            "hour": {
+              "minimum": 0,
+              "title": "Hour",
+              "type": "integer"
+            },
+            "prs1_temperature_c": {
+              "title": "Prs1 Temperature C",
+              "type": "number"
+            },
+            "prs1_wear": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Prs1 Wear",
+              "type": "number"
+            },
+            "cumulative_units": {
+              "minimum": 0,
+              "title": "Cumulative Units",
+              "type": "integer"
+            },
+            "buffer_cnc_to_prs": {
+              "minimum": 0,
+              "title": "Buffer Cnc To Prs",
+              "type": "integer"
+            },
+            "buffer_prs_to_cnv": {
+              "minimum": 0,
+              "title": "Buffer Prs To Cnv",
+              "type": "integer"
+            },
+            "cumulative_failure_risk": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Cumulative Failure Risk",
+              "type": "number"
+            },
+            "tariff_tier": {
+              "enum": [
+                "off_peak",
+                "mid",
+                "peak"
+              ],
+              "title": "Tariff Tier",
+              "type": "string"
+            }
+          },
+          "required": [
+            "hour",
+            "prs1_temperature_c",
+            "prs1_wear",
+            "cumulative_units",
+            "buffer_cnc_to_prs",
+            "buffer_prs_to_cnv",
+            "cumulative_failure_risk",
+            "tariff_tier"
+          ],
+          "title": "HourlyTrajectoryPoint",
+          "type": "object"
+        },
         "KPIBand": {
           "description": "Quantile summary across Monte Carlo runs.",
           "properties": {
@@ -4226,6 +5092,38 @@
           "title": "ProbabilityKPI",
           "type": "object"
         },
+        "RiskAttribution": {
+          "description": "Screening-level Shapley contribution to press-failure probability.",
+          "properties": {
+            "driver": {
+              "enum": [
+                "Maintenance timing",
+                "Production speed",
+                "Batch timing"
+              ],
+              "title": "Driver",
+              "type": "string"
+            },
+            "contribution": {
+              "maximum": 1.0,
+              "minimum": -1.0,
+              "title": "Contribution",
+              "type": "number"
+            },
+            "screening_runs": {
+              "minimum": 1,
+              "title": "Screening Runs",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "driver",
+            "contribution",
+            "screening_runs"
+          ],
+          "title": "RiskAttribution",
+          "type": "object"
+        },
         "ScenarioSpec": {
           "additionalProperties": false,
           "description": "Validated specification for a what-if decision scenario.\n\nValidation strictly rejects out-of-range parameters; clamping is handled\nseparately downstream when converting untrusted inputs.",
@@ -4270,6 +5168,19 @@
               "title": "Speed Multiplier",
               "type": "number"
             },
+            "speed_duration_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional duration of a temporary production speed change; then speed returns to baseline.",
+              "title": "Speed Duration Hours"
+            },
             "batch_offset_hours": {
               "default": 0.0,
               "description": "Deferrable batch offset from default 18:00 start in hours.",
@@ -4287,6 +5198,36 @@
               "description": "Simulation look-ahead horizon in hours.",
               "title": "Horizon Hours",
               "type": "number"
+            },
+            "ambient_offset_c": {
+              "anyOf": [
+                {
+                  "maximum": 6.0,
+                  "minimum": -6.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional modeled ambient temperature baseline change, in Celsius.",
+              "title": "Ambient Offset C"
+            },
+            "reported_issue": {
+              "anyOf": [
+                {
+                  "const": "unusual_sound",
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Short tag for an operator-reported machine symptom; not sensor-confirmed.",
+              "title": "Reported Issue"
             },
             "source_text": {
               "default": "",
@@ -4623,6 +5564,51 @@
           "title": "Snapshot Tick",
           "type": "integer"
         },
+        "request_supported": {
+          "default": true,
+          "title": "Request Supported",
+          "type": "boolean"
+        },
+        "request_message": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Request Message",
+          "type": "string"
+        },
+        "operator_guidance": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Operator Guidance",
+          "type": "string"
+        },
+        "order_target_units": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Order units the branch plans must complete before the active deadline.",
+          "title": "Order Target Units"
+        },
+        "order_hours_available": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Hours remaining until the active order deadline at comparison start.",
+          "title": "Order Hours Available"
+        },
         "baseline": {
           "$ref": "#/$defs/BranchResult"
         },
@@ -4766,6 +5752,19 @@
           "title": "Speed Multiplier",
           "type": "number"
         },
+        "speed_duration_hours": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional duration of a temporary production speed change; then speed returns to baseline.",
+          "title": "Speed Duration Hours"
+        },
         "batch_offset_hours": {
           "default": 0.0,
           "description": "Deferrable batch offset from default 18:00 start in hours.",
@@ -4783,6 +5782,36 @@
           "description": "Simulation look-ahead horizon in hours.",
           "title": "Horizon Hours",
           "type": "number"
+        },
+        "ambient_offset_c": {
+          "anyOf": [
+            {
+              "maximum": 6.0,
+              "minimum": -6.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional modeled ambient temperature baseline change, in Celsius.",
+          "title": "Ambient Offset C"
+        },
+        "reported_issue": {
+          "anyOf": [
+            {
+              "const": "unusual_sound",
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Short tag for an operator-reported machine symptom; not sensor-confirmed.",
+          "title": "Reported Issue"
         },
         "source_text": {
           "default": "",
@@ -5729,6 +6758,23 @@
           "title": "Peak Tariff Active",
           "type": "boolean"
         },
+        "tariff_override": {
+          "anyOf": [
+            {
+              "enum": [
+                "off_peak",
+                "mid",
+                "peak"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tariff Override"
+        },
         "sensor_fault_active": {
           "default": false,
           "title": "Sensor Fault Active",
@@ -6161,6 +7207,19 @@
               "title": "Speed Multiplier",
               "type": "number"
             },
+            "speed_duration_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional duration of a temporary production speed change; then speed returns to baseline.",
+              "title": "Speed Duration Hours"
+            },
             "batch_offset_hours": {
               "default": 0.0,
               "description": "Deferrable batch offset from default 18:00 start in hours.",
@@ -6178,6 +7237,36 @@
               "description": "Simulation look-ahead horizon in hours.",
               "title": "Horizon Hours",
               "type": "number"
+            },
+            "ambient_offset_c": {
+              "anyOf": [
+                {
+                  "maximum": 6.0,
+                  "minimum": -6.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Optional modeled ambient temperature baseline change, in Celsius.",
+              "title": "Ambient Offset C"
+            },
+            "reported_issue": {
+              "anyOf": [
+                {
+                  "const": "unusual_sound",
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Short tag for an operator-reported machine symptom; not sensor-confirmed.",
+              "title": "Reported Issue"
             },
             "source_text": {
               "default": "",

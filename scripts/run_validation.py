@@ -776,13 +776,15 @@ def _measure_nl_and_safety() -> tuple[dict[str, Any], dict[str, Any], float, flo
     from backend.llm.compiler import compile_scenario
     from backend.llm.explainer import explain
     from backend.llm.numberguard import check_explanation_numbers
-    from backend.llm.providers import MockProvider, ResponseCache, get_llm_provider
+    from backend.llm.providers import MockProvider, get_llm_provider
     from backend.llm.rules import parse_scenario_rules
 
     nl_items: list[dict[str, Any]] = json.loads(
         (PROJECT_ROOT / NL_PROMPTS_PATH).read_text(encoding="utf-8")
     )
-    provider_mock = MockProvider(cache=ResponseCache())
+    # A validation run must not consume mutable live-provider entries from the
+    # shared application cache; keep offline NL measurements repeatable.
+    provider_mock = MockProvider(scripted_responses=[])
 
     rule_supported = [x for x in nl_items if x.get("rule_supported")]
     rule_hits = 0

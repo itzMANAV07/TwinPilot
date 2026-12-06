@@ -52,6 +52,7 @@ from backend.sim.physics import (
     compute_vibration_mm_s,
     compute_wear_rate_per_hour,
     step_thermal_lag_c,
+    tariff_start_offset_minutes,
 )
 from backend.twin.telemetry import TelemetryFrame
 
@@ -92,11 +93,16 @@ class PlantSim:
         ambient_offset_c: float = 0.0,
         chiller_on: bool = True,
         nominal_speed: float = DEFAULT_SPEED_MULTIPLIER,
+        wear_multiplier: float = PLANTSIM_HIDDEN_WEAR_MULTIPLIER,
+        temp_bias_c: float = PLANTSIM_HIDDEN_TEMP_BIAS_C,
+        cycle_factor: float = PLANTSIM_HIDDEN_CYCLE_FACTOR,
     ) -> None:
         self._seed = seed
         self._rng = np.random.default_rng(seed)
         self._ambient_offset_c = ambient_offset_c
         self._chiller_on = chiller_on
+        self._tariff_override: str | None = None
+        self._tariff_clock_offset_min = 0
         self._nominal_speed = nominal_speed
 
         self._tick = 0
@@ -106,12 +112,12 @@ class PlantSim:
 
         # Hidden true plant parameters (never exposed to TwinModel/SimPy predictions).
         self._true_wear_mult: dict[str, float] = {
-            asset: PLANTSIM_HIDDEN_WEAR_MULTIPLIER for asset in PRODUCTION_ASSETS
+            asset: wear_multiplier for asset in PRODUCTION_ASSETS
         }
         self._true_temp_bias_c: dict[str, float] = {
-            asset: PLANTSIM_HIDDEN_TEMP_BIAS_C for asset in PRODUCTION_ASSETS
+            asset: temp_bias_c for asset in PRODUCTION_ASSETS
         }
-        self._true_cycle_factor: float = PLANTSIM_HIDDEN_CYCLE_FACTOR
+        self._true_cycle_factor: float = cycle_factor
 
         self._temps_true: dict[str, float] = {
             asset: AMBIENT_MEAN_C for asset in ALL_ASSETS
@@ -160,6 +166,18 @@ class PlantSim:
     def set_chiller(self, chiller_on: bool) -> None:
         """Toggle the plant chiller state."""
         self._chiller_on = chiller_on
+
+    def set_tariff_override(self, tariff_override: str | None) -> None:
+        """Choose the tariff tier at setup, then follow normal time-of-use windows."""
+        self._tariff_override = tariff_override
+        self._tariff_clock_offset_min = (
+            tariff_start_offset_minutes(
+                CLOCK_START_MINUTE + self._tick,
+                tariff_override,
+            )
+            if tariff_override is not None
+            else 0
+        )
 
     def inject_drift(
         self,
@@ -241,7 +259,7 @@ class PlantSim:
         """Advance hidden plant state by one 1-minute tick and emit 4 asset frames."""
         t = self._tick
         clock_min = CLOCK_START_MINUTE + t
-        tier = _tariff_tier_name(clock_min)
+        tier = _tariff_tier_name(clock_min + self._tariff_clock_offset_min)
 
         amb_noise = float(self._rng.normal(0.0, AMBIENT_NOISE_SIGMA_C))
         t_amb = compute_ambient_temp_c(clock_min, self._ambient_offset_c, amb_noise)

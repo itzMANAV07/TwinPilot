@@ -37,6 +37,7 @@ from backend.config import (
     WEAR_MIN,
 )
 from backend.schemas import ScenarioSpec, TwinSnapshot
+from backend.sim.order_context import resolve_order_target_units
 from backend.sim.physics import (
     compute_chiller_power_from_loads_kw,
     compute_heat_load_kw,
@@ -45,6 +46,7 @@ from backend.sim.physics import (
     compute_steady_state_temp_c,
     compute_wear_rate_per_hour,
     step_thermal_lag_c,
+    tariff_start_offset_minutes,
 )
 from backend.twin.parameters import TwinTheta, theta_from_snapshot
 
@@ -149,8 +151,14 @@ def step_cell_flow(
     }
 
 
-def _build_tariff_schedule(start_clock_min: int, horizon_ticks: int) -> np.ndarray:
+def _build_tariff_schedule(
+    start_clock_min: int,
+    horizon_ticks: int,
+    tariff_override: str | None = None,
+) -> np.ndarray:
     """Precompute per-tick tariff rate array for fast energy cost accumulation."""
+    if tariff_override is not None:
+        start_clock_min += tariff_start_offset_minutes(start_clock_min, tariff_override)
     hours = (
         (start_clock_min + np.arange(horizon_ticks)) // MINUTES_PER_HOUR
     ) % HOURS_PER_DAY
@@ -229,6 +237,7 @@ class EpisodeResult:
     proc_draws_by_asset: dict[str, list[float]] = field(default_factory=dict)
     asset_utilization: dict[str, float] = field(default_factory=dict)
     power_trace_kw: list[float] = field(default_factory=list)
+    hourly_trace: list[dict[str, float | int | str]] = field(default_factory=list)
 
 
 @dataclass
@@ -249,6 +258,7 @@ class _MachineRuntime:
     repair_remaining_ticks: int = 0
     down_event: simpy.Event | None = None
     active_minutes_hour: float = 0.0
+    speed_minutes_hour: float = 0.0
     started_count: int = 0
     proc_draws: list[float] = field(default_factory=list)
     process: simpy.Process | None = None
@@ -340,6 +350,8 @@ def _run_machine_process(
     buf_out: simpy.Container | None,
     draw_source: _ProcDrawSource,
     nominal_cycle_min: float,
+    speed_multiplier: float,
+    speed_duration_ticks: int,
     max_units_to_start: int | None,
     stop_flag: dict[str, bool],
     on_complete_callback: Callable[[float], None] | None,
@@ -371,14 +383,37 @@ def _run_machine_process(
             machine.is_processing = True
             seg_start = float(env.now)
             machine.current_seg_start = seg_start
+            active_speed = (
+                speed_multiplier
+                if seg_start < speed_duration_ticks
+                else DEFAULT_SPEED_MULTIPLIER
+            )
+            until_speed_change = max(0.0, speed_duration_ticks - seg_start)
+            segment_work = remaining / active_speed
+            segment_minutes = (
+                min(segment_work, until_speed_change)
+                if until_speed_change > 0.0
+                else segment_work
+            )
+            segment_finishes_unit = (
+                until_speed_change <= 0.0 or segment_work <= until_speed_change
+            )
             try:
-                yield env.timeout(remaining)
+                yield env.timeout(segment_minutes)
                 machine.busy_time_total += float(env.now) - seg_start
-                remaining = 0.0
+                if segment_finishes_unit:
+                    remaining = 0.0
+                else:
+                    remaining = max(
+                        0.0,
+                        remaining - (float(env.now) - seg_start) * active_speed,
+                    )
             except simpy.Interrupt:
                 elapsed = float(env.now) - seg_start
                 machine.busy_time_total += elapsed
-                remaining = max(0.0, remaining - elapsed)
+                remaining = max(0.0, remaining - elapsed * active_speed)
+                if remaining <= 1e-9:
+                    remaining = 0.0
             finally:
                 machine.is_processing = False
 
@@ -431,14 +466,12 @@ def run_cell_episode(
     horizon_hours = horizon_ticks / float(MINUTES_PER_HOUR)
     n_hours = math.ceil(horizon_ticks / float(MINUTES_PER_HOUR))
     speed = scenario.speed_multiplier
-
-    order_qty_total = max(
-        0,
-        round(
-            snapshot.order_quantity
-            * (1.0 + scenario.order_quantity_delta_pct / PCT_SCALE)
-        ),
+    speed_duration_ticks = round(
+        min(scenario.speed_duration_hours or scenario.horizon_hours, scenario.horizon_hours)
+        * MINUTES_PER_HOUR
     )
+
+    order_qty_total = resolve_order_target_units(snapshot, scenario)
     due_rel_tick = max(0, snapshot.order_due_tick - snapshot.tick)
     remaining_order_units = max(0, order_qty_total - snapshot.order_completed_units)
     in_buffers = (
@@ -481,7 +514,9 @@ def run_cell_episode(
         else:
             fail_uniforms[asset_id] = np.ones(n_hours, dtype=np.float64)
 
-    tariff_rates = _build_tariff_schedule(snapshot.clock_minutes, horizon_ticks)
+    tariff_rates = _build_tariff_schedule(
+        snapshot.clock_minutes, horizon_ticks, snapshot.tariff_override
+    )
     clock_mins = snapshot.clock_minutes + np.arange(horizon_ticks)
     phases = (
         2.0
@@ -573,8 +608,8 @@ def run_cell_episode(
 
     for asset_id in active_assets:
         asset_cfg = cfg.ASSET_TABLE[asset_id]
-        cycle_min = (asset_cfg.cycle_time_min or 1.0) * active_theta.cycle_factor / speed
-        chunk_est = max(64, math.ceil(horizon_ticks / max(0.5, cycle_min)) + 32)
+        cycle_min = (asset_cfg.cycle_time_min or 1.0) * active_theta.cycle_factor
+        chunk_est = max(64, math.ceil(horizon_ticks * max(speed, 1.0) / max(0.5, cycle_min)) + 32)
         draw_src = _ProcDrawSource(
             rng=streams.proc_rngs[asset_id] if streams is not None else None,
             noise_enabled=opts.noise_enabled,
@@ -590,6 +625,8 @@ def run_cell_episode(
                 buf_out=buf_out,
                 draw_source=draw_src,
                 nominal_cycle_min=cycle_min,
+                speed_multiplier=speed,
+                speed_duration_ticks=speed_duration_ticks,
                 max_units_to_start=max_starts,
                 stop_flag=stop_flag,
                 on_complete_callback=callback,
@@ -597,6 +634,10 @@ def run_cell_episode(
         )
 
     power_trace_kw: list[float] = []
+    hourly_trace: list[dict[str, float | int | str]] = []
+    prs_failure_survival = 1.0
+    buf_cnc_prs: simpy.Container | None = None
+    buf_prs_cnv: simpy.Container | None = None
 
     # Pre-hoist tick-invariant machine coefficients so the inner minute loop stays lightweight
     tau_alpha = 1.0 - math.exp(-1.0 / cfg.THERMAL_LAG_TAU_MIN)
@@ -650,7 +691,7 @@ def run_cell_episode(
         )
 
     def physics_and_clock() -> Iterable[simpy.Event]:
-        nonlocal batch_remaining_ticks
+        nonlocal batch_remaining_ticks, prs_failure_survival
         repair_log_mean = math.log(cfg.REPAIR_MEDIAN_HOURS)
         for tick in range(horizon_ticks):
             if opts.maintenance_enabled and maint_asset in machines and tick == maint_start_rel:
@@ -675,6 +716,9 @@ def run_cell_episode(
             q_prs = 0.0
 
             now_val = float(env.now)
+            active_speed = (
+                speed if tick < speed_duration_ticks else DEFAULT_SPEED_MULTIPLIER
+            )
             for (
                 asset_id,
                 machine,
@@ -687,6 +731,9 @@ def run_cell_episode(
                 r_th_q_run_c,
                 r_th_q_def_c,
             ) in machine_const:
+                p_run_i = compute_machine_power_kw(asset_id, active_speed)
+                q_run_i = compute_heat_load_kw(asset_id, active_speed)
+                r_th_q_run_c = cfg.R_TH[asset_id] * q_run_i * chiller_factor
                 busy_now = machine.current_busy_time(now_val)
                 busy_frac = busy_now - machine.prev_busy_snapshot
                 if busy_frac < 0.0:
@@ -708,6 +755,7 @@ def run_cell_episode(
                     p_asset = p_idle_i + (p_run_i - p_idle_i) * busy_frac
                     q_asset = busy_frac * q_run_i + (1.0 - busy_frac) * q_idle_i
                     machine.active_minutes_hour += busy_frac
+                    machine.speed_minutes_hour += busy_frac * active_speed
                     t_ss = t_amb + (r_th_q_run_c + dt_fric_c * machine.wear) * busy_frac
                 else:
                     p_asset = p_idle_i
@@ -777,15 +825,19 @@ def run_cell_episode(
                     active_frac = min(
                         1.0, machine.active_minutes_hour / float(MINUTES_PER_HOUR)
                     )
+                    mean_active_speed = (
+                        machine.speed_minutes_hour / machine.active_minutes_hour
+                        if machine.active_minutes_hour > 0.0
+                        else DEFAULT_SPEED_MULTIPLIER
+                    )
                     machine.active_minutes_hour = 0.0
+                    machine.speed_minutes_hour = 0.0
                     if (
                         active_frac > 0.0
                         and not machine.under_maint
                         and not machine.under_repair
                     ):
-                        s_wear = (
-                            DEFAULT_SPEED_MULTIPLIER if machine.in_batch else speed
-                        )
+                        s_wear = DEFAULT_SPEED_MULTIPLIER if machine.in_batch else mean_active_speed
                         dw = (
                             compute_wear_rate_per_hour(
                                 asset_id=asset_id,
@@ -797,6 +849,8 @@ def run_cell_episode(
                         )
                         machine.wear = min(WEAR_MAX, max(WEAR_MIN, machine.wear + dw))
                         p_fail = compute_hourly_failure_prob(machine.wear)
+                        if asset_id == ASSET_PRS1:
+                            prs_failure_survival *= 1.0 - p_fail
                         if float(fail_uniforms[asset_id][hour_idx]) < p_fail:
                             if asset_id == ASSET_PRS1:
                                 stats["critical_breakdown"] = True
@@ -817,6 +871,24 @@ def run_cell_episode(
                             if machine.in_batch:
                                 machine.in_batch = False
                             _interrupt_if_running(machine)
+
+                if opts.record_trace and (tick + 1) % MINUTES_PER_HOUR == 0:
+                    hour = (tick + 1) // MINUTES_PER_HOUR
+                    prs = machines.get(ASSET_PRS1)
+                    rate = float(tariff_rates[tick])
+                    tariff_tier = "peak" if rate >= 10.0 else "mid" if rate >= 7.0 else "off_peak"
+                    hourly_trace.append(
+                        {
+                            "hour": hour,
+                            "prs1_temperature_c": float(prs.temp_c if prs else snapshot.ambient_temp_c),
+                            "prs1_wear": float(prs.wear if prs else snapshot.assets[ASSET_PRS1].wear),
+                            "cumulative_units": int(snapshot.order_completed_units) + int(stats["completed_in_horizon"]),
+                            "buffer_cnc_to_prs": int(buf_cnc_prs.level) if buf_cnc_prs is not None else 0,
+                            "buffer_prs_to_cnv": int(buf_prs_cnv.level) if buf_prs_cnv is not None else 0,
+                            "cumulative_failure_risk": float(1.0 - prs_failure_survival),
+                            "tariff_tier": tariff_tier,
+                        }
+                    )
 
     env.process(physics_and_clock())
     env.run(until=horizon_ticks)
@@ -880,4 +952,5 @@ def run_cell_episode(
         },
         asset_utilization=asset_utilization,
         power_trace_kw=power_trace_kw,
+        hourly_trace=hourly_trace,
     )

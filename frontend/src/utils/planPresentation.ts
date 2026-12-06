@@ -1,5 +1,13 @@
 import type { BranchResult, ScenarioSpec } from "../types/api";
 
+export function allPlansMissDeadlineGoal(
+  onTimeProbabilities: readonly number[],
+  goal = 0.7
+): boolean {
+  return onTimeProbabilities.length > 0 &&
+    onTimeProbabilities.every((probability) => probability < goal);
+}
+
 export function planDisplayName(
   branch: BranchResult,
   preliminary = false
@@ -8,6 +16,7 @@ export function planDisplayName(
   if (branch.branch_id === "operator") return "Your change";
   if (branch.is_recommended) {
     if (preliminary) return "Early recommendation";
+    if (branch.sim_result.kpis.on_time_probability.value < 0.7) return "Best available plan";
     return branch.gate_result.passed ? "Recommended plan" : "No safe plan yet";
   }
   return branch.label;
@@ -17,7 +26,10 @@ export function scenarioChangeLabels(scenario: ScenarioSpec): string[] {
   const labels: string[] = [];
   const speedPercent = Math.round((scenario.speed_multiplier - 1) * 100);
   if (speedPercent !== 0) {
-    labels.push(`Speed ${speedPercent > 0 ? "+" : "−"}${Math.abs(speedPercent)}%`);
+    const duration = scenario.speed_duration_hours
+      ? ` for ${Math.round(scenario.speed_duration_hours)}h`
+      : "";
+    labels.push(`Speed ${speedPercent > 0 ? "+" : "−"}${Math.abs(speedPercent)}%${duration}`);
   }
 
   const shiftHours = Math.round(scenario.shift_hours);

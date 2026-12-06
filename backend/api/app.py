@@ -27,6 +27,7 @@ from backend.api.ledger import (
 )
 from backend.api.models import (
     CompileRequest,
+    DemoSetupRequest,
     HttpTelemetryPayload,
     RecalibrateRequest,
     ShockRequest,
@@ -61,6 +62,9 @@ from backend.config import (
     RUSH_ORDER_DELTA_PCT,
     R_HISTORY_LENGTH,
     SURROGATE_ENABLED,
+    TWIN_INIT_CYCLE_FACTOR,
+    TWIN_INIT_TEMP_BIAS_C,
+    TWIN_INIT_WEAR_MULTIPLIER,
     WORK_ORDERS_DIR,
 )
 from backend.llm.compiler import compile_scenario
@@ -163,6 +167,8 @@ class TwinPilotRuntime:
     log_file_path: Path = field(default_factory=lambda: Path(LOG_FILE_PATH))
     golden_dir: Path = field(default_factory=lambda: Path(GOLDEN_CACHE_DIR))
     planner_budget_s: float = PLANNER_BUDGET_S
+    demo_order_due_hours: float | None = None
+    demo_scenario_press_wear: float | None = None
     runs_by_id: dict[str, RunResponse] = field(default_factory=dict)
     optimizations_by_id: dict[str, OptimizeResponse] = field(default_factory=dict)
     progress_by_id: dict[str, ProgressResponse] = field(default_factory=dict)
@@ -173,6 +179,7 @@ class TwinPilotRuntime:
     virtual_sensor_enabled: bool = True
     missed_telemetry_ticks: int = 0
     llm_fallback_active: bool = False
+    llm_fallback_reason: str = ""
     last_llm_error: str = ""
     startup_ledger_verify: LedgerVerifyResult | None = None
     logger: logging.Logger | None = None
@@ -411,6 +418,7 @@ def _serialize_snapshot_summary(snap: Any) -> dict[str, Any]:
         "chiller_on": snap.chiller_on,
         "drift_active": snap.drift_active,
         "peak_tariff_active": snap.peak_tariff_active,
+        "tariff_override": snap.tariff_override,
         "sensor_fault_active": snap.sensor_fault_active,
         "prs1_temp_c": prs.temp_c,
         "prs1_wear": prs.wear,
@@ -428,6 +436,20 @@ def _run_scenario_sync(
 ) -> RunResponse:
     """Synchronous Monte Carlo scenario run + grounded explanation executed off-loop."""
     snap = runtime.twin_state.snapshot()
+    if runtime.demo_scenario_press_wear is not None:
+        scenario_assets = dict(snap.assets)
+        scenario_assets[ASSET_PRS1] = scenario_assets[ASSET_PRS1].model_copy(
+            update={"wear": runtime.demo_scenario_press_wear}
+        )
+        snap = snap.model_copy(update={"assets": scenario_assets})
+    if req.scenario.ambient_offset_c is not None:
+        ambient_delta = req.scenario.ambient_offset_c - snap.ambient_offset_c
+        snap = snap.model_copy(
+            update={
+                "ambient_offset_c": req.scenario.ambient_offset_c,
+                "ambient_temp_c": snap.ambient_temp_c + ambient_delta,
+            }
+        )
     sid = req.scenario.scenario_id
     n_runs_final = req.n_runs if req.n_runs is not None else N_RUNS_FINAL
 
@@ -458,11 +480,19 @@ def _run_scenario_sync(
             use_pool=True,
             n_runs_final=n_runs_final,
             n_runs_screening=N_RUNS_SCREENING,
+            request_supported=req.request_supported,
+            request_message=req.request_message,
+            operator_guidance=req.operator_guidance,
         )
     except OrderDuePassedError as exc:
         runtime.progress_by_id.pop(sid, None)
         raise ApiDomainError(409, exc.code, exc.message) from exc
-    if run_res.budget_exceeded and offline:
+    if (
+        run_res.budget_exceeded
+        and offline
+        and req.request_supported
+        and req.scenario.reported_issue is None
+    ):
         golden_key = resolve_golden_scenario_key(req.scenario, snap)
         golden_resp = load_golden_run_response(
             golden_key,
@@ -496,6 +526,11 @@ def _run_scenario_sync(
     explained = explain_run_response(run_res, provider=provider)
     if not offline and (fallback_used or explained.explanation_source == "template"):
         runtime.llm_fallback_active = True
+        runtime.llm_fallback_reason = (
+            "The configured AI provider was unavailable; TwinPilot used its checked planner summary."
+            if fallback_used
+            else "The AI explanation did not pass validation; TwinPilot used its checked planner summary."
+        )
         if fallback_err:
             runtime.last_llm_error = fallback_err
     return explained
@@ -517,7 +552,12 @@ def create_app(
     planner_budget_s: float = PLANNER_BUDGET_S,
 ) -> FastAPI:
     """Build configured FastAPI application with persistent process pool & WAL ledger."""
-    plant = PlantSim(seed=plant_seed)
+    plant = PlantSim(
+        seed=plant_seed,
+        wear_multiplier=TWIN_INIT_WEAR_MULTIPLIER,
+        temp_bias_c=TWIN_INIT_TEMP_BIAS_C,
+        cycle_factor=TWIN_INIT_CYCLE_FACTOR,
+    )
     twin_state = TwinState(plant=plant, warm_start=warm_start)
     ledger = LedgerStore(db_path=ledger_db_path)
     envelope = get_default_envelope()
@@ -670,6 +710,7 @@ def create_app(
             "llm_provider": prov_name,
             "llm_model": prov_model,
             "llm_fallback_active": runtime.llm_fallback_active,
+            "llm_fallback_reason": runtime.llm_fallback_reason,
             "surrogate_enabled": bool(SURROGATE_ENABLED),
             "surrogate_status": (
                 "enabled"
@@ -769,11 +810,23 @@ def create_app(
         provider, fallback_used, fallback_err = _resolve_llm_provider_safe(
             runtime, offline=offline
         )
-        comp = await asyncio.to_thread(compile_scenario, req.text, provider=provider)
+        comp = await asyncio.to_thread(
+            compile_scenario, req.text, provider=provider, allow_clamp=False
+        )
 
-        if not offline and (fallback_used or comp.compile_path != "llm"):
+        rule_fallback_used = (
+            comp.compile_path == "rules"
+            and comp.request_supported
+            and comp.message.startswith("Compiled via offline rule parser")
+        )
+        if not offline and (fallback_used or rule_fallback_used):
             runtime.llm_fallback_active = True
-            reason_note = fallback_err or "LLM returned invalid/unparseable output"
+            reason_note = fallback_err or "LLM returned an unusable interpretation"
+            runtime.llm_fallback_reason = (
+                "The configured AI provider was unavailable; TwinPilot used built-in rules."
+                if fallback_used
+                else "The AI response could not be used; TwinPilot interpreted this request with built-in rules."
+            )
             runtime.last_llm_error = reason_note
             if comp.compile_path == "rules" and fallback_used:
                 comp = comp.model_copy(
@@ -791,9 +844,10 @@ def create_app(
             )
         else:
             runtime.llm_fallback_active = False
+            runtime.llm_fallback_reason = ""
             runtime.last_llm_error = ""
 
-        if comp.valid and comp.scenario is not None:
+        if comp.valid and comp.scenario is not None and comp.request_supported:
             runtime.active_scenario = comp.scenario
 
         await runtime.ledger.log_event(
@@ -803,6 +857,7 @@ def create_app(
                 "spec": comp.scenario.model_dump(mode="json") if comp.scenario else None,
                 "path": comp.compile_path,
                 "valid": comp.valid,
+                "request_supported": comp.request_supported,
                 "clamped": comp.clamped,
                 "offline_mode": offline,
                 "llm_fallback_active": runtime.llm_fallback_active,
@@ -825,10 +880,13 @@ def create_app(
         n_runs_final = req.n_runs if req.n_runs is not None else N_RUNS_FINAL
         est_total = (
             2 * n_runs_final
+            if not req.request_supported
+            else 2 * n_runs_final
             + 18 * N_RUNS_SCREENING
             + 4 * n_runs_final
         )
-        runtime.active_scenario = req.scenario
+        if req.request_supported:
+            runtime.active_scenario = req.scenario
         runtime.progress_by_id[sid] = ProgressResponse(
             scenario_id=sid,
             phase="Phase A",
@@ -862,6 +920,8 @@ def create_app(
                 "model_path": "SimPy+ProcessPool",
                 "explanation_source": explained.explanation_source,
                 "offline_mode": offline,
+                "request_supported": explained.request_supported,
+                "request_message": explained.request_message,
                 "budget_exceeded": explained.budget_exceeded,
                 "trust": explained.trust_summary.model_dump(mode="json"),
             },
@@ -931,23 +991,26 @@ def create_app(
             new_qty = round(
                 DEFAULT_ORDER_QTY * (1.0 + RUSH_ORDER_DELTA_PCT / PCT_SCALE)
             )
-            new_due = runtime.twin_state.tick + round(
-                DEFAULT_ORDER_DUE_HOURS * MINUTES_PER_HOUR
-            )
+            due_hours = runtime.demo_order_due_hours or DEFAULT_ORDER_DUE_HOURS
+            new_due = runtime.twin_state.tick + round(due_hours * MINUTES_PER_HOUR)
             runtime.twin_state.set_order(
                 order_quantity=new_qty,
                 order_due_tick=new_due,
+                order_completed_units=0,
             )
             details.update(
                 {
                     "order_quantity": new_qty,
                     "order_due_tick": new_due,
                     "delta_pct": RUSH_ORDER_DELTA_PCT,
+                    "order_due_hours": due_hours,
                 }
             )
         elif name == ShockName.PEAK_TARIFF.value:
-            runtime.twin_state.set_flags(peak_tariff_active=True)
-            details.update({"peak_tariff_active": True})
+            runtime.plant.set_tariff_override("peak")
+            runtime.twin_state.set_tariff_override("peak")
+            _advance_single_tick(runtime)
+            details.update({"peak_tariff_active": True, "tariff_tier": "peak"})
         elif name == ShockName.INJECT_DRIFT.value:
             inject_tick = runtime.twin_state.tick
             runtime.plant.inject_drift()
@@ -998,6 +1061,39 @@ def create_app(
         return {
             "status": "applied",
             "shock": name,
+            "tick": snap.tick,
+            "details": details,
+            "snapshot_summary": _serialize_snapshot_summary(snap),
+        }
+
+    @app.post("/demo/setup")
+    async def post_demo_setup(req: DemoSetupRequest) -> dict[str, Any]:
+        """Set explicit press condition, tariff start tier, and order deadline for a demo."""
+        now_tick = runtime.twin_state.tick
+        due_tick = now_tick + round(req.order_due_hours * MINUTES_PER_HOUR)
+        tariff_override = None if req.tariff_tier == "auto" else req.tariff_tier
+        runtime.demo_order_due_hours = req.order_due_hours
+        runtime.plant.set_tariff_override(tariff_override)
+        runtime.demo_scenario_press_wear = req.scenario_press_wear
+        runtime.twin_state.set_demo_setup(
+            order_quantity=DEFAULT_ORDER_QTY,
+            order_due_tick=due_tick,
+            tariff_override=tariff_override,
+        )
+        _advance_single_tick(runtime)
+        snap = runtime.twin_state.snapshot()
+        details = {
+            "scenario_press_wear": req.scenario_press_wear,
+            "tariff_tier": req.tariff_tier,
+            "order_due_hours": req.order_due_hours,
+            "order_due_tick": due_tick,
+        }
+        await runtime.ledger.log_event(
+            "demo_setup",
+            {"tick": snap.tick, "details": details},
+        )
+        return {
+            "status": "applied",
             "tick": snap.tick,
             "details": details,
             "snapshot_summary": _serialize_snapshot_summary(snap),
@@ -1098,6 +1194,13 @@ def create_app(
                 404,
                 "SCENARIO_NOT_FOUND",
                 f"Scenario {req.scenario_id!r} not found; run POST /scenario/run or POST /optimize first.",
+            )
+        if run_res is not None and not run_res.request_supported:
+            raise ApiDomainError(
+                409,
+                "REQUEST_NOT_SIMULATED",
+                run_res.request_message
+                or "This idea was not simulated, so it cannot be approved as a work order.",
             )
         candidates = (
             list(run_res.branches) if run_res is not None else []

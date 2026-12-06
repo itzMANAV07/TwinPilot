@@ -29,6 +29,8 @@ export const LedgerTab: React.FC<LedgerTabProps> = ({
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState<FriendlyErrorInfo | null>(null);
   const [expandedDetails, setExpandedDetails] = useState<Record<number, boolean>>({});
+  const [copyNotice, setCopyNotice] = useState("");
+  const [chainSweepKey, setChainSweepKey] = useState(0);
 
   const loadEntries = useCallback(async () => {
     setLoading(true);
@@ -59,10 +61,22 @@ export const LedgerTab: React.FC<LedgerTabProps> = ({
     try {
       const res = await verifyLedger();
       setVerifyResult(res);
+      if (res.verified) setChainSweepKey((key) => key + 1);
     } catch (err) {
       setError(toFriendlyError(err, "Unable to verify audit ledger."));
     } finally {
       setVerifying(false);
+    }
+  }, []);
+
+  const copyHash = useCallback(async (hash: string) => {
+    try {
+      await navigator.clipboard.writeText(hash);
+      setCopyNotice("Hash copied");
+      window.setTimeout(() => setCopyNotice(""), 1400);
+    } catch {
+      setCopyNotice("Copy unavailable in this browser");
+      window.setTimeout(() => setCopyNotice(""), 1800);
     }
   }, []);
 
@@ -145,6 +159,7 @@ export const LedgerTab: React.FC<LedgerTabProps> = ({
           <div className="muted-sm">{verifyResult.security_note}</div>
         </div>
       )}
+      {copyNotice && <span className="sr-only" role="status">{copyNotice}</span>}
 
       {loading && !ledgerData ? (
         <CardSkeleton lines={4} label="Loading audit ledger" />
@@ -153,6 +168,7 @@ export const LedgerTab: React.FC<LedgerTabProps> = ({
           <table className="data-table">
             <thead>
               <tr>
+                <th>Chain</th>
                 <th>Time (Local)</th>
                 <th>Event</th>
                 <th>Action taken</th>
@@ -163,17 +179,20 @@ export const LedgerTab: React.FC<LedgerTabProps> = ({
             <tbody>
               {(ledgerData?.entries ?? []).length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="waiting-data">
+                  <td colSpan={6} className="waiting-data">
                     No decisions recorded yet
                   </td>
                 </tr>
               ) : (
-                [...(ledgerData?.entries ?? [])].reverse().map((entry) => {
+                [...(ledgerData?.entries ?? [])].reverse().map((entry, index, reversedEntries) => {
                   const isOpen = Boolean(expandedDetails[entry.entry_id]);
                   const details = describeLedgerEntry(entry.event_type, entry.payload);
+                  const chainIntact = Boolean(verifyResult?.verified);
+                  const sweepDelay = reversedEntries.length > 1 ? (index / (reversedEntries.length - 1)) * 350 : 0;
                   return (
                     <React.Fragment key={entry.entry_id}>
-                      <tr>
+                      <tr key={`chain-${entry.entry_id}-${chainSweepKey}`} className={`ledger-chain-row ${chainIntact ? "chain-intact" : ""}`} style={{ "--chain-delay": `${sweepDelay}ms` } as React.CSSProperties}>
+                        <td className="ledger-chain-cell"><span className="ledger-chain-link" aria-label={chainIntact ? "Chain intact" : "Not verified"} title={chainIntact ? "Chain intact" : "Verify the ledger chain"}><i /></span></td>
                         <td title={`Entry #${entry.entry_id} · UTC: ${entry.timestamp}`}>
                           {formatLocaleTimestamp(entry.timestamp)}
                         </td>
@@ -193,12 +212,12 @@ export const LedgerTab: React.FC<LedgerTabProps> = ({
                             </button>
                           </div>
                         </td>
-                        <td><code>{entry.prev_hash.slice(0, 12)}...</code></td>
-                        <td><code>{entry.hash.slice(0, 12)}...</code></td>
+                        <td><span className="hash-copy-cell"><code title={entry.prev_hash}>{entry.prev_hash.slice(0, 12)}...</code><button type="button" className="hash-copy-btn" aria-label={`Copy previous hash for entry ${entry.entry_id}`} onClick={() => void copyHash(entry.prev_hash)}>⧉</button></span></td>
+                        <td><span className="hash-copy-cell"><code title={entry.hash}>{entry.hash.slice(0, 12)}...</code><button type="button" className="hash-copy-btn" aria-label={`Copy hash for entry ${entry.entry_id}`} onClick={() => void copyHash(entry.hash)}>⧉</button></span></td>
                       </tr>
                       {isOpen && (
                         <tr className="ledger-detail-row">
-                          <td colSpan={5}>
+                          <td colSpan={6}>
                             <div className="ledger-detail-panel">
                               <section>
                                 <h4>What happened</h4>

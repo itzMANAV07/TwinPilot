@@ -351,7 +351,8 @@ def test_offline_mode_and_http_telemetry_adapter(
         form_comp = CompileResponse.model_validate(
             client.post("/scenario/compile", json={"text": "xyzzy frobnicate schedule"}).json()
         )
-        assert form_comp.valid is False
+        assert form_comp.valid is True
+        assert form_comp.request_supported is False
         assert form_comp.compile_path == "form"
 
         off_telem = client.post(

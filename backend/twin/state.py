@@ -98,6 +98,7 @@ class TwinState:
         self._drift_active = False
         self._drift_injected_tick: int | None = None
         self._peak_tariff_active = False
+        self._tariff_override: str | None = None
         self._sensor_fault_active = False
 
         self._rollback_pred_backup: list[TickSample] | None = None
@@ -408,6 +409,27 @@ class TwinState:
                 self._chiller_on = chiller_on
                 self._predictor.set_chiller(chiller_on)
 
+    def set_demo_setup(
+        self,
+        *,
+        order_quantity: int,
+        order_due_tick: int,
+        tariff_override: str | None,
+    ) -> None:
+        """Set repeatable synthetic demo inputs under the state lock."""
+        with self._lock:
+            self._order_quantity = order_quantity
+            self._order_due_tick = order_due_tick
+            self._order_completed_units = 0
+            self._tariff_override = tariff_override
+            self._peak_tariff_active = tariff_override == "peak"
+
+    def set_tariff_override(self, tariff_override: str | None) -> None:
+        """Set a demo tariff start tier without changing the active order."""
+        with self._lock:
+            self._tariff_override = tariff_override
+            self._peak_tariff_active = tariff_override == "peak"
+
     def ingest_tick_frames(self, frames: list[TelemetryFrame]) -> None:
         """Ingest one tick batch of TelemetryFrames, updating ring buffers and predictor."""
         if not frames:
@@ -425,6 +447,7 @@ class TwinState:
             batch_horizon_ticks = round(DEFAULT_BATCH_START_HOURS * MINUTES_PER_HOUR)
             if self._tick >= self._order_due_tick:
                 self._order_completed_units = 0
+                self._order_quantity = DEFAULT_ORDER_QTY
                 self._order_due_tick = self._tick + order_horizon_ticks
             if self._tick > self._maintenance_start_tick:
                 self._maintenance_start_tick = self._tick + maint_horizon_ticks
@@ -614,6 +637,7 @@ class TwinState:
                 drift_active=self._drift_active,
                 drift_injected_tick=self._drift_injected_tick,
                 peak_tariff_active=self._peak_tariff_active,
+                tariff_override=self._tariff_override,
                 sensor_fault_active=self._sensor_fault_active,
             )
             return snap.model_copy(deep=True)

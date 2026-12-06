@@ -7,7 +7,7 @@ from concurrent.futures import ProcessPoolExecutor
 import math
 import os
 import threading
-from typing import Any
+from typing import Any, Callable
 
 for _blas_var in (
     "OPENBLAS_NUM_THREADS",
@@ -267,6 +267,7 @@ def run_branches_batch(
     theta: TwinTheta | None = None,
     use_pool: bool = True,
     options: CellSimOptions | None = None,
+    progress_cb: Callable[[int, int], None] | None = None,
 ) -> list[SimResult]:
     """Execute multiple branches across the shared persistent process pool."""
     if not branch_specs:
@@ -287,13 +288,22 @@ def run_branches_batch(
         slices.append((scenario, n_runs, offset, offset + n_runs))
         offset += n_runs
 
+    completed = 0
     if use_pool and len(all_tasks) > 1:
         pool = create_pool()
-        workers = _POOL_WORKERS or 4
-        chunk = max(1, len(all_tasks) // (workers * 2))
-        all_episodes = list(pool.map(_run_episode_task, all_tasks, chunksize=chunk))
+        all_episodes = []
+        for episode in pool.map(_run_episode_task, all_tasks, chunksize=5):
+            all_episodes.append(episode)
+            completed += 1
+            if progress_cb is not None and (completed % 5 == 0 or completed == len(all_tasks)):
+                progress_cb(completed, len(all_tasks))
     else:
-        all_episodes = [_run_episode_task(task) for task in all_tasks]
+        all_episodes = []
+        for task in all_tasks:
+            all_episodes.append(_run_episode_task(task))
+            completed += 1
+            if progress_cb is not None and (completed % 5 == 0 or completed == len(all_tasks)):
+                progress_cb(completed, len(all_tasks))
 
     results: list[SimResult] = []
     for scenario, n_runs, start, end in slices:

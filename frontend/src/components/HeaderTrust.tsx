@@ -31,13 +31,14 @@ interface HeaderTrustProps {
   rHistory: ResidualPoint[];
   lastCompilePath: CompilePath | null;
   onRefreshState: () => void;
+  onToggleDemoDock: () => void;
 }
 
 function trustPillDisplayText(status: OverallTrustStatus, ready: boolean): string {
-  if (!ready) return "Checking model";
-  if (status === "Block") return "Needs review";
-  if (status === "Warn") return "Caution";
-  return "Checks clear";
+  if (!ready) return "Checking envelope";
+  if (status === "Block") return "Envelope Lockout · Approval Blocked";
+  if (status === "Warn") return "Advisory Caution · Sign-off Required";
+  return "Nominal Envelope";
 }
 
 export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
@@ -58,6 +59,7 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
     rHistory,
     lastCompilePath,
     onRefreshState,
+    onToggleDemoDock,
   }) => {
     const [drawerOpen, setDrawerOpen] = useState(false);
     useEffect(() => {
@@ -72,9 +74,7 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
     }, [drawerOpen]);
 
     const isOffline = Boolean(health?.offline_mode);
-    const llmFallback =
-      Boolean(health?.llm_fallback_active) ||
-      (!isOffline && lastCompilePath === "rules");
+    const llmFallback = Boolean(health?.llm_fallback_active);
     const providerLabel = isOffline
       ? "Demo mode"
       : health?.llm_provider === "GROQ"
@@ -131,6 +131,7 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
                 Validation
               </button>
             </nav>
+            <span className="pill badge-neutral cell-id-pill">CELL-01</span>
           </div>
 
           <div className="header-right-cluster">
@@ -168,14 +169,32 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
                   <span className="waiting-data">{WAITING_FOR_DATA}</span>
                 )}
               </span>
+              {(health?.stale_ticks ?? 0) > 10 && (
+                <span className="pill telemetry-stale-pill" role="alert" title={`${health?.stale_ticks} simulation ticks since the last sensor reading`}>
+                  <StatusIcon tone="block" /> TELEMETRY STALE · {health?.stale_ticks} TICKS · APPROVAL LOCKED
+                </span>
+              )}
             </div>
 
             <div className="overall-trust-box">
+              <div className="envelope-mini-chips" aria-label="Trust signal summary">
+                {visibleChips.map((chip) => (
+                  <span
+                    key={`mini-${chip.name}`}
+                    className={`envelope-mini-chip ${statusToClass(chip.status)}`}
+                    title={`${chip.label}: ${chip.reason}`}
+                    aria-label={`${chip.name}: ${chip.label}, ${chip.score === null ? "not used" : chip.score.toFixed(2)}`}
+                  >
+                    <b>{chip.name}</b>
+                    <span>{chip.score === null ? "n/a" : chip.score.toFixed(2)}</span>
+                  </span>
+                ))}
+              </div>
               <button
                 type="button"
                 className={`pill trust-trigger-pill ${trustReady ? statusToClass(shownStatus) : "badge-neutral"}`}
                 data-trust-status={trustReady ? shownStatus : "Checking"}
-                aria-label={`Model status: ${trustPillText}`}
+                aria-label={`Operating envelope: ${trustPillText}`}
                 aria-expanded={drawerOpen}
                 aria-controls="model-health-drawer"
                 onClick={() => setDrawerOpen((v) => !v)}
@@ -187,6 +206,9 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
                 </span>
               </button>
             </div>
+            <button type="button" className="demo-dock-icon" onClick={onToggleDemoDock} aria-label="Open scenario simulator dock" aria-keyshortcuts="Shift+D" title="Scenario simulator · Shift+D">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/><circle cx="7" cy="5" r="1.8"/><circle cx="13" cy="10" r="1.8"/><circle cx="9" cy="15" r="1.8"/></svg>
+            </button>
           </div>
         </div>
 
@@ -195,11 +217,11 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
             id="model-health-drawer"
             className="trust-strip model-health-drawer"
             role="region"
-            aria-label="Trust assessment panel"
+            aria-label="Operating envelope monitor"
           >
             <div className="drawer-head-row">
               <div className="drawer-head-left">
-                <h2 className="drawer-heading">Model health</h2>
+                <h2 className="drawer-heading">Operating envelope monitor</h2>
                 <button
                   type="button"
                   className="btn-secondary btn-sm"
@@ -239,7 +261,7 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
                 {llmFallback && (
                   <span
                     className="pill badge-warn"
-                    title="This result used TwinPilot’s built-in backup because the AI response could not be used."
+                    title={health?.llm_fallback_reason || "The AI response could not be used; TwinPilot used its checked planner summary."}
                   >
                     <StatusIcon tone="warn" />
                     Built-in backup used

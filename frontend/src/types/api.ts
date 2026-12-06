@@ -33,6 +33,7 @@ export type TrustPolicyDecision =
 export const SCENARIO_BOUNDS = {
   shift_hours: { min: -12, max: 72, step: 1, defaultValue: 0 },
   speed_multiplier: { min: 0.8, max: 1.3, step: 0.01, defaultValue: 1.0 },
+  speed_duration_hours: { min: 1, max: 168 },
   batch_offset_hours: { min: 0, max: 24, step: 1, defaultValue: 0 },
   order_quantity_delta_pct: { min: -50, max: 200, step: 5, defaultValue: 0 },
   horizon_hours: { min: 1, max: 168, step: 1, defaultValue: 72 },
@@ -47,9 +48,12 @@ export interface ScenarioSpec {
   asset_id: AssetId;
   shift_hours: number;
   speed_multiplier: number;
+  speed_duration_hours?: number | null;
   batch_offset_hours: number;
   order_quantity_delta_pct: number;
   horizon_hours: number;
+  ambient_offset_c?: number | null;
+  reported_issue?: string | null;
   source_text: string;
 }
 
@@ -92,6 +96,7 @@ export interface TwinSnapshot {
   drift_active: boolean;
   drift_injected_tick: number | null;
   peak_tariff_active: boolean;
+  tariff_override: "off_peak" | "mid" | "peak" | null;
   sensor_fault_active: boolean;
 }
 
@@ -216,11 +221,35 @@ export interface BranchResult {
   trust_result: TrustResult;
   is_recommended: boolean;
   is_in_envelope: boolean;
+  hourly_trajectory: HourlyTrajectoryPoint[];
+  risk_attributions: RiskAttribution[];
+}
+
+export interface RiskAttribution {
+  driver: "Maintenance timing" | "Production speed" | "Batch timing";
+  contribution: number;
+  screening_runs: number;
+}
+
+export interface HourlyTrajectoryPoint {
+  hour: number;
+  prs1_temperature_c: number;
+  prs1_wear: number;
+  cumulative_units: number;
+  buffer_cnc_to_prs: number;
+  buffer_prs_to_cnv: number;
+  cumulative_failure_risk: number;
+  tariff_tier: "off_peak" | "mid" | "peak";
 }
 
 export interface RunResponse {
   scenario_id: string;
   snapshot_tick: number;
+  request_supported: boolean;
+  request_message: string;
+  operator_guidance: string;
+  order_target_units: number | null;
+  order_hours_available: number | null;
   baseline: BranchResult;
   operator_plan: BranchResult;
   recommended_plan: BranchResult;
@@ -252,6 +281,8 @@ export interface CompileResponse {
   scenario: ScenarioSpec | null;
   compile_path: CompilePath;
   valid: boolean;
+  request_supported: boolean;
+  operator_guidance: string;
   clamped: boolean;
   clamp_notes: string[];
   gate_precheck: GateResult | null;
@@ -345,6 +376,7 @@ export interface SnapshotSummary {
   chiller_on: boolean;
   drift_active: boolean;
   peak_tariff_active: boolean;
+  tariff_override: "off_peak" | "mid" | "peak" | null;
   sensor_fault_active: boolean;
   prs1_temp_c: number;
   prs1_wear: number;
@@ -372,6 +404,7 @@ export interface HealthResponse {
   llm_provider?: string;
   llm_model?: string;
   llm_fallback_active?: boolean;
+  llm_fallback_reason?: string;
   surrogate_enabled?: boolean;
   surrogate_status?: string;
   log_file?: string;
@@ -422,6 +455,19 @@ export interface ShockResponse {
   shock: string;
   tick: number;
   details: Record<string, unknown>;
+  snapshot_summary: SnapshotSummary;
+}
+
+export interface DemoSetupRequest {
+  scenario_press_wear: number;
+  order_due_hours: number;
+  tariff_tier: "auto" | "off_peak" | "mid" | "peak";
+}
+
+export interface DemoSetupResponse {
+  status: string;
+  tick: number;
+  details: DemoSetupRequest & { order_due_tick: number };
   snapshot_summary: SnapshotSummary;
 }
 

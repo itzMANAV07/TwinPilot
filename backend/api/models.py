@@ -28,6 +28,14 @@ class ShockRequest(BaseModel):
     clear: bool = False
 
 
+class DemoSetupRequest(BaseModel):
+    """Repeatable scenario inputs for wear, tariff start, and order timing."""
+
+    scenario_press_wear: float = Field(..., ge=0.05, le=0.95)
+    order_due_hours: float = Field(..., ge=6.0, le=72.0)
+    tariff_tier: Literal["auto", "off_peak", "mid", "peak"] = "auto"
+
+
 class RecalibrateRequest(BaseModel):
     """Optional request payload for POST /twin/recalibrate."""
 

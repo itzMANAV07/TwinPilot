@@ -84,6 +84,7 @@ The run uses a shared snapshot for its alternatives. The planner screens candida
 - **D — Surrogate agreement:** compares the optional surrogate with simulation results. The surrogate is currently disabled because it does not meet its held-out error gate, so D displays “Not used” and is excluded from the score.
 - **Hard gates:** enforce deterministic operating limits separately from the trust summary. A blocked or unverified state prevents approval.
 - **Recovery:** simulated drift and sensor faults can be injected; recalibration has acceptance checks and rollback state is recorded when available.
+- **Demo start:** the live synthetic plant starts at the twin's declared baseline so healthy startup does not create artificial residual drift. The explicit Drift control introduces the mismatch used in the recovery demo. Validation runs retain their separate hidden-parameter mismatch. Demo press-wear setup affects comparison snapshots only; it does not rewrite live sensor readings.
 
 ### Forecast calibration
 

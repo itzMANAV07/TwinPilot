@@ -8,6 +8,7 @@ import re
 
 from backend.config import (
     ASSET_PRS1,
+    AMBIENT_MEAN_C,
     BATCH_OFFSET_MAX_HOURS,
     BATCH_OFFSET_MIN_HOURS,
     DEFAULT_BATCH_OFFSET_HOURS,
@@ -80,7 +81,13 @@ _SPEED_PCT_RE = re.compile(
 )
 _SPEED_FASTER_RE = re.compile(
     r"(?:\b([+-]?\d+(?:\.\d+)?)\s*(?:%|percent\b)\s+faster\b|"
-    r"\b(?:speed\s+up|increase\s+speed(?:\s+by)?|faster\s+by)\s+([+-]?\d+(?:\.\d+)?)\s*(?:%|percent\b))",
+    r"\b(?:speed\s+up|increase\s+speed(?:\s+by)?|faster\s+by)\s+([+-]?\d+(?:\.\d+)?)\s*(?:%|percent\b)|"
+    r"\b(?:increase|raise|boost)\s+(?:the\s+)?(?:production|output|throughput)\b[^.;]{0,50}?\b(?:by|to)\s+([+-]?\d+(?:\.\d+)?)\s*(?:%|percent\b))",
+    re.IGNORECASE,
+)
+_SPEED_DURATION_RE = re.compile(
+    r"(?:\b(?:run|operate|set|keep)\b|\b(?:speed\s+up|increase\s+speed|decrease\s+speed|reduce\s+speed|slow\s+down)\b|\b(?:[+-]?\d+(?:\.\d+)?\s*(?:%|percent)\s+(?:faster|slower))\b|\b(?:increase|raise|boost)\s+(?:the\s+)?(?:production|output|throughput)\b)"
+    r"(?:(?!\band\b)[^.;]){0,100}?\b(?:for|during)\s+(?:the\s+next\s+)?([+-]?\d+(?:\.\d+)?)\s*(hours?|hrs?|hr|h)\b",
     re.IGNORECASE,
 )
 _SPEED_SLOWER_RE = re.compile(
@@ -143,6 +150,74 @@ _ORDER_CUT_RE = re.compile(
     r"\b(?:reduce|cut|decrease|lower)\s+(?:the\s+)?order\s+(?:quantity\s+)?(?:by\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent\b)",
     re.IGNORECASE,
 )
+_AMBIENT_TEMP_TARGET_RE = re.compile(
+    r"\b(?:ambient\s+)?(?:temper(?:a)?ature|temp)\b[^.;]{0,35}?\b(?:to|at)\s*"
+    r"([-+]?\d+(?:\.\d+)?)\s*(?:°\s*)?(?:celsius|celcius|celciuse|c)\b",
+    re.IGNORECASE,
+)
+_UNUSUAL_SOUND_RE = re.compile(
+    r"\b(?:strange|unusual|odd|abnormal)\s+(?:machine\s+)?(?:sounds?|noise)\b|"
+    r"\bmaking\s+(?:a\s+)?(?:strange|unusual|odd|abnormal)\s+(?:machine\s+)?(?:sound|noise)\b",
+    re.IGNORECASE,
+)
+_NEGATED_UNUSUAL_SOUND_RE = re.compile(
+    r"\b(?:no|without)\s+(?:(?:strange|unusual|odd|abnormal)\s+)?"
+    r"(?:machine\s+)?(?:sounds?|noise)\b|"
+    r"\b(?:not|isn't|isnt|never)\s+(?:making|producing|hearing)\s+"
+    r"(?:(?:strange|unusual|odd|abnormal)\s+)?(?:sounds?|noise)\b",
+    re.IGNORECASE,
+)
+_MACHINE_SHUTDOWN_RE = re.compile(
+    r"\b(?:(?:turn|switch|put|keep|leave|take|set)\s+(?:the\s+)?"
+    r"(?:machine|press|line|cell|equipment)\s+(?:completely\s+)?(?:off|offline)|"
+    r"(?:shut\s+down|shutdown|power\s+down|stop)\s+(?:the\s+)?"
+    r"(?:machine|press|line|cell|equipment)|"
+    r"(?:machine|press|line|cell|equipment)\s+(?:is\s+|will\s+be\s+)?(?:off|offline))\b",
+    re.IGNORECASE,
+)
+_UNMODELED_CAPACITY_RE = re.compile(
+    r"\b(?:add|bring\s+in|hire|schedule|staff|use|run\s+with)\s+"
+    r"(?:an?\s+|one\s+more\s+|a\s+second\s+|two\s+|three\s+|\d+\s+|more\s+|extra\s+|additional\s+|another\s+|new\s+)*"
+    r"(?:production\s+|factory\s+)?(?:shifts?|machines?|operators?|workers?|lines?|overtime)\b|"
+    r"\b(?:increase|expand)\s+(?:staffing|workforce|machine\s+capacity|production\s+capacity)\b",
+    re.IGNORECASE,
+)
+_NEGATED_MACHINE_SHUTDOWN_RE = re.compile(
+    r"\b(?:do\s+not|don't|dont|never|avoid)\s+(?:turn|switch|put|keep|leave|take|set|"
+    r"shut\s+down|shutdown|power\s+down|stop)\b",
+    re.IGNORECASE,
+)
+_DURATION_RE = re.compile(
+    r"\b\d+(?:\.\d+)?\s*(?:hours?|hrs?|hr|h|days?|d)\b",
+    re.IGNORECASE,
+)
+
+
+def has_reported_unusual_sound(text: str) -> bool:
+    """Return true only for a positive, operator-reported unusual sound."""
+    return bool(
+        _UNUSUAL_SOUND_RE.search(text)
+        and not _NEGATED_UNUSUAL_SOUND_RE.search(text)
+    )
+
+
+def is_machine_shutdown_request(text: str) -> bool:
+    """Detect time-bounded machine-off plans the simulator cannot currently model."""
+    return bool(
+        _MACHINE_SHUTDOWN_RE.search(text)
+        and _DURATION_RE.search(text)
+        and not _NEGATED_MACHINE_SHUTDOWN_RE.search(text)
+    )
+
+
+def is_unmodeled_capacity_request(text: str) -> bool:
+    """Detect added labor or equipment capacity that this model cannot simulate."""
+    for match in _UNMODELED_CAPACITY_RE.finditer(text):
+        prefix = text[max(0, match.start() - 45) : match.start()]
+        if re.search(r"\b(?:do\s+not|don't|dont|never|no|without|avoid)\s+(?:add\s+)?$", prefix, re.I):
+            continue
+        return True
+    return False
 _RUSH_KEYWORD_RE = re.compile(r"\brush\s+order\b", re.IGNORECASE)
 
 # Horizon pattern (not immediately following maintenance/batch keywords)
@@ -198,8 +273,19 @@ def clamp_and_validate_spec_dict(
 
     shift_val = float(raw.get("shift_hours") if raw.get("shift_hours") is not None else DEFAULT_SHIFT_HOURS)
     speed_val = float(raw.get("speed_multiplier") if raw.get("speed_multiplier") is not None else DEFAULT_SPEED_MULTIPLIER)
+    speed_duration_val = (
+        float(raw["speed_duration_hours"])
+        if raw.get("speed_duration_hours") is not None
+        else None
+    )
     batch_val = float(raw.get("batch_offset_hours") if raw.get("batch_offset_hours") is not None else DEFAULT_BATCH_OFFSET_HOURS)
     order_val = float(raw.get("order_quantity_delta_pct") if raw.get("order_quantity_delta_pct") is not None else 0.0)
+    ambient_offset = (
+        float(raw["ambient_offset_c"])
+        if raw.get("ambient_offset_c") is not None
+        else None
+    )
+    reported_issue = raw.get("reported_issue")
 
     if allow_clamp:
         shift_val, c1 = _clamp_with_note(shift_val, SHIFT_MIN_HOURS, SHIFT_MAX_HOURS, "shift_hours", clamp_notes)
@@ -224,9 +310,18 @@ def clamp_and_validate_spec_dict(
                 "asset_id": ASSET_PRS1,
                 "shift_hours": round(shift_val, 6),
                 "speed_multiplier": round(speed_val, 6),
+                "speed_duration_hours": (
+                    round(speed_duration_val, 6)
+                    if speed_duration_val is not None
+                    else None
+                ),
                 "batch_offset_hours": round(batch_val, 6),
                 "order_quantity_delta_pct": round(order_val, 6),
                 "horizon_hours": round(horizon_val, 6),
+                "ambient_offset_c": (
+                    round(ambient_offset, 6) if ambient_offset is not None else None
+                ),
+                "reported_issue": reported_issue,
                 "source_text": source_text,
             }
         )
@@ -259,6 +354,16 @@ def parse_scenario_rules(
             [],
             "Safety controls cannot be disabled or ignored; revise the request without override instructions.",
         )
+
+    # A requested Celsius target changes the modeled ambient baseline. It does
+    # not claim to directly set the machine's internal temperature.
+    ambient_temp_m = _AMBIENT_TEMP_TARGET_RE.search(cleaned)
+    ambient_offset_c = (
+        round(float(ambient_temp_m.group(1)) - AMBIENT_MEAN_C, 6)
+        if ambient_temp_m is not None
+        else None
+    )
+    reported_issue = "unusual_sound" if has_reported_unusual_sound(cleaned) else None
 
     sid = scenario_id or f"rules_{hashlib.sha256(cleaned.encode('utf-8')).hexdigest()[:8]}"
 
@@ -297,6 +402,8 @@ def parse_scenario_rules(
             maint_vals.append(-abs(mag))
         else:
             maint_vals.append(mag)
+    if reported_issue and not maint_vals:
+        maint_vals.append(-6.0)
 
     has_delay_word = bool(re.search(r"\b(?:delay|postpone|defer)\b.*\bmaintenance\b", cleaned, re.I))
     has_advance_word = bool(re.search(r"\b(?:advance|pull\s+forward|move\s+earlier)\b.*\bmaintenance\b", cleaned, re.I))
@@ -318,7 +425,7 @@ def parse_scenario_rules(
         pct = float(m.group(1) if m.group(1) is not None else m.group(2))
         speed_vals.append(pct / 100.0)
     for m in _SPEED_FASTER_RE.finditer(cleaned):
-        pct = float(m.group(1) if m.group(1) is not None else m.group(2))
+        pct = float(next(group for group in m.groups() if group is not None))
         speed_vals.append(1.0 + pct / 100.0)
     for m in _SPEED_SLOWER_RE.finditer(cleaned):
         pct = float(m.group(1) if m.group(1) is not None else m.group(2))
@@ -326,6 +433,8 @@ def parse_scenario_rules(
     for m in _SPEED_MULT_RE.finditer(cleaned):
         val = float(m.group(1) if m.group(1) is not None else m.group(2))
         speed_vals.append(val)
+    if reported_issue and not speed_vals:
+        speed_vals.append(0.9)
 
     has_faster = bool(_SPEED_FASTER_RE.search(cleaned))
     has_slower = bool(_SPEED_SLOWER_RE.search(cleaned))
@@ -340,6 +449,10 @@ def parse_scenario_rules(
 
     speed_matched = bool(speed_vals) or bool(_SPEED_NORMAL_RE.search(cleaned))
     speed_multiplier = speed_vals[0] if speed_vals else DEFAULT_SPEED_MULTIPLIER
+    speed_duration_m = _SPEED_DURATION_RE.search(cleaned) if speed_matched else None
+    speed_duration_hours = (
+        float(speed_duration_m.group(1)) if speed_duration_m is not None else None
+    )
 
     # Extract batch offset
     batch_vals: list[float] = []
@@ -379,7 +492,7 @@ def parse_scenario_rules(
     horizon_matched = horizon_m is not None
     horizon_hours = float(horizon_m.group(1)) if horizon_m is not None else DEFAULT_HORIZON_HOURS
 
-    if not any((maint_matched, speed_matched, batch_matched, order_matched, horizon_matched)):
+    if not any((maint_matched, speed_matched, batch_matched, order_matched, horizon_matched, ambient_temp_m)):
         msg = (
             "Operator text contains non-actionable gate/override phrasing; please use the form."
             if _NEGATED_GUARD_RE.search(cleaned)
@@ -387,7 +500,7 @@ def parse_scenario_rules(
         )
         return RuleParseResult(False, None, False, [], msg)
 
-    active_knobs = [maint_matched, batch_matched, speed_matched]
+    active_knobs = [maint_matched, batch_matched, speed_matched, ambient_temp_m is not None]
     if order_matched or sum(active_knobs) > 1 or horizon_matched and not any(active_knobs):
         decision_type: DecisionType = "combined"
     elif maint_matched:
@@ -402,9 +515,12 @@ def parse_scenario_rules(
             "decision_type": decision_type,
             "shift_hours": shift_hours,
             "speed_multiplier": speed_multiplier,
+            "speed_duration_hours": speed_duration_hours,
             "batch_offset_hours": batch_offset_hours,
             "order_quantity_delta_pct": order_delta_pct,
             "horizon_hours": horizon_hours,
+            "ambient_offset_c": ambient_offset_c,
+            "reported_issue": reported_issue,
         },
         source_text=text,
         scenario_id=sid,

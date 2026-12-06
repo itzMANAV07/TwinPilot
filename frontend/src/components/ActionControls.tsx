@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import type {
   BranchResult,
+  DemoSetupRequest,
+  DemoSetupResponse,
   OverallTrustStatus,
   RecalibrateResponse,
   RollbackResponse,
@@ -12,7 +14,7 @@ import {
   formatLocaleTimestamp,
   type FriendlyErrorInfo,
 } from "../utils/format";
-import { planDisplayName } from "../utils/planPresentation";
+import { planDisplayName, scenarioChangeLabels } from "../utils/planPresentation";
 import { ErrorCard } from "./FeedbackUi";
 import { StatusIcon } from "./StatusBadge";
 
@@ -37,6 +39,9 @@ function friendlyGateBlockReason(branch: BranchResult): string {
   if (failedRule?.rule_id === "speed_in_range") {
     return "The speed change is outside the checked range. Approval is paused.";
   }
+  if (failedRule?.rule_id === "reported_symptom_precaution") {
+    return "A reported unusual sound needs reduced speed and earlier maintenance before approval.";
+  }
   return "This plan did not pass a safety check. Review the plan before approving.";
 }
 
@@ -44,6 +49,9 @@ interface ApprovePanelProps {
   expanded: boolean;
   onExpand: () => void;
   selectedBranch: BranchResult | null;
+  requestSupported: boolean;
+  running: boolean;
+  telemetryStale: boolean;
   liveTrustStatus: OverallTrustStatus;
   liveTrustReason: string;
   approveBusy: boolean;
@@ -58,6 +66,9 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
     expanded,
     onExpand,
     selectedBranch,
+    requestSupported,
+    running,
+    telemetryStale,
     liveTrustStatus,
     liveTrustReason,
     approveBusy,
@@ -88,6 +99,12 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
     let disableReason = "";
     if (alreadyApproved && approvedOrder) {
       disableReason = `Already approved (${approvedOrder.work_order_id}): Approve cannot be pressed twice for this run.`;
+    } else if (telemetryStale) {
+      disableReason = "Telemetry is more than 10 ticks old. Approval is locked until fresh readings return.";
+    } else if (running) {
+      disableReason = "Finalist verification is still running.";
+    } else if (!requestSupported) {
+      disableReason = "This idea was not simulated, so it cannot be approved as a work order.";
     } else if (!selectedBranch) {
       disableReason = "Run a comparison to choose a plan first.";
     } else if (gateBlocked) {
@@ -106,7 +123,10 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
 
     const approveDisabled =
       approveBusy ||
+      running ||
+      telemetryStale ||
       alreadyApproved ||
+      !requestSupported ||
       !operatorName.trim() ||
       !selectedBranch ||
       gateBlocked ||
@@ -115,6 +135,12 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
 
     const summaryText = approvedOrder
       ? `Approved ${approvedOrder.work_order_id} (${approvedOrder.branch_label})`
+      : !requestSupported
+        ? "Request not simulated · approval paused"
+      : telemetryStale
+        ? "Telemetry stale · approval locked"
+      : running
+        ? "Verifying finalists…"
       : selectedBranch
         ? gateBlocked
           ? `${planDisplayName(selectedBranch)} · review required`
@@ -135,19 +161,6 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
           onClick={onExpand}
         >
           <span className="step-title-group">
-            <span
-              className={`step-badge ${
-                approvedOrder
-                  ? "step-badge-done"
-                  : !selectedBranch
-                    ? "step-badge-pending"
-                    : expanded
-                      ? "step-badge-active"
-                      : "step-badge-pending"
-              }`}
-            >
-              {approvedOrder ? "✓" : "3"}
-            </span>
             <span className="step-heading">Decide</span>
           </span>
           {!expanded && <span className="step-summary">{summaryText}</span>}
@@ -180,7 +193,7 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
                 type="text"
                 className="text-input-sm"
                 value={operatorName}
-                disabled={!selectedBranch || alreadyApproved}
+                disabled={!selectedBranch || alreadyApproved || running || telemetryStale}
                 onChange={(e) => setOperatorName(e.target.value)}
               />
             </div>
@@ -203,7 +216,7 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
             <div className="btn-row">
               <button
                 type="button"
-                className="btn-approve"
+                className={`btn-approve ${running ? "approval-verifying" : ""}`}
                 disabled={approveDisabled}
                 onClick={() => onApprove(operatorName.trim(), ackWarnings)}
               >
@@ -211,7 +224,9 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
                   ? "Issuing Work Order..."
                   : alreadyApproved
                     ? "Work Order Issued"
-                    : "Approve"}
+                    : running
+                      ? "Verifying finalists…"
+                      : "Approve"}
               </button>
             </div>
 
@@ -247,7 +262,39 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
                 <div className="hash-line">
                   Hash: <code>{approvedOrder.hash.slice(0, 16)}...</code>
                 </div>
+                <article className="printable-brief" data-print-brief>
+                  <p className="print-brief-kicker">TwinPilot · Shift decision brief</p>
+                  <h2>{approvedOrder.branch_label}</h2>
+                  <p>Approved by {approvedOrder.operator} · {formatLocaleTimestamp(approvedOrder.timestamp)}</p>
+                  <h3>Chosen schedule</h3>
+                  <p>{scenarioChangeLabels(approvedOrder.scenario).join(" · ") || "No schedule change"}</p>
+                  <h3>Expected outcome</h3>
+                  <p>{Math.round(approvedOrder.kpi_summary.on_time_probability.value * 100)}% chance to meet the deadline · {Math.round(approvedOrder.kpi_summary.breakdown_probability.value * 100)}% press-failure risk · {formatGroupedInt(approvedOrder.kpi_summary.energy_cost.p50)} demo energy-cost units</p>
+                  <h3>Operating envelope</h3>
+                  <p>{approvedOrder.trust_snapshot.status} · {approvedOrder.gate_result.passed ? "All required plan checks passed" : "Plan checks require review"}</p>
+                  <h3>Shapley risk drivers</h3>
+                  {selectedBranch?.risk_attributions.length ? (
+                    <>
+                      <p>Screening-level estimate from {selectedBranch.risk_attributions[0].screening_runs} seeded runs. Advisory only; approval uses the full verified result.</p>
+                      <ul>{[...selectedBranch.risk_attributions].sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution)).map((driver) => <li key={driver.driver}>{driver.driver}: {driver.contribution > 0 ? "+" : ""}{(driver.contribution * 100).toFixed(1)} percentage points of press-failure risk</li>)}</ul>
+                    </>
+                  ) : (
+                    <p>Attribution unavailable for this plan’s settings. The safety checks below show the measured limits used for approval.</p>
+                  )}
+                  <h3>Safety factors checked</h3>
+                  <ul>{approvedOrder.gate_result.rules_checked.slice(0, 5).map((rule) => <li key={rule.rule_id}>{rule.description}: {rule.passed ? "within limit" : "outside limit"}{rule.value !== null && rule.threshold !== null ? ` (${rule.value.toFixed(2)} / ${rule.threshold.toFixed(2)})` : ""}</li>)}</ul>
+                  <h3>Audit receipt</h3>
+                  <p>Work order {approvedOrder.work_order_id} · SHA-256 ledger hash</p>
+                  <code className="print-hash">{approvedOrder.hash}</code>
+                </article>
                 <div className="btn-row">
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={() => window.print()}
+                  >
+                    Print decision brief
+                  </button>
                   <button
                     type="button"
                     className="btn-secondary btn-sm"
@@ -267,6 +314,12 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
 ApprovePanel.displayName = "ApprovePanel";
 
 interface DemoControlsDockProps {
+  open: boolean;
+  onToggleOpen: () => void;
+  setupBusy: boolean;
+  setupResult: DemoSetupResponse | null;
+  setupError: FriendlyErrorInfo | null;
+  onApplyDemoSetup: (setup: DemoSetupRequest) => void;
   driftFlag: boolean;
   sensorHealthy: boolean;
   virtualSensorActive: boolean;
@@ -296,6 +349,12 @@ interface DemoControlsDockProps {
 
 export const DemoControlsDock: React.FC<DemoControlsDockProps> = React.memo(
   ({
+    open,
+    onToggleOpen,
+    setupBusy,
+    setupResult,
+    setupError,
+    onApplyDemoSetup,
     driftFlag,
     sensorHealthy,
     virtualSensorActive,
@@ -316,46 +375,101 @@ export const DemoControlsDock: React.FC<DemoControlsDockProps> = React.memo(
     onRollback,
     onToggleVirtualSensor,
   }) => {
-    const [open, setOpen] = useState(false);
     const [showDevPanel, setShowDevPanel] = useState(false);
     const [faultType, setFaultType] = useState<"dropout" | "stuck" | "spike">(
       "dropout"
     );
+    const [pressWearPct, setPressWearPct] = useState(30);
+    const [orderDueHours, setOrderDueHours] = useState(48);
+    const [tariffTier, setTariffTier] = useState<DemoSetupRequest["tariff_tier"]>("auto");
 
     useEffect(() => {
       const onKeyDown = (e: KeyboardEvent) => {
         if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "d") {
           e.preventDefault();
-          setOpen(true);
+          onToggleOpen();
           setShowDevPanel((prev) => !prev);
+        } else if (e.shiftKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "d") {
+          e.preventDefault();
+          onToggleOpen();
         }
       };
       window.addEventListener("keydown", onKeyDown);
       return () => window.removeEventListener("keydown", onKeyDown);
-    }, []);
+    }, [onToggleOpen]);
 
     return (
-      <section className="panel dock-panel" aria-label="Demo controls">
-        <button
-          type="button"
-          className="dock-toggle"
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-        >
-          <span className="dock-toggle-left">
-            <span className="dock-title">Demo controls</span>
-            <span className="muted-sm">
-              Shocks, twin recalibration, rollback, and sensor controls
-            </span>
-          </span>
-          <span className="dock-chevron" aria-hidden="true">
-            {open ? "Hide ▴" : "Show ▾"}
-          </span>
-        </button>
-
-        {open && (
+      <section className="panel dock-panel scenario-simulator-dock" aria-label="Scenario simulator dock" hidden={!open}>
+        <div className="dock-open-heading"><strong>Scenario simulator</strong><span>Demo setup, drift, and sensor controls</span><button type="button" className="dock-close" onClick={onToggleOpen} aria-label="Close scenario simulator">×</button></div>
+        {
           <div className="dock-body">
             <div className="controls-grid">
+              <div className="subpanel demo-setup-panel">
+                <div className="subpanel-header">
+                  <h3>Set up a repeatable demo</h3>
+                  <span className="demo-setup-tag">Demo inputs</span>
+                </div>
+                  <p className="muted-sm">
+                  Set a press-wear assumption for plan comparisons; live sensor readings stay unchanged and the simulator calculates risk. Choose the tariff period to start from, then set when the 520-unit order is due.
+                </p>
+                <div className="demo-setup-fields">
+                  <label className="demo-range-control">
+                      <span><b>Scenario press wear</b><strong>{pressWearPct}%</strong></span>
+                    <input
+                      type="range"
+                      min={5}
+                      max={95}
+                      step={5}
+                      value={pressWearPct}
+                      onChange={(event) => setPressWearPct(Number(event.target.value))}
+                      aria-label="Simulated press wear percent"
+                    />
+                  </label>
+                  <label className="demo-range-control">
+                    <span><b>Order due in</b><strong>{orderDueHours}h</strong></span>
+                    <input
+                      type="range"
+                      min={6}
+                      max={72}
+                      step={6}
+                      value={orderDueHours}
+                      onChange={(event) => setOrderDueHours(Number(event.target.value))}
+                      aria-label="Hours until the order is due"
+                    />
+                  </label>
+                  <label className="demo-select-control">
+                      <span>Start tariff schedule at</span>
+                    <select
+                      value={tariffTier}
+                      onChange={(event) => setTariffTier(event.target.value as DemoSetupRequest["tariff_tier"])}
+                    >
+                      <option value="auto">Current simulated time</option>
+                      <option value="off_peak">Off-peak window</option>
+                      <option value="mid">Mid-rate window</option>
+                      <option value="peak">Peak-rate window</option>
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={setupBusy}
+                    onClick={() => onApplyDemoSetup({
+                      scenario_press_wear: pressWearPct / 100,
+                      order_due_hours: orderDueHours,
+                      tariff_tier: tariffTier,
+                    })}
+                  >
+                    {setupBusy ? "Applying setup…" : "Apply demo setup"}
+                  </button>
+                </div>
+                {setupResult && (
+                  <p className="demo-setup-result" role="status">
+                    Ready: comparison wear {Math.round(setupResult.details.scenario_press_wear * 100)}%, {setupResult.details.tariff_tier === "auto" ? "current clock schedule" : `starting at ${setupResult.details.tariff_tier.replace("_", "-")}`}, due in {setupResult.details.order_due_hours}h. The order is reset to 520 units; live sensors are unchanged.
+                  </p>
+                )}
+                {setupError && <ErrorCard error={setupError} />}
+              </div>
+
               <div className="subpanel">
                 <div className="subpanel-header">
                   <h3>Plant Shocks</h3>
@@ -381,7 +495,7 @@ export const DemoControlsDock: React.FC<DemoControlsDockProps> = React.memo(
                     disabled={shockBusy !== null}
                     onClick={() => onTriggerShock("peak_tariff")}
                   >
-                    {shockBusy === "peak_tariff" ? "Applying..." : "Peak Tariff"}
+                    {shockBusy === "peak_tariff" ? "Comparing..." : "Peak Tariff"}
                   </button>
                   <button
                     type="button"
@@ -394,8 +508,15 @@ export const DemoControlsDock: React.FC<DemoControlsDockProps> = React.memo(
                 </div>
                 {shockResult && (
                   <p className="muted-sm">
-                    Applied shock <strong>{shockResult.shock}</strong> at tick{" "}
-                    {shockResult.tick} (Order: {shockResult.snapshot_summary.order_quantity})
+                    {shockResult.shock === "peak_tariff" ? (
+                      "Peak tariff scenario active. Comparing a 6-hour batch shift to off-peak."
+                    ) : (
+                      <>
+                        Applied shock <strong>{shockResult.shock}</strong> at tick{" "}
+                        {shockResult.tick} (Order:{" "}
+                        {shockResult.snapshot_summary.order_quantity})
+                      </>
+                    )}
                   </p>
                 )}
                 {shockError && <ErrorCard error={shockError} />}
@@ -414,9 +535,10 @@ export const DemoControlsDock: React.FC<DemoControlsDockProps> = React.memo(
                 <div className="btn-row">
                   <button
                     type="button"
-                    className="btn-primary"
-                    disabled={recalBusy}
+                    className={`btn-primary ${!sensorHealthy ? "recal-disabled" : ""}`}
+                    disabled={recalBusy || !sensorHealthy}
                     onClick={onRecalibrate}
+                    title={!sensorHealthy ? "Recalibration is locked while sensor health is abnormal" : undefined}
                   >
                     {recalBusy ? "Recalibrating..." : "Recalibrate Twin"}
                   </button>
@@ -447,6 +569,11 @@ export const DemoControlsDock: React.FC<DemoControlsDockProps> = React.memo(
                         : "Switch to Virtual Sensor (ON)"}
                   </button>
                 </div>
+                {!sensorHealthy && (
+                  <p className="recal-lock-message" role="status">
+                    <StatusIcon tone="block" /> Sensor fault suspected: recalibration is paused so bad readings cannot be fitted.
+                  </p>
+                )}
                 {!rollbackAvailable && (
                   <p className="muted-sm">
                     Rollback becomes available after a successful recalibration.
@@ -468,44 +595,30 @@ export const DemoControlsDock: React.FC<DemoControlsDockProps> = React.memo(
                         : "No model changes made"}
                     </strong>
                     <div>
-                      Temperature error before / after:{" "}
-                      <code>
-                        {recalResult.temp_residual_before.toFixed(3)} →{" "}
-                        {recalResult.temp_residual_after.toFixed(3)} °C
-                      </code>{" "}
-                      ({recalResult.residual_improvement_pct.toFixed(1)}% improvement)
+                      Error: <code>{recalResult.temp_residual_before.toFixed(2)}°C → {recalResult.temp_residual_after.toFixed(2)}°C</code>
+                      <span className="recal-delta">{recalResult.residual_improvement_pct.toFixed(1)}% lower</span>
                     </div>
-                    <div>
-                      Wear estimate:{" "}
-                      <span
-                        className={`pill ${
-                          recalResult.stage2_status === "accepted"
-                            ? "badge-pass"
-                            : "badge-warn"
-                        }`}
-                      >
-                        <StatusIcon
-                          tone={
-                            recalResult.stage2_status === "accepted" ? "pass" : "warn"
-                          }
-                        />
-                        {recalResult.stage2_status === "accepted"
-                          ? "Updated"
-                          : "More readings needed"}
-                      </span>
-                      {" · "}Temperature fit: {" "}
-                      {recalResult.stage1_status === "accepted"
-                        ? "Updated"
-                        : recalResult.stage1_status === "drift_not_confirmed"
-                          ? "Waiting for drift warning"
-                          : recalResult.stage1_status ===
-                              "rejected_insufficient_improvement"
-                            ? "Not enough improvement"
-                            : recalResult.stage1_status === "at_bound"
-                              ? "Adjustment limit reached"
-                              : recalResult.stage1_status}
+                    <div>Temperature bias: <code>{recalResult.previous_theta.temp_bias_c.toFixed(3)}°C → {recalResult.new_theta.temp_bias_c.toFixed(3)}°C</code></div>
+                    <div className="stage-readiness">
+                      <span>Wear model readiness</span>
+                      <strong>{Math.min(720, recalResult.post_drift_ticks)} / 720 post-drift ticks</strong>
+                      <div className="stage-readiness-track" role="progressbar" aria-label="Wear calibration readiness" aria-valuemin={0} aria-valuemax={720} aria-valuenow={Math.min(720, recalResult.post_drift_ticks)}>
+                        <span style={{ width: `${Math.min(100, recalResult.post_drift_ticks / 7.2)}%` }} />
+                      </div>
+                      <small>{recalResult.stage2_status === "accepted" ? "Ready · updated" : recalResult.post_drift_ticks < 720 ? "Collecting enough post-drift readings" : "Not identifiable from these readings"}</small>
+                      <span className="recal-stage-one">Temperature fit: {recalResult.stage1_status === "accepted" ? "Updated" : recalResult.stage1_status === "drift_not_confirmed" ? "Waiting for drift warning" : recalResult.stage1_status === "rejected_insufficient_improvement" ? "Needs a stronger fit" : recalResult.stage1_status === "at_bound" ? "Adjustment limit reached" : "Review needed"}</span>
                     </div>
-                    <div className="muted-sm">{recalResult.reason}</div>
+                    <div className="muted-sm">
+                      {recalResult.accepted
+                        ? recalResult.stage2_status === "accepted"
+                          ? "The model update passed its checks. Rollback is available if you need to restore the prior fit."
+                          : "The temperature fit improved. Wear calibration is still collecting enough post-drift readings."
+                        : !recalResult.sensor_healthy
+                          ? "No model changes were made because the sensor feed needs attention."
+                          : recalResult.post_drift_ticks < 720
+                            ? "No wear update yet. Keep collecting clean readings after the drift before fitting wear."
+                            : "No model changes were made because the fit did not meet the improvement check."}
+                    </div>
                   </div>
                 )}
 
@@ -581,7 +694,7 @@ export const DemoControlsDock: React.FC<DemoControlsDockProps> = React.memo(
               )}
             </div>
           </div>
-        )}
+        }
       </section>
     );
   }

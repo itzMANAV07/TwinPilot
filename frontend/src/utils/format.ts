@@ -213,6 +213,21 @@ export function describeLedgerEntry(
   eventType: string,
   payload: Record<string, unknown>
 ): LedgerEntryDetails {
+  if (eventType === "demo_setup") {
+    const details = ledgerRecord(payload.details) ?? {};
+    const wear = ledgerNumber(details.scenario_press_wear);
+    const due = ledgerNumber(details.order_due_hours);
+    const tariff = ledgerText(details.tariff_tier, "auto").replace("_", "-");
+    return {
+      action: "Set repeatable demo inputs.",
+      changes: [
+        ...(wear === null ? [] : [{ label: "Scenario press wear", value: `${Math.round(wear * 100)}%` }]),
+        { label: "Tariff", value: tariff === "auto" ? "Clock based" : tariff },
+        ...(due === null ? [] : [{ label: "Order due", value: `${due}h from setup` }]),
+      ],
+      result: "Plan comparisons use this press-wear assumption; live sensor readings are unchanged. The order was reset to 520 units.",
+    };
+  }
   if (eventType === "shock") {
     const shock = ledgerText(payload.shock_name, ledgerText(payload.shock, "unknown"));
     const details = ledgerRecord(payload.details) ?? {};
@@ -386,6 +401,13 @@ export function summarizeLedgerEntry(
   eventType: string,
   payload: Record<string, unknown>
 ): string {
+  if (eventType === "demo_setup") {
+    const details = ledgerRecord(payload.details) ?? {};
+    const wear = ledgerNumber(details.scenario_press_wear);
+    const due = ledgerNumber(details.order_due_hours);
+    const tariff = ledgerText(details.tariff_tier, "auto").replace("_", "-");
+    return `Demo setup · scenario wear ${wear === null ? "set" : `${Math.round(wear * 100)}%`} · ${tariff} tariff · due ${due ?? "?"}h`;
+  }
   if (eventType === "shock") {
     const shock = ledgerText(payload.shock_name, ledgerText(payload.shock));
     const details = ledgerRecord(payload.details) ?? {};

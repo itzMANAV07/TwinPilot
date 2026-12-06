@@ -3,6 +3,7 @@ import {
   CartesianGrid,
   Line,
   LineChart,
+  ReferenceArea,
   ReferenceDot,
   ReferenceLine,
   ResponsiveContainer,
@@ -64,15 +65,15 @@ export const ResidualHistoryChart: React.FC<{
           <div className="marker-legend">
             <span className="legend-item">
               <i className="dot" style={{ background: "var(--status-block)" }} aria-hidden="true" />{" "}
-              inject
+              Drift
             </span>
             <span className="legend-item">
               <i className="dot" style={{ background: "var(--status-warn)" }} aria-hidden="true" />{" "}
-              fault
+              Sensor fault
             </span>
             <span className="legend-item">
               <i className="dot" style={{ background: "var(--status-pass)" }} aria-hidden="true" />{" "}
-              recalibrate
+              Recalibrated
             </span>
             <span className="legend-item">
               <i className="dot" style={{ background: "#7b8580" }} aria-hidden="true" />{" "}
@@ -102,8 +103,11 @@ export const ResidualHistoryChart: React.FC<{
                   formatter={formatRTooltipValue}
                   labelFormatter={formatRTooltipLabel}
                 />
-                <ReferenceLine y={0.7} stroke="#1f8a5b" strokeDasharray="4 4" />
-                <ReferenceLine y={0.4} stroke="#9a6b00" strokeDasharray="4 4" />
+                <ReferenceArea y1={0.7} y2={1} fill="#1f8a5b" fillOpacity={0.10} />
+                <ReferenceArea y1={0.4} y2={0.7} fill="#d69e2e" fillOpacity={0.12} />
+                <ReferenceArea y1={0} y2={0.4} fill="#dc2626" fillOpacity={0.10} />
+                <ReferenceLine y={0.7} stroke="#1f8a5b" strokeDasharray="4 4" label={{ value: "Pass 0.70", position: "insideTopRight", fill: "#86efac", fontSize: 12 }} />
+                <ReferenceLine y={0.4} stroke="#d69e2e" strokeDasharray="4 4" label={{ value: "Warn 0.40", position: "insideTopRight", fill: "#fcd34d", fontSize: 12 }} />
                 {markerPoints.map((pt) => (
                   <ReferenceLine
                     key={`line-${pt.tick}-${pt.event_marker}`}

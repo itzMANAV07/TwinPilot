@@ -56,6 +56,6 @@ describe("format utilities", () => {
         branch_label: "Recommended",
         operator: "alice",
       })
-    ).toBe("wo_123 · Recommended · alice");
+    ).toBe("Approved Recommended plan · wo_123");
   });
 });

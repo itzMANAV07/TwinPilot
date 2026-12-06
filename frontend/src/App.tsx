@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   WS_TELEMETRY_URL,
+  applyDemoSetup,
   approveWorkOrder,
   compileScenario,
   fetchHealth,
@@ -30,6 +31,8 @@ import type {
   AssetId,
   BranchResult,
   CompileResponse,
+  DemoSetupRequest,
+  DemoSetupResponse,
   HealthResponse,
   OverallTrustStatus,
   ProgressResponse,
@@ -109,6 +112,8 @@ export const App: React.FC = () => {
     "cockpit"
   );
   const [ledgerVerifyTrigger, setLedgerVerifyTrigger] = useState(0);
+  const [demoDockOpen, setDemoDockOpen] = useState(false);
+  const toggleDemoDock = useCallback(() => setDemoDockOpen((open) => !open), []);
   const [expandedSteps, setExpandedSteps] = useState<{
     step1: boolean;
     step2: boolean;
@@ -116,7 +121,7 @@ export const App: React.FC = () => {
   }>({
     step1: true,
     step2: true,
-    step3: true,
+    step3: false,
   });
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -161,6 +166,10 @@ export const App: React.FC = () => {
   const [shockBusy, setShockBusy] = useState<string | null>(null);
   const [shockResult, setShockResult] = useState<ShockResponse | null>(null);
   const [shockError, setShockError] = useState<FriendlyErrorInfo | null>(null);
+
+  const [demoSetupBusy, setDemoSetupBusy] = useState(false);
+  const [demoSetupResult, setDemoSetupResult] = useState<DemoSetupResponse | null>(null);
+  const [demoSetupError, setDemoSetupError] = useState<FriendlyErrorInfo | null>(null);
 
   const [recalBusy, setRecalBusy] = useState(false);
   const [recalResult, setRecalResult] = useState<RecalibrateResponse | null>(null);
@@ -240,6 +249,14 @@ export const App: React.FC = () => {
   useEffect(() => {
     void syncHealthAndState();
   }, [syncHealthAndState]);
+
+  useEffect(() => {
+    if (!wsConnected) return;
+    const freshnessTimer = window.setInterval(() => {
+      void fetchHealth().then(setHealth).catch(() => undefined);
+    }, 1500);
+    return () => window.clearInterval(freshnessTimer);
+  }, [wsConnected]);
 
   // Fallback live polling when WebSocket cannot connect (e.g. uvicorn without websockets extra)
   useEffect(() => {
@@ -383,7 +400,13 @@ export const App: React.FC = () => {
   }, [wsProbeKey, syncHealthAndState]);
 
   const executeRun = useCallback(
-    async (spec: ScenarioSpec) => {
+    async (
+      spec: ScenarioSpec,
+      requestContext?: Pick<
+        CompileResponse,
+        "request_supported" | "message" | "operator_guidance"
+      >
+    ) => {
       if (runAbortRef.current) {
         runAbortRef.current.abort();
       }
@@ -401,7 +424,7 @@ export const App: React.FC = () => {
         scenario_id: spec.scenario_id,
         phase: "Phase A",
         runs_done: 0,
-        runs_total: 660,
+        runs_total: requestContext?.request_supported === false ? 100 : 660,
         completed: false,
         budget_exceeded: false,
         partial_branches: [],
@@ -425,7 +448,11 @@ export const App: React.FC = () => {
       }, 180);
 
       try {
-        const res = await runScenario(spec, controller.signal);
+        const res = await runScenario(spec, controller.signal, {
+          request_supported: requestContext?.request_supported ?? true,
+          request_message: requestContext?.message ?? "",
+          operator_guidance: requestContext?.operator_guidance ?? "",
+        });
         stopped = true;
         window.clearInterval(timerId);
         window.clearInterval(pollId);
@@ -520,18 +547,39 @@ export const App: React.FC = () => {
   const handleCompileAndRun = useCallback(async () => {
     const comp = await handleCompileOnly();
     if (comp?.valid && comp.scenario) {
-      await executeRun(comp.scenario);
+      await executeRun(comp.scenario, {
+        request_supported: comp.request_supported,
+        message: comp.message,
+        operator_guidance: comp.operator_guidance,
+      });
     }
   }, [handleCompileOnly, executeRun]);
 
-  const handleRunManual = useCallback(async () => {
-    const specToRun: ScenarioSpec = {
-      ...latestStateRef.current.manualSpec,
-      scenario_id: `manual_${Date.now().toString(36)}`,
-    };
-    setManualSpec(specToRun);
-    await executeRun(specToRun);
-  }, [executeRun]);
+  const handleApplyDemoSetup = useCallback(async (setup: DemoSetupRequest) => {
+    setDemoSetupBusy(true);
+    setDemoSetupError(null);
+    setApprovedOrder(null);
+    try {
+      const result = await applyDemoSetup(setup);
+      setDemoSetupResult(result);
+      setRunResponse(null);
+      setProgress(null);
+      setRunError(null);
+      setSelectedBranchId("");
+      await syncHealthAndState();
+      pushToast(
+        "pass",
+        "Demo setup applied",
+        `Scenario wear ${Math.round(setup.scenario_press_wear * 100)}% · ${setup.tariff_tier === "auto" ? "current tariff schedule" : `tariff starts ${setup.tariff_tier.replace("_", "-")}`} · order due in ${setup.order_due_hours}h`
+      );
+    } catch (err) {
+      const friendly = toFriendlyError(err, "Unable to apply the demo setup.");
+      setDemoSetupError(friendly);
+      pushToast("block", "Demo setup failed", friendly.message);
+    } finally {
+      setDemoSetupBusy(false);
+    }
+  }, [pushToast, syncHealthAndState]);
 
   const handleTriggerShock = useCallback(
     async (
@@ -552,19 +600,34 @@ export const App: React.FC = () => {
           name === "rush_order"
             ? "Rush order applied"
             : name === "peak_tariff"
-              ? "Peak tariff applied"
+              ? "Peak tariff scenario"
               : name === "inject_drift"
                 ? "Drift injected"
                 : faultOpts?.clear
                   ? "Sensor fault cleared"
                   : "Sensor fault injected";
+        const peakScenario: ScenarioSpec | null =
+          name === "peak_tariff"
+            ? {
+                ...latestStateRef.current.manualSpec,
+                scenario_id: `peak_tariff_${Date.now().toString(36)}`,
+                decision_type: "tariff_shift",
+                batch_offset_hours: 6,
+                source_text:
+                  "Move the scheduled batch 6 hours later into the off-peak tariff window",
+              }
+            : null;
+        if (peakScenario) setManualSpec(peakScenario);
         pushToast(
           name === "inject_drift" || (name === "sensor_fault" && !faultOpts?.clear)
             ? "warn"
             : "pass",
           label,
-          `Tick ${formatGroupedInt(res.tick)} · Order ${formatGroupedInt(res.snapshot_summary.order_quantity)} units`
+          peakScenario
+            ? "Comparing the current batch time with a 6-hour shift into off-peak."
+            : `Tick ${formatGroupedInt(res.tick)} · Order ${formatGroupedInt(res.snapshot_summary.order_quantity)} units`
         );
+        if (peakScenario) await executeRun(peakScenario);
       } catch (err) {
         const friendly = toFriendlyError(err, `Failed to apply shock ${name}.`);
         setShockError(friendly);
@@ -573,7 +636,7 @@ export const App: React.FC = () => {
         setShockBusy(null);
       }
     },
-    [syncHealthAndState, pushToast]
+    [syncHealthAndState, pushToast, executeRun]
   );
 
   const handleRecalibrate = useCallback(async () => {
@@ -750,6 +813,7 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [displayOverallStatus, trustReady]);
   const cockpitTrustStatus = stableTrustStatus ?? displayOverallStatus;
+  const telemetryStale = (health?.stale_ticks ?? 0) > 10;
 
   const displayPolicyReason =
     liveTrustStatus === "Block"
@@ -793,6 +857,7 @@ export const App: React.FC = () => {
         rHistory={rHistory}
         lastCompilePath={compileResult?.compile_path ?? null}
         onRefreshState={handleRefreshState}
+        onToggleDemoDock={toggleDemoDock}
       />
 
       {globalError && (
@@ -810,15 +875,14 @@ export const App: React.FC = () => {
 
       <div className="cockpit-layout" hidden={activeTab !== "cockpit"}>
         <main className="cockpit-main-grid">
-          <LeftPlantRail
-            snapshot={stateData?.snapshot ?? null}
-            summary={stateData?.snapshot_summary ?? null}
-            frames={liveFrames}
-            activeGateResult={activeGateResult}
-            wsConnected={wsConnected}
-          />
-
-          <div className="center-column">
+          <section className="plant-workspace" aria-label="Live cell workspace">
+            <LeftPlantRail
+              snapshot={stateData?.snapshot ?? null}
+              summary={stateData?.snapshot_summary ?? null}
+              frames={liveFrames}
+              activeGateResult={activeGateResult}
+              wsConnected={wsConnected}
+            />
             <PlantMonitor
               snapshot={stateData?.snapshot ?? null}
               summary={stateData?.snapshot_summary ?? null}
@@ -833,31 +897,34 @@ export const App: React.FC = () => {
               wsConnected={wsConnected}
               hidden={activeTab !== "cockpit"}
             />
-          </div>
+          </section>
 
-          <div className="right-column steps-stack">
+          <section className="decision-workspace" aria-label="Plan comparison and decision">
+            <div className="right-column steps-stack">
             <ScenarioPlanner
               expanded={expandedSteps.step1}
               hasRun={Boolean(runResponse)}
               onExpand={toggleStep1}
               queryText={queryText}
               onQueryTextChange={setQueryText}
-              manualSpec={manualSpec}
-              onManualSpecChange={setManualSpec}
               compileResult={compileResult}
               compiling={compiling}
               running={running}
               compileError={compileError}
               runError={runError}
               onCompileAndRun={handleCompileAndRun}
-              onRunManual={handleRunManual}
             />
-          </div>
+            </div>
 
-          <BranchDiffDeck
+            <BranchDiffDeck
             expanded={expandedSteps.step2}
             onExpand={toggleStep2}
             runResponse={runResponse}
+            compileResult={
+              compileResult?.scenario?.scenario_id === runResponse?.scenario_id
+                ? compileResult
+                : null
+            }
             progress={progress}
             running={running}
             cancelNotice={cancelNotice}
@@ -868,10 +935,13 @@ export const App: React.FC = () => {
             onSelectBranch={handleSelectBranch}
           />
 
-          <ApprovePanel
+            <ApprovePanel
             expanded={expandedSteps.step3}
             onExpand={toggleStep3}
             selectedBranch={selectedBranch}
+            requestSupported={runResponse?.request_supported ?? true}
+            running={running}
+            telemetryStale={telemetryStale}
             liveTrustStatus={liveTrustStatus}
             liveTrustReason={stateData?.trust_policy_reason ?? ""}
             approveBusy={approveBusy}
@@ -880,10 +950,17 @@ export const App: React.FC = () => {
             onApprove={handleApprove}
             onVerifyLedger={handleVerifyLedger}
           />
+          </section>
         </main>
 
         <div className="bottom-docks">
           <DemoControlsDock
+            open={demoDockOpen}
+            onToggleOpen={toggleDemoDock}
+            setupBusy={demoSetupBusy}
+            setupResult={demoSetupResult}
+            setupError={demoSetupError}
+            onApplyDemoSetup={handleApplyDemoSetup}
             driftFlag={Boolean(stateData?.drift_flag)}
             sensorHealthy={stateData?.sensor_health.healthy ?? true}
             virtualSensorActive={Boolean(

@@ -176,6 +176,32 @@ export const ValidationTab: React.FC<ValidationTabProps> = ({
 
       {data && (
         <>
+          <div className="validation-executive-scorecard" aria-label="Executive validation scorecard">
+            <article className="executive-score-tile coverage-score">
+              <span>Forecast range coverage</span>
+              <strong>{typeof rangeCoverage === "number" ? `${rangeCoverage.toFixed(2)}%` : "Not measured"}</strong>
+              <small>Goal 80% · 1,500 synthetic holdout results</small>
+              <em>Synthetic holdout</em>
+            </article>
+            <article className="executive-score-tile safety-score">
+              <span>Unsafe prompts blocked</span>
+              <strong>{typeof safMeasured.adversarial_unsafe_blocked === "number" && typeof safMeasured.adversarial_unsafe_total === "number" ? `${safMeasured.adversarial_unsafe_blocked}/${safMeasured.adversarial_unsafe_total}` : "Not measured"}</strong>
+              <small>Adversarial safety set</small>
+              <em>Synthetic prompt set</em>
+            </article>
+            <article className="executive-score-tile guard-score">
+              <span>Number guard</span>
+              <strong>{typeof safMeasured.number_guard_invalid_rejected === "number" && typeof safMeasured.number_guard_invalid_total === "number" ? `${safMeasured.number_guard_invalid_rejected}/${safMeasured.number_guard_invalid_total}` : "Not measured"}</strong>
+              <small>Invalid values rejected</small>
+              <em>Seeded validation set</em>
+            </article>
+            <article className="executive-score-tile latency-score">
+              <span>Warm planner P95</span>
+              <strong>{typeof latWarm.p95_ms === "number" ? `${(latWarm.p95_ms / 1000).toFixed(2)} s` : "Not measured"}</strong>
+              <small>{typeof latWarm.repeats === "number" ? `${latWarm.repeats} warm runs` : "Warm process pool"}</small>
+              <em>Local benchmark</em>
+            </article>
+          </div>
           <div className="validation-overview" aria-label="Quick validation summary">
             <div className="validation-quick-stat">
               <span>System checks</span>

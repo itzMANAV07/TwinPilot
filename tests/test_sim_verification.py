@@ -30,6 +30,7 @@ from backend.config import (
 )
 from backend.schemas import ScenarioSpec
 from backend.sim.cell import CellSimOptions, run_cell_episode
+from backend.sim.order_context import resolve_order_target_units
 from backend.sim.physics import (
     compute_gate_steady_state_temp_c,
     compute_heat_load_kw,
@@ -69,6 +70,24 @@ def test_determinism_same_seed_identical_simresult() -> None:
     res1 = run_branch(snap, spec, n_runs=20, base_seed=DEFAULT_MASTER_SEED)
     res2 = run_branch(snap, spec, n_runs=20, base_seed=DEFAULT_MASTER_SEED)
     assert res1 == res2
+
+
+@pytest.mark.verification
+def test_new_order_what_if_does_not_stack_on_active_rush_order() -> None:
+    """Explicit order changes use the configured base; no change preserves active qty."""
+    rush_snapshot = make_default_snapshot().model_copy(update={"order_quantity": 650})
+    rush_50 = ScenarioSpec(
+        scenario_id="rush_50_after_rush_25",
+        decision_type="combined",
+        asset_id=ASSET_PRS1,
+        order_quantity_delta_pct=50.0,
+    )
+    unchanged = rush_50.model_copy(
+        update={"scenario_id": "preserve_active_order", "order_quantity_delta_pct": 0.0}
+    )
+
+    assert resolve_order_target_units(rush_snapshot, rush_50) == 780
+    assert resolve_order_target_units(rush_snapshot, unchanged) == 650
 
 
 @pytest.mark.verification

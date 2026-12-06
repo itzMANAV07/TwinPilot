@@ -39,7 +39,87 @@ function Stop-ProcessTree {
     }
 }
 
+function Get-PortListenerPid {
+    param([int]$Port)
+    $netstatLines = netstat.exe -ano -p tcp 2>$null
+    foreach ($line in $netstatLines) {
+        $columns = @($line.Trim() -split "\s+" | Where-Object { $_ })
+        if ($columns.Count -ge 5 -and
+            $columns[0] -eq "TCP" -and
+            $columns[1].EndsWith(":$Port", [StringComparison]::OrdinalIgnoreCase) -and
+            $columns[3] -eq "LISTENING" -and
+            $columns[4] -match "^\d+$") {
+            return [int]$columns[4]
+        }
+    }
+    return $null
+}
+
+function Stop-PreviousTwinPilotListener {
+    param(
+        [int]$Port,
+        [ValidateSet("backend", "frontend")][string]$Service
+    )
+
+    $allProcesses = @(Get-CimInstance Win32_Process)
+    $frontendPath = $FrontendDir.TrimEnd("\").Replace("/", "\")
+    if ($Service -eq "backend") {
+        $matches = @($allProcesses | Where-Object {
+            $_.Name -match "^python(w)?\.exe$" -and
+            $_.CommandLine -match "(?i)-m\s+uvicorn\s+backend\.api\.app:app"
+        })
+    } else {
+        $matches = @($allProcesses | Where-Object {
+            $_.Name -eq "node.exe" -and
+            $null -ne $_.CommandLine -and
+            $_.CommandLine.IndexOf($frontendPath, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
+            $_.CommandLine -match "(?i)vite.*(preview|dev)"
+        })
+    }
+
+    if ($matches.Count -eq 0) {
+        $occupiedPid = Get-PortListenerPid -Port $Port
+        if ($null -ne $occupiedPid) {
+            $occupied = Get-CimInstance Win32_Process -Filter "ProcessId=$occupiedPid"
+            $owner = if ($occupied) { "$($occupied.Name) (PID $occupiedPid)" } else { "PID $occupiedPid" }
+            throw "Port $Port is in use by $owner, not a recognizable TwinPilot $Service process. Close it or choose another port."
+        }
+        return
+    }
+
+    if ($matches.Count -gt 0) {
+        Write-Host "Restarting the previous TwinPilot $Service on port $Port to clear demo state ..." -ForegroundColor Yellow
+        $matchingIds = @($matches | ForEach-Object { [int]$_.ProcessId })
+        $roots = @($matches | Where-Object { $matchingIds -notcontains [int]$_.ParentProcessId })
+        if ($roots.Count -eq 0) { $roots = @($matches | Select-Object -First 1) }
+        foreach ($process in $roots) {
+            if (Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue) {
+                $null = & taskkill.exe /F /T /PID $process.ProcessId 2>&1
+                if ($LASTEXITCODE -ne 0) {
+                    $stillRunning = Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue
+                    if ($stillRunning) {
+                        try { $stillRunning.Kill() } catch {}
+                    }
+                }
+            }
+        }
+    }
+
+    $deadline = (Get-Date).AddSeconds(10)
+    while ((Get-Date) -lt $deadline -and $null -ne (Get-PortListenerPid -Port $Port)) {
+        Start-Sleep -Milliseconds 250
+    }
+    if ($null -ne (Get-PortListenerPid -Port $Port)) {
+        throw "TwinPilot $Service did not release port $Port after restart."
+    }
+}
+
 try {
+    # A healthy old API is still stale demo state. Restart only recognizable
+    # TwinPilot services; refuse to take over unrelated applications.
+    Stop-PreviousTwinPilotListener -Port $BackendPort -Service "backend"
+    Stop-PreviousTwinPilotListener -Port $FrontendPort -Service "frontend"
+
     $FrontendModeLabel = "preview (built)"
     $FrontendScriptCmd = "npm --prefix frontend run preview -- --host localhost --port $FrontendPort --strictPort"
     if ($Dev) {

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import time
+from itertools import combinations
+from math import factorial
 from typing import TYPE_CHECKING, Callable
 
 import numpy as np
@@ -13,11 +15,13 @@ from backend.config import (
     CHIP_WARN_MIN,
     DEFAULT_MASTER_SEED,
     MAX_VERIFIED_FINALISTS,
+    MINUTES_PER_HOUR,
     MS_PER_SECOND,
     N_RUNS_FINAL,
     N_RUNS_SCREENING,
     ON_TIME_TIE_BAND,
     PLANNER_BUDGET_S,
+    PCT_SCALE,
     SNAPSHOT_CLEAN_R_SCORE,
     STALE_TICKS,
     TIE_BREAK_COST_DECIMALS,
@@ -39,6 +43,7 @@ from backend.schemas import (
     KPIBand,
     KPIDelta,
     RunResponse,
+    RiskAttribution,
     ScenarioSpec,
     SensorHealth,
     SimResult,
@@ -47,6 +52,7 @@ from backend.schemas import (
     TwinSnapshot,
 )
 from backend.sim.montecarlo import run_branches_batch
+from backend.sim.order_context import resolve_order_target_units
 from backend.trust.chips import evaluate_d_chip, evaluate_e_chip
 from backend.trust.envelope import ValidatedEnvelope, get_default_envelope
 from backend.trust.gates import evaluate_hard_gates
@@ -58,6 +64,65 @@ if TYPE_CHECKING:
 ProgressCallback = Callable[[str, int, int, list[BranchResult]], None]
 
 EvaluatedCandidate = tuple[ScenarioSpec, SimResult, GateResult]
+
+
+def _attach_risk_attributions(
+    branch: BranchResult,
+    baseline: BranchResult,
+    screened: list[EvaluatedCandidate],
+    screening_runs: int,
+) -> BranchResult:
+    """Add exact discrete Shapley values when every required grid coalition exists."""
+    axes = (
+        ("Maintenance timing", "shift_hours"),
+        ("Production speed", "speed_multiplier"),
+        ("Batch timing", "batch_offset_hours"),
+    )
+    base = baseline.scenario
+    target = branch.scenario
+    active = [(label, field) for label, field in axes if getattr(base, field) != getattr(target, field)]
+    if not active:
+        return branch.model_copy(update={"risk_attributions": []})
+
+    risk_by_key = {
+        schedule_key(candidate_spec): result.kpis.breakdown_probability.value
+        for candidate_spec, result, _ in screened
+    }
+    base_key = schedule_key(base)
+    risk_by_key.setdefault(base_key, baseline.sim_result.kpis.breakdown_probability.value)
+
+    coalition_risk: dict[frozenset[str], float] = {}
+    feature_names = [field for _, field in active]
+    for size in range(len(feature_names) + 1):
+        for subset_tuple in combinations(feature_names, size):
+            subset = frozenset(subset_tuple)
+            values = {field: getattr(target if field in subset else base, field) for _, field in axes}
+            key = (round(float(values["shift_hours"]), 6), round(float(values["speed_multiplier"]), 6), round(float(values["batch_offset_hours"]), 6))
+            risk = risk_by_key.get(key)
+            if risk is None:
+                return branch.model_copy(update={"risk_attributions": []})
+            coalition_risk[subset] = float(risk)
+
+    n = len(feature_names)
+    contributions: list[RiskAttribution] = []
+    for label, field in active:
+        value = 0.0
+        others = [name for name in feature_names if name != field]
+        for size in range(len(others) + 1):
+            for subset_tuple in combinations(others, size):
+                subset = frozenset(subset_tuple)
+                weight = factorial(size) * factorial(n - size - 1) / factorial(n)
+                value += weight * (
+                    coalition_risk[subset | {field}] - coalition_risk[subset]
+                )
+        contributions.append(
+            RiskAttribution(
+                driver=label,
+                contribution=float(value),
+                screening_runs=screening_runs,
+            )
+        )
+    return branch.model_copy(update={"risk_attributions": contributions})
 
 
 class OrderDuePassedError(ValueError):
@@ -106,7 +171,7 @@ def compute_counterfactual_delta(response: RunResponse) -> KPIDelta | None:
 def select_recommended_candidate(
     candidates: list[EvaluatedCandidate],
 ) -> EvaluatedCandidate:
-    """Apply SPEC 3.8 selection order: gate pass -> 0.03 on-time tie band -> cost -> shift."""
+    """Prefer safety, then delivery probability and throughput before energy savings."""
     if not candidates:
         raise ValueError("Candidate list cannot be empty.")
 
@@ -124,6 +189,8 @@ def select_recommended_candidate(
     return min(
         tied,
         key=lambda item: (
+            -item[1].kpis.units_completed.p50,
+            item[1].kpis.breakdown_probability.value,
             round(item[1].kpis.energy_cost.p50, TIE_BREAK_COST_DECIMALS),
             normalised_schedule_change_from_baseline(item[0]),
             -item[1].kpis.on_time_probability.value,
@@ -305,6 +372,11 @@ def _run_batch_timed(
     *,
     base_seed: int,
     use_pool: bool,
+    progress_cb: ProgressCallback | None = None,
+    progress_phase: str | None = None,
+    progress_offset: int = 0,
+    progress_total: int = 0,
+    partial_branches: list[BranchResult] | None = None,
 ) -> list[SimResult]:
     """Execute SimPy Monte Carlo batch and populate positive per-branch wall_time_ms."""
     if not branch_specs:
@@ -315,6 +387,16 @@ def _run_batch_timed(
         branch_specs,
         base_seed=base_seed,
         use_pool=use_pool,
+        progress_cb=(
+            (lambda done, _total: progress_cb(
+                progress_phase or "Simulation",
+                progress_offset + done,
+                max(progress_total, progress_offset + _total),
+                partial_branches or [],
+            ))
+            if progress_cb is not None
+            else None
+        ),
     )
     elapsed_ms = max(0.01, (time.perf_counter() - t0) * MS_PER_SECOND)
     total_runs = max(1, sum(n for _, n in branch_specs))
@@ -484,6 +566,9 @@ def run_scenario(
     n_runs_final: int = N_RUNS_FINAL,
     n_runs_screening: int = N_RUNS_SCREENING,
     grid_size: int = CANDIDATE_GRID_SIZE_FULL,
+    request_supported: bool = True,
+    request_message: str = "",
+    operator_guidance: str = "",
 ) -> RunResponse:
     """Run two-phase Monte Carlo comparison, safety gate, trust assessment, and counterfactual."""
     if snapshot.order_due_tick <= snapshot.tick:
@@ -492,14 +577,20 @@ def run_scenario(
     env = envelope if envelope is not None else get_default_envelope()
 
     baseline_spec = build_baseline_spec(spec)
+    order_target_units = resolve_order_target_units(snapshot, spec)
+    order_hours_available = max(
+        0.0, (snapshot.order_due_tick - snapshot.tick) / float(MINUTES_PER_HOUR)
+    )
     operator_spec = spec
-    candidate_specs = build_candidate_specs(spec, grid_size=grid_size)
+    candidate_specs = (
+        build_candidate_specs(spec, grid_size=grid_size) if request_supported else []
+    )
 
     # Estimated total runs: 2x50 + 18x20 + up to 4x50
     est_total_runs = (
         2 * n_runs_final
         + len(candidate_specs) * n_runs_screening
-        + MAX_VERIFIED_FINALISTS * n_runs_final
+        + (MAX_VERIFIED_FINALISTS * n_runs_final if request_supported else 0)
     )
 
     # ------------------------------------------------------------------
@@ -542,6 +633,61 @@ def run_scenario(
     if progress_cb is not None:
         progress_cb("Phase A", runs_done, est_total_runs, [baseline_branch, operator_branch])
 
+    if not request_supported:
+        # Never turn an unparsed idea into an unrelated optimisation. Compare the
+        # current plan with the unscored request placeholder and recommend staying put.
+        recommended_fallback = baseline_branch.model_copy(
+            update={
+                "branch_id": "recommended",
+                "label": "Keep current plan",
+                "is_recommended": True,
+            }
+        )
+        cf_empty = Counterfactual(
+            available=False,
+            summary="The request was not supported, so no alternative plan was searched.",
+        )
+        deltas = Deltas(
+            operator_vs_baseline=compute_kpi_delta(
+                operator_branch.sim_result, baseline_branch.sim_result
+            ),
+            recommended_vs_baseline=compute_kpi_delta(
+                recommended_fallback.sim_result, baseline_branch.sim_result
+            ),
+            recommended_vs_operator=compute_kpi_delta(
+                recommended_fallback.sim_result, operator_branch.sim_result
+            ),
+        )
+        facts = _build_display_facts(
+            baseline=baseline_branch,
+            operator=operator_branch,
+            recommended=recommended_fallback,
+            deltas=deltas,
+            counterfactual=cf_empty,
+            trust_summary=operator_branch.trust_result,
+        )
+        return RunResponse(
+            scenario_id=spec.scenario_id,
+            snapshot_tick=snapshot.tick,
+            request_supported=False,
+            request_message=request_message,
+            operator_guidance=operator_guidance,
+            order_target_units=order_target_units,
+            order_hours_available=order_hours_available,
+            baseline=baseline_branch,
+            operator_plan=operator_branch,
+            recommended_plan=recommended_fallback,
+            alternatives=[],
+            branches=[baseline_branch, operator_branch, recommended_fallback],
+            deltas=deltas,
+            counterfactual=cf_empty,
+            display_facts=facts,
+            trust_summary=operator_branch.trust_result,
+            budget_exceeded=False,
+            partial=False,
+            degradation_applied=[],
+        )
+
     # Check budget right after Phase A -> return partial result cleanly if exceeded
     if (time.perf_counter() - t_start) >= budget_s:
         fallback_rec = (
@@ -579,6 +725,11 @@ def run_scenario(
         return RunResponse(
             scenario_id=spec.scenario_id,
             snapshot_tick=snapshot.tick,
+            request_supported=request_supported,
+            request_message=request_message,
+            operator_guidance=operator_guidance,
+            order_target_units=order_target_units,
+            order_hours_available=order_hours_available,
             baseline=baseline_branch,
             operator_plan=operator_branch,
             recommended_plan=recommended_fallback,
@@ -601,6 +752,11 @@ def run_scenario(
         [(c, n_runs_screening) for c in candidate_specs],
         base_seed=base_seed,
         use_pool=use_pool,
+        progress_cb=progress_cb,
+        progress_phase=f"Screening {len(candidate_specs)} candidates",
+        progress_offset=runs_done,
+        progress_total=est_total_runs,
+        partial_branches=[baseline_branch, operator_branch],
     )
     runs_done += len(candidate_specs) * n_runs_screening
     screened: list[EvaluatedCandidate] = [
@@ -654,6 +810,11 @@ def run_scenario(
             [(s, n_runs_final) for s in finalist_requests],
             base_seed=base_seed,
             use_pool=use_pool,
+            progress_cb=progress_cb,
+            progress_phase="Verifying finalists",
+            progress_offset=runs_done,
+            progress_total=est_total_runs,
+            partial_branches=[baseline_branch, operator_branch],
         )
         runs_done += len(finalist_requests) * n_runs_final
         verified_by_key = {
@@ -682,6 +843,11 @@ def run_scenario(
                     [(cand_spec, n_runs_final)],
                     base_seed=base_seed,
                     use_pool=use_pool,
+                    progress_cb=progress_cb,
+                    progress_phase="Verifying safe counterfactual",
+                    progress_offset=runs_done,
+                    progress_total=est_total_runs,
+                    partial_branches=[baseline_branch, operator_branch],
                 )[0]
                 runs_done += n_runs_final
                 verified_by_key[ck] = (
@@ -775,6 +941,16 @@ def run_scenario(
             summary="No gate-passing counterfactual found within verified candidates.",
         )
 
+    baseline_branch = _attach_risk_attributions(baseline_branch, baseline_branch, screened, n_runs_screening)
+    operator_branch = _attach_risk_attributions(operator_branch, baseline_branch, screened, n_runs_screening)
+    recommended_branch = _attach_risk_attributions(recommended_branch, baseline_branch, screened, n_runs_screening)
+    alternatives = [
+        _attach_risk_attributions(branch, baseline_branch, screened, n_runs_screening)
+        for branch in alternatives
+    ]
+
+    # The hourly view uses one deterministic SimPy path per main branch. It is
+    # explicitly separate from the 50-run KPIs used by safety and approval.
     all_branches = [baseline_branch, operator_branch, recommended_branch, *alternatives]
     deltas = Deltas(
         operator_vs_baseline=compute_kpi_delta(
@@ -803,6 +979,11 @@ def run_scenario(
     return RunResponse(
         scenario_id=spec.scenario_id,
         snapshot_tick=snapshot.tick,
+        request_supported=request_supported,
+        request_message=request_message,
+        operator_guidance=operator_guidance,
+        order_target_units=order_target_units,
+        order_hours_available=order_hours_available,
         baseline=baseline_branch,
         operator_plan=operator_branch,
         recommended_plan=recommended_branch,

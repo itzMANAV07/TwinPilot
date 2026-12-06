@@ -65,6 +65,8 @@ def build_baseline_spec(operator_spec: ScenarioSpec) -> ScenarioSpec:
         batch_offset_hours=DEFAULT_BATCH_OFFSET_HOURS,
         order_quantity_delta_pct=operator_spec.order_quantity_delta_pct,
         horizon_hours=operator_spec.horizon_hours,
+        ambient_offset_c=operator_spec.ambient_offset_c,
+        reported_issue=operator_spec.reported_issue,
         source_text=f"Baseline reference for {operator_spec.scenario_id}",
     )
 
@@ -75,6 +77,27 @@ def build_candidate_specs(
     grid_size: int = CANDIDATE_GRID_SIZE_FULL,
 ) -> list[ScenarioSpec]:
     """Generate candidate ScenarioSpecs from config.CANDIDATE_GRID preserving shock context."""
+    if operator_spec.reported_issue == "unusual_sound":
+        return [
+            ScenarioSpec(
+                scenario_id=f"{operator_spec.scenario_id}__inspection_{index}",
+                decision_type="combined",
+                asset_id=operator_spec.asset_id,
+                shift_hours=shift,
+                speed_multiplier=0.9,
+                speed_duration_hours=operator_spec.speed_duration_hours,
+                batch_offset_hours=batch,
+                order_quantity_delta_pct=operator_spec.order_quantity_delta_pct,
+                horizon_hours=operator_spec.horizon_hours,
+                ambient_offset_c=operator_spec.ambient_offset_c,
+                reported_issue=operator_spec.reported_issue,
+                source_text="Precautionary option: reduce speed and advance maintenance for inspection.",
+            )
+            for index, (shift, batch) in enumerate(
+                ((-6.0, 0.0), (-12.0, 0.0), (-6.0, 6.0), (-12.0, 6.0)),
+                start=1,
+            )
+        ]
     limit = max(1, min(grid_size, len(CANDIDATE_GRID)))
     specs: list[ScenarioSpec] = []
     for pt in CANDIDATE_GRID[:limit]:
@@ -85,9 +108,12 @@ def build_candidate_specs(
                 asset_id=operator_spec.asset_id,
                 shift_hours=pt.shift_hours,
                 speed_multiplier=pt.speed_multiplier,
+                speed_duration_hours=operator_spec.speed_duration_hours,
                 batch_offset_hours=pt.batch_offset_hours,
                 order_quantity_delta_pct=operator_spec.order_quantity_delta_pct,
                 horizon_hours=operator_spec.horizon_hours,
+                ambient_offset_c=operator_spec.ambient_offset_c,
+                reported_issue=operator_spec.reported_issue,
                 source_text=(
                     f"Grid {pt.candidate_id}: shift={pt.shift_hours}h, "
                     f"speed={pt.speed_multiplier}x, batch={pt.batch_offset_hours}h"

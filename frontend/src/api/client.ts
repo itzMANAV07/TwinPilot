@@ -1,6 +1,8 @@
 import type {
   ApproveRequest,
   CompileResponse,
+  DemoSetupRequest,
+  DemoSetupResponse,
   HealthResponse,
   LedgerListResponse,
   LedgerVerifyResponse,
@@ -109,11 +111,21 @@ export function compileScenario(text: string): Promise<CompileResponse> {
 
 export function runScenario(
   scenario: ScenarioSpec,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  requestContext?: {
+    request_supported: boolean;
+    request_message: string;
+    operator_guidance: string;
+  }
 ): Promise<RunResponse> {
   return requestJson<RunResponse>("/scenario/run", {
     method: "POST",
-    body: JSON.stringify({ scenario }),
+    body: JSON.stringify({
+      scenario,
+      request_supported: requestContext?.request_supported ?? true,
+      request_message: requestContext?.request_message ?? "",
+      operator_guidance: requestContext?.operator_guidance ?? "",
+    }),
     signal,
   });
 }
@@ -138,6 +150,15 @@ export function triggerShock(
   return requestJson<ShockResponse>(`/shock/${encodeURIComponent(name)}`, {
     method: "POST",
     body: payload ? JSON.stringify(payload) : undefined,
+  });
+}
+
+export function applyDemoSetup(
+  setup: DemoSetupRequest
+): Promise<DemoSetupResponse> {
+  return requestJson<DemoSetupResponse>("/demo/setup", {
+    method: "POST",
+    body: JSON.stringify(setup),
   });
 }
 
