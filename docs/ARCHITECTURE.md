@@ -75,7 +75,7 @@ sequenceDiagram
     API-->>UI: Results and explanation grounded in returned metrics
 ```
 
-The run uses a shared snapshot for its alternatives. The planner screens candidate schedules, verifies finalists with Monte Carlo runs, applies its documented selection order, and returns the current plan, the requested plan, and a recommendation. The language model may parse the request or help phrase the explanation; it does not calculate KPIs or make gate decisions.
+The run uses a shared snapshot for its alternatives. The planner screens candidate schedules, verifies finalists with Monte Carlo runs, applies its documented selection order, and returns the current plan, the requested plan, and a recommendation. Among gate-passing plans, it maximizes median units delivered; within 1% of the top output, it favors press-failure risk closest to 14%, subject to the hard 15% gate. If no plan passes, the selected fallback remains blocked. The language model may parse the request or help phrase the explanation; it does not calculate KPIs or make gate decisions.
 
 ### Safety and model health
 

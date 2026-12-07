@@ -461,6 +461,10 @@ def test_run_scenario_determinism_and_progress_callback_order() -> None:
         assert branch.sim_result.wall_time_ms > 0.0
     assert _strip_wall_times(r1) == _strip_wall_times(r2)
     assert r1.display_facts == r2.display_facts
+    if r1.baseline.gate_result.passed and r1.recommended_plan.gate_result.passed:
+        baseline_units = r1.baseline.sim_result.kpis.units_completed.p50
+        recommended_units = r1.recommended_plan.sim_result.kpis.units_completed.p50
+        assert recommended_units >= baseline_units * (1.0 - 0.01) - 1e-9
 
 
 @pytest.mark.verification

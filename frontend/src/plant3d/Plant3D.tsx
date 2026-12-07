@@ -1141,7 +1141,7 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
               style={{ borderColor: meta.color }}
               data-testid={`plant3d-label-${id}`}
               data-temp-color={tempHex}
-              title={`Inspect ${id}`}
+              title={`Inspect ${meta.displayName}`}
               onPointerEnter={onUserInteraction}
               onClick={(event) => {
                 event.stopPropagation();
@@ -1149,7 +1149,7 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
                 onUserInteraction();
               }}
             >
-              <strong>{id}</strong>
+              <strong>{meta.displayName}</strong>
               <span>{pinTempText}</span>
               <span>{pinWearText}</span>
               <span>{pinLoadText}</span>
@@ -1182,7 +1182,7 @@ const PlantSceneContent: React.FC<PlantSceneContentProps> = ({
             zIndexRange={[8, 1]}
           >
             <div className={`plant3d-future-pin ${futurePoint.cumulative_failure_risk >= 0.15 ? "blocked" : "safe"}`}>
-              <b>Hour {futurePoint.hour} · PRS1 {futurePoint.prs1_temperature_c.toFixed(1)}°C</b>
+              <b>Hour {futurePoint.hour} · Press {futurePoint.prs1_temperature_c.toFixed(1)}°C</b>
               <span>{futureBranch?.label ?? "Plan preview"} · Risk {Math.round(futurePoint.cumulative_failure_risk * 100)}%</span>
               {futurePoint.cumulative_failure_risk >= 0.15 && <strong>15% risk gate crossed</strong>}
             </div>

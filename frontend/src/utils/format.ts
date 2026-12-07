@@ -1,5 +1,6 @@
 import { ApiClientError } from "../api/client";
 import type { ProbabilityKPI } from "../types/api";
+import { displayAssetName, humanizeAssetReferences } from "./assetNames";
 
 /**
  * Pure presentation formatters for TwinPilot UI.
@@ -53,6 +54,16 @@ export function formatWholePct(prob: number | null | undefined): string {
     maximumFractionDigits: 0,
   }).format(Math.round(prob * 100));
   return `${pct}%`;
+}
+
+export function formatGateRuleName(ruleId: string): string {
+  const names: Record<string, string> = {
+    prs1_steady_state_temp: "Press temperature limit",
+    breakdown_risk: "Press failure risk",
+    speed_in_range: "Operating speed",
+    reported_symptom_precaution: "Machine sound precaution",
+  };
+  return names[ruleId] ?? humanizeAssetReferences(ruleId.replaceAll("_", " "));
 }
 
 /**
@@ -264,7 +275,7 @@ export function describeLedgerEntry(
     }
     if (shock === "sensor_fault") {
       const cleared = details.cleared === true;
-      const asset = ledgerText(details.asset_id, "PRS1");
+      const asset = displayAssetName(ledgerText(details.asset_id, "PRS1"));
       const tag = ledgerText(details.tag, "sensor");
       const fault = ledgerText(details.fault_type, "fault");
       return {
@@ -421,7 +432,7 @@ export function summarizeLedgerEntry(
     if (shock === "sensor_fault") {
       return details.cleared === true
         ? "Simulated sensor fault cleared"
-        : `${ledgerText(details.fault_type, "Sensor")} fault · ${ledgerText(details.asset_id, "PRS1")} ${ledgerText(details.tag, "sensor")}`;
+        : `${ledgerText(details.fault_type, "Sensor")} fault · ${displayAssetName(ledgerText(details.asset_id, "PRS1"))} ${ledgerText(details.tag, "sensor")}`;
     }
   }
   if (eventType === "approve") {

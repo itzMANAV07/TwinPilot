@@ -14,6 +14,8 @@ from backend.config import (
     CHIP_PASS_MIN,
     CHIP_WARN_MIN,
     DEFAULT_MASTER_SEED,
+    RECOMMENDATION_OUTPUT_TOLERANCE_PCT,
+    RECOMMENDATION_PRESS_RISK_TARGET,
     MAX_VERIFIED_FINALISTS,
     MINUTES_PER_HOUR,
     MS_PER_SECOND,
@@ -172,7 +174,7 @@ def select_recommended_candidate(
     *,
     operator_candidate: EvaluatedCandidate | None = None,
 ) -> EvaluatedCandidate:
-    """Maximize output inside the safety gate; rank unsafe fallbacks by least risk."""
+    """Maximize safe output, then target 14% press risk among near-top plans."""
     if not candidates:
         if operator_candidate is None:
             raise ValueError("Candidate list cannot be empty.")
@@ -187,13 +189,37 @@ def select_recommended_candidate(
 
     passing = [item for item in candidates if item[2].passed]
     if passing:
-        # The safety limit is a hard ceiling, not a risk target. Among plans
-        # inside it, prefer the most median units; use delivery confidence,
-        # lower press risk, and energy only to break output ties.
+        # First maximize median output subject to every hard safety gate. Within
+        # a 1% output band, use the available risk budget toward the 14% target
+        # while remaining below the hard 15% breakdown limit.
+        max_units = max(item[1].kpis.units_completed.p50 for item in passing)
+        if max_units > 0.0:
+            max_loss = max_units * RECOMMENDATION_OUTPUT_TOLERANCE_PCT
+            near_max_output = [
+                item
+                for item in passing
+                if item[1].kpis.units_completed.p50 >= max_units - max_loss
+            ]
+            return min(
+                near_max_output,
+                key=lambda item: (
+                    abs(
+                        item[1].kpis.breakdown_probability.value
+                        - RECOMMENDATION_PRESS_RISK_TARGET
+                    ),
+                    -item[1].kpis.units_completed.p50,
+                    -item[1].kpis.on_time_probability.value,
+                    round(item[1].kpis.energy_cost.p50, TIE_BREAK_COST_DECIMALS),
+                    normalised_schedule_change_from_baseline(item[0]),
+                    item[0].scenario_id,
+                ),
+            )
+
+        # With no output, retain the safer existing tie-breaks instead of
+        # deliberately choosing a riskier idle plan to reach the target.
         return min(
             passing,
             key=lambda item: (
-                -item[1].kpis.units_completed.p50,
                 -item[1].kpis.on_time_probability.value,
                 item[1].kpis.breakdown_probability.value,
                 round(item[1].kpis.energy_cost.p50, TIE_BREAK_COST_DECIMALS),
@@ -878,7 +904,14 @@ def run_scenario(
             degradation_applied.append("budget_hit_after_phase_b")
 
     # Resolve verified Recommended branch (if verified finalist failed at N=50, choose best verified passing)
-    verified_pool = list(verified_by_key.values())
+    # The requested schedule is compared against the baseline, so keep that
+    # same verified baseline eligible for recommendation selection. Without it,
+    # the planner could recommend a lower-output finalist even when doing
+    # nothing is safe and delivers more.
+    verified_pool = [
+        *verified_by_key.values(),
+        (baseline_spec, baseline_branch.sim_result, baseline_branch.gate_result),
+    ]
     operator_verified: EvaluatedCandidate = (
         operator_spec,
         operator_branch.sim_result,

@@ -25,6 +25,7 @@ import {
 } from "../utils/format";
 import { allPlansMissDeadlineGoal, planDisplayName, sameSchedule, scenarioChangeLabels } from "../utils/planPresentation";
 import { ErrorCard, SpreadRangeBar } from "./FeedbackUi";
+import { humanizeAssetReferences } from "../utils/assetNames";
 import { FadeContent } from "./FadeContent";
 import { StatusIcon } from "./StatusBadge";
 import { statusToTone } from "./statusUtils";
@@ -75,7 +76,7 @@ function explainBlockingRules(branch: BranchResult): string[] {
       if (rule.rule_id === "speed_in_range") {
         return "The requested speed is outside the validated range.";
       }
-      return rule.message || rule.description;
+      return humanizeAssetReferences(rule.message || rule.description);
     });
 
   if (failedRules.length > 0) return failedRules;
@@ -122,7 +123,7 @@ function buildRecommendationNote(
   }
   const recommendationIsSafe = runResponse.recommended_plan.gate_result.passed;
   const selectionReason = recommendationIsSafe
-    ? "Picked for the highest output among verified plans that pass safety."
+    ? "Prioritizes safe output; within 1% of the best, favors 14% press risk."
     : "No verified plan passes safety. This option is closest to passing; approval is blocked.";
   if (sameSchedule(runResponse.recommended_plan.scenario, runResponse.operator_plan.scenario)) {
     return `${selectionReason} Your change is the recommendation.`;
@@ -398,8 +399,8 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                     <strong>{requestNotSupported ? "No plan simulated" : `${planDisplayName(runResponse.recommended_plan, Boolean(runResponse.partial))}${runResponse.recommended_plan.gate_result.passed ? " · Safety checks pass" : " · Safety review needed"}`}</strong>
                     <span>{buildRecommendationNote(
                       runResponse,
-                      requestNotSupported ? runResponse.request_message || compileResult?.message : undefined,
-                      !requestNotSupported ? runResponse.operator_guidance || compileResult?.operator_guidance : undefined
+                      requestNotSupported ? humanizeAssetReferences(runResponse.request_message || compileResult?.message || "") : undefined,
+                      !requestNotSupported ? humanizeAssetReferences(runResponse.operator_guidance || compileResult?.operator_guidance || "") : undefined
                     )}</span>
                   </div>
                 )}
@@ -585,7 +586,7 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
 
                       {requestNotSupported && (
                         <p className="simple-delivery-note">
-                          Request not simulated: {runResponse?.request_message || compileResult?.message}
+                          Request not simulated: {humanizeAssetReferences(runResponse?.request_message || compileResult?.message || "")}
                         </p>
                       )}
                     </article>

@@ -2,13 +2,16 @@
 
 TwinPilot is a decision-support demo for a small simulated manufacturing cell. It helps an operator see the trade-offs behind a production change before choosing a plan.
 
+**Project status:** final hackathon demo build. This repository documents a simulated, advisory prototype; it is not connected to or validated on a physical factory.
+
 The demo brings together a live digital twin, a rotating 3D cell view, plain-language what-if planning, safety checks, model-health signals, and an auditable decision history. It is advisory software: it does not control factory equipment.
 
 ## What you can do
 
-- **Watch a simulated factory cell:** follow the CNC, hydraulic press, conveyor, and chiller through live telemetry in 2D or 3D. The 3D camera starts rotating automatically, pauses while you move it, then resumes after you stop interacting.
+- **Watch a simulated factory cell:** follow the cutter, press, belt, and cooler through live telemetry in 2D or 3D. These plain-language display names map to the internal CNC1, PRS1, CNV1, and CHL1 simulation assets. The 3D camera starts rotating automatically, pauses while you move it, then resumes after you stop interacting.
 - **Ask a what-if in plain language:** compare supported changes such as a rush order, machine speed, maintenance timing, batch timing, and ambient temperature. Inputs are checked against the scenario schema and supported operating ranges.
 - **Compare three choices:** view the current plan, the requested plan, and the recommended plan with the same delivery chance, press-failure risk, and energy-cost measures. A request the simulator cannot model is identified instead of being assigned invented results.
+- **See how a recommendation is chosen:** among safety-passing plans, TwinPilot maximizes median units delivered. Within 1% of the highest-output plan, it favors press-failure risk closest to 14%, while keeping the existing 15% hard limit. If no option passes, the recommendation is marked blocked.
 - **See why a plan needs review:** safety and trust checks surface press temperature, failure risk, sensor health, telemetry freshness, detected model drift, and injected demo drift before plan approval.
 - **Explore demo conditions:** use the Scenario Simulator dock for controlled order, due-time, tariff, wear, drift, and sensor-fault scenarios.
 - **Review the decision trail:** inspect human-readable actions and verify the SHA-256-linked local audit ledger.
@@ -28,9 +31,11 @@ TwinPilot lets a judge or operator:
 4. See when sensor quality, drift, or a hard safety check makes a result unverified or blocks approval.
 5. Review the recorded action and verify the audit chain.
 
+The What-if panel includes three repeatable judge examples: a 250% speed request that is rejected before simulation, a slower high-demand plan that can be compared with the recommended schedule, and a high-wear plan that demonstrates a press-risk lockout. The latter two apply a fixed wear, deadline, and tariff setup before comparison; exact outcomes still depend on the live snapshot.
+
 ## Demo screenshots
 
-The screenshots below are captured from the running local demo. The comparison is produced by the application in offline demo mode from the Rush Order +25% starter; it is not a pasted UI mockup or a cached golden result.
+The screenshots below are captured from the running local demo. The comparison is produced by the application in offline demo mode from **Compare with a slower plan**; it is not a pasted UI mockup or a cached golden result.
 
 | Live cell | Plan comparison |
 | --- | --- |
@@ -52,11 +57,11 @@ The capture script uses `http://localhost:5173` and `http://127.0.0.1:8000` by d
 
 This is a short path through the MVP; see [the full walkthrough](docs/DEMO_WORKFLOW.md) for speaker notes and expected outcomes.
 
-1. **Orient:** Point out the simulated CNC, press, conveyor, and chiller in the live cell view.
-2. **Create a decision:** Apply the Rush Order example, then request a maintenance or speed change.
-3. **Explain the trade-off:** Compare delivery chance, press-failure risk, and energy cost for the current plan, the operator's plan, and the recommendation.
-4. **Show a safety event:** Inject simulated drift or a sensor fault. Show the result become unverified and approval respond to the safety status.
-5. **Close the loop:** Open the audit ledger, inspect the action summary, and verify the hash chain.
+1. **Orient:** Point out the cutter, press, belt, and cooler in the live cell view.
+2. **Create a decision:** Use **Compare with a slower plan** to compare the requested plan with the recommendation. The example applies the same demo wear, deadline, and peak-tariff setup for each run.
+3. **Show the guard:** Use **Guard: reject 250% speed** and explain that an out-of-range request is stopped before the simulator runs.
+4. **Show a risk event:** Use **Risk test: high-wear lockout** to demonstrate that press-risk limits can block approval, even when a plan could produce more units.
+5. **Close the loop:** Open the audit ledger, inspect the action summary, and verify the hash chain. Use Validation to discuss synthetic holdout results and their limits.
 
 All plant states, readings, and outcomes in this walkthrough are simulated. Approving a plan creates a local demo work order; it does not issue an equipment command.
 
@@ -114,6 +119,8 @@ flowchart LR
 ```
 
 The language model can help interpret an instruction. Numeric forecasts, candidate selection, and safety decisions are produced by application code and simulation. See [System Architecture](docs/ARCHITECTURE.md) for components, request flow, trust checks, and data boundaries.
+
+For safe candidate plans, recommendation selection first maximizes median units delivered. If several plans are within 1% of that maximum, it favors press risk nearest 14%; the independent hard safety gate remains 15%. This is a preference among near-equal-output options, not a requirement to increase risk when output is materially lower or no safe option exists.
 
 ## Measured validation
 

@@ -53,15 +53,16 @@ try {
 
   {
     const { context, page } = await createPage();
-    await page.getByRole("button", { name: "Open scenario simulator dock" }).click();
-    const dueSlider = page.getByRole("slider", { name: "Hours until the order is due" });
-    await dueSlider.focus();
-    await dueSlider.press("End");
-    await page.getByRole("button", { name: "Apply demo setup" }).click();
-    await page.getByText(/due in 72h/).waitFor({ timeout: 10_000 });
-    await page.getByRole("button", { name: "Close scenario simulator" }).click();
     const askPanel = page.locator('section[aria-label="Ask a what-if"]');
-    await askPanel.getByRole("button", { name: "Rush Order +25%" }).click();
+    await askPanel.getByRole("button", { name: "Compare with a slower plan" }).click();
+    const compareButton = askPanel.getByRole("button", { name: "Compare plans" });
+    await compareButton.waitFor({ state: "visible", timeout: 10_000 });
+    await page.waitForFunction(() => {
+      const button = document.querySelector(
+        'section[aria-label="Ask a what-if"] button.btn-primary'
+      );
+      return Boolean(button && !button.disabled);
+    }, undefined, { timeout: 20_000 });
     await askPanel.getByRole("button", { name: "Compare plans" }).click();
     await page.locator('section[aria-label="Compare plans"] .plan-review-row').first().waitFor({ timeout: 45_000 });
     await page.getByText("Compare the plans", { exact: true }).waitFor({ timeout: 10_000 });

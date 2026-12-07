@@ -25,6 +25,7 @@ import { HeaderTrust } from "./components/HeaderTrust";
 import { LedgerTab } from "./components/LedgerTab";
 import { LeftPlantRail, PlantMonitor } from "./components/PlantMonitor";
 import { ScenarioPlanner } from "./components/ScenarioPlanner";
+import type { ScenarioStarter } from "./components/scenarioStarters";
 import { ValidationTab } from "./components/ValidationTab";
 import type { SemanticTone } from "./components/statusUtils";
 import type {
@@ -581,6 +582,13 @@ export const App: React.FC = () => {
     }
   }, [pushToast, syncHealthAndState]);
 
+  const handleSelectScenarioStarter = useCallback(async (starter: ScenarioStarter) => {
+    setQueryText(starter.text);
+    if (starter.setup) {
+      await handleApplyDemoSetup(starter.setup);
+    }
+  }, [handleApplyDemoSetup]);
+
   const handleTriggerShock = useCallback(
     async (
       name: "rush_order" | "peak_tariff" | "inject_drift" | "sensor_fault",
@@ -911,6 +919,8 @@ export const App: React.FC = () => {
               onExpand={toggleStep1}
               queryText={queryText}
               onQueryTextChange={setQueryText}
+              onSelectStarter={handleSelectScenarioStarter}
+              demoSetupBusy={demoSetupBusy}
               compileResult={compileResult}
               compiling={compiling}
               running={running}

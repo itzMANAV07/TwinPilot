@@ -10,6 +10,7 @@ import type {
 import { SCHEMA_BUNDLE_TITLE } from "../types/api";
 import { formatGroupedInt, WAITING_FOR_DATA } from "../utils/format";
 import { getTrustGuidance } from "../utils/trustPresentation";
+import { humanizeAssetReferences } from "../utils/assetNames";
 import { ResidualHistoryChart } from "./ResidualHistoryChart";
 import { StatusIcon } from "./StatusBadge";
 import { statusToClass, statusToTone } from "./statusUtils";
@@ -91,7 +92,7 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
       ? sensorHealth.healthy
       : (health?.sensor_healthy ?? true);
     const sensorTitle = sensorHealth
-      ? sensorHealth.reasons.join("; ")
+      ? humanizeAssetReferences(sensorHealth.reasons.join("; "))
       : WAITING_FOR_DATA;
     const trustGuidance = getTrustGuidance(sensorHealth, policyReason);
 
@@ -182,7 +183,7 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
                   <span
                     key={`mini-${chip.name}`}
                     className={`envelope-mini-chip ${statusToClass(chip.status)}`}
-                    title={`${chip.label}: ${chip.reason}`}
+                    title={humanizeAssetReferences(`${chip.label}: ${chip.reason}`)}
                     aria-label={`${chip.name}: ${chip.label}, ${chip.score === null ? "not used" : chip.score.toFixed(2)}`}
                   >
                     <b>{chip.name}</b>
@@ -290,12 +291,12 @@ export const HeaderTrust: React.FC<HeaderTrustProps> = React.memo(
                     const statusText = inactiveSurrogate ? "Not used" : chip.status;
                     const reasonText = inactiveSurrogate
                       ? "No surrogate model was used, so this check is excluded from the score."
-                      : chip.reason;
+                      : humanizeAssetReferences(chip.reason);
                     const reasonTitle = inactiveSurrogate
                       ? health?.surrogate_enabled === false
                         ? "The optional surrogate is disabled. D is not part of the trust score."
                         : "No surrogate was used for this result. D is not part of the trust score."
-                      : chip.reason;
+                      : humanizeAssetReferences(chip.reason);
 
                     return (
                       <div

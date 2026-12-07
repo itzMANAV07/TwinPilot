@@ -227,6 +227,8 @@ BATCH_OFFSET_MAX_HOURS: float = 24.0  # assumption
 SLA_GREEN_MIN_PROB: float = 0.90  # assumption
 SLA_AMBER_MIN_PROB: float = 0.70  # assumption
 BREAKDOWN_RED_MAX_PROB: float = 0.15  # assumption
+RECOMMENDATION_PRESS_RISK_TARGET: float = 0.14  # assumption
+RECOMMENDATION_OUTPUT_TOLERANCE_PCT: float = 0.01  # assumption
 WILSON_Z_95: float = 1.96  # assumption
 
 CHIP_PASS_MIN: float = 0.70  # assumption

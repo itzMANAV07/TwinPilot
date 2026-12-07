@@ -143,7 +143,7 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
         className="plant3d-inspector"
         data-testid="plant3d-inspector"
         role="region"
-        aria-label={`${assetId} inspector`}
+        aria-label={`${meta.displayName} inspector`}
       >
         <div className="plant3d-inspector-head-row">
           <div
@@ -154,7 +154,7 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
               className="plant3d-inspector-id"
               style={{ color: meta.color }}
             >
-              {assetId}
+              {meta.displayName}
             </span>
             <span className="plant3d-inspector-role">{meta.roleText}</span>
           </div>
@@ -162,7 +162,7 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
             <button
               type="button"
               className="plant3d-inspector-close"
-              aria-label={`Close ${assetId} inspector`}
+              aria-label={`Close ${meta.displayName} inspector`}
               onClick={onCloseInspector}
             >
               ✕
@@ -244,7 +244,7 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
           </span>
           {summary && assetId === "PRS1" && (
             <span>
-              Snapshot PRS1: {fmtReceived(summary.prs1_temp_c, 1, " °C")}
+              Press snapshot: {fmtReceived(summary.prs1_temp_c, 1, " °C")}
             </span>
           )}
         </div>
@@ -255,7 +255,7 @@ export const PlantOverlays: React.FC<PlantOverlaysProps> = ({
             data-testid="inspector-prs1-gate"
           >
             <div>
-              <strong>Gate ({prs1GateRule.rule_id}):</strong>{" "}
+              <strong>Press safety check:</strong>{" "}
               {prs1GateRule.value !== null
                 ? prs1GateRule.value.toFixed(2)
                 : WAITING_FOR_DATA}{" "}

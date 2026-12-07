@@ -126,7 +126,7 @@ function renderAssetBox(
       transform={`translate(${x}, ${y})`}
       role="button"
       tabIndex={0}
-      aria-label={`Inspect ${id}, ${title}`}
+      aria-label={`Inspect ${ASSET_IDENTITY[id].displayName}, ${title}`}
       className="plant-svg-asset"
       onClick={() => onSelect?.(id)}
       onKeyDown={(event) => {
@@ -145,7 +145,7 @@ function renderAssetBox(
         strokeWidth={selected ? 3 : isBottleneck ? 2.5 : 1.75}
       />
       <text x={10} y={19} fill="#f8fafc" fontSize={12} fontWeight={700}>
-        {id} {isBottleneck ? "(Bottleneck)" : ""}
+        {ASSET_IDENTITY[id].displayName} {isBottleneck ? "(Bottleneck)" : ""}
       </text>
       <text x={w - 10} y={19} textAnchor="end" fill={stroke} fontSize={10}>
         {missingReading ? "FAULT" : isRunning ? "RUN" : "IDLE"}
@@ -197,7 +197,7 @@ const PlantSvgView: React.FC<PlantSvgViewProps> = React.memo(
         strokeDasharray="4 3"
       />
 
-      {renderAssetBox("CNC1", 12, 16, 138, 108, "Machining", cnc, false, selectedAsset === "CNC1", onSelectAsset)}
+      {renderAssetBox("CNC1", 12, 16, 138, 108, ASSET_IDENTITY.CNC1.roleText, cnc, false, selectedAsset === "CNC1", onSelectAsset)}
 
       <g transform="translate(185, 36)">
         <rect
@@ -226,7 +226,7 @@ const PlantSvgView: React.FC<PlantSvgViewProps> = React.memo(
         </text>
       </g>
 
-      {renderAssetBox("PRS1", 255, 16, 150, 108, "Hydraulic Press", prs, true, selectedAsset === "PRS1", onSelectAsset)}
+      {renderAssetBox("PRS1", 255, 16, 150, 108, ASSET_IDENTITY.PRS1.roleText, prs, true, selectedAsset === "PRS1", onSelectAsset)}
 
       <g transform="translate(435, 36)">
         <rect
@@ -255,13 +255,13 @@ const PlantSvgView: React.FC<PlantSvgViewProps> = React.memo(
         </text>
       </g>
 
-      {renderAssetBox("CNV1", 505, 16, 124, 108, "Conveyor", cnv, false, selectedAsset === "CNV1", onSelectAsset)}
+      {renderAssetBox("CNV1", 505, 16, 124, 108, ASSET_IDENTITY.CNV1.roleText, cnv, false, selectedAsset === "CNV1", onSelectAsset)}
 
       <g
         transform="translate(245, 155)"
         role="button"
         tabIndex={0}
-        aria-label="Inspect CHL1, Chiller utility"
+        aria-label="Inspect cooler, cooling unit"
         data-testid="plant3d-chip-CHL1"
         className="plant-svg-asset"
         onClick={() => onSelectAsset("CHL1")}
@@ -281,7 +281,7 @@ const PlantSvgView: React.FC<PlantSvgViewProps> = React.memo(
           strokeWidth={selectedAsset === "CHL1" ? 3 : 1.75}
         />
         <text x={12} y={20} fill="#f8fafc" fontSize={12} fontWeight={700}>
-          CHL1 — Chiller Utility
+          Cooler — Cooling Unit
         </text>
         <text
           x={173}
@@ -825,11 +825,11 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
                 <aside
                   className="plant2d-inspector"
                   role="region"
-                  aria-label={`${selectedAsset2D} inspector`}
+                  aria-label={`${ASSET_IDENTITY[selectedAsset2D].displayName} inspector`}
                 >
                   <div className="plant2d-inspector-head-row">
                     <div className="plant2d-inspector-head">
-                      <strong>{selectedAsset2D}</strong>
+                      <strong>{ASSET_IDENTITY[selectedAsset2D].displayName}</strong>
                       <span className="muted-sm-dark">
                         {ASSET_IDENTITY[selectedAsset2D].roleText}
                       </span>
@@ -888,7 +888,7 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
                       : undefined
                   }
                   aria-pressed={active}
-                  aria-label={`Inspect ${id} (${meta.roleText})`}
+                  aria-label={`Inspect ${meta.displayName} (${meta.roleText})`}
                   data-testid={`plant3d-chip-${id}`}
                   onClick={() => handleSelectAsset(id)}
                   onKeyDown={(event) => handleChipKeyDown(idx, event)}
@@ -898,7 +898,7 @@ export const PlantMonitor: React.FC<PlantMonitorProps> = React.memo(
                     style={{ backgroundColor: meta.color }}
                     aria-hidden="true"
                   />
-                  {id}
+                  {meta.displayName}
                 </button>
               );
             })}

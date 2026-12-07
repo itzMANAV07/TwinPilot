@@ -1,5 +1,6 @@
 import type { AssetId } from "../types/api";
 import type { IndicatorState } from "./mapping";
+import { ASSET_DISPLAY_NAMES } from "../utils/assetNames";
 
 /**
  * Central display-only visual theme and single-line scene configuration for the
@@ -140,6 +141,7 @@ export const SCENE_THEME = {
 
 export interface AssetIdentityMeta {
   id: AssetId;
+  displayName: string;
   color: string;
   roleText: string;
   labelPaddingAboveBox: number;
@@ -153,29 +155,33 @@ export interface AssetIdentityMeta {
 export const ASSET_IDENTITY: Record<AssetId, AssetIdentityMeta> = {
   CNC1: {
     id: "CNC1",
+    displayName: ASSET_DISPLAY_NAMES.CNC1,
     color: "#4fa5c1",
-    roleText: "3-Axis CNC Milling Center",
+    roleText: "Cutting station",
     labelPaddingAboveBox: 0.35,
     inspectDistanceOffset: [-1.4, 3.8, 8.6],
   },
   PRS1: {
     id: "PRS1",
+    displayName: ASSET_DISPLAY_NAMES.PRS1,
     color: "#9b7bd1",
-    roleText: "Hydraulic Forming Press (Bottleneck)",
+    roleText: "Forming station · Bottleneck",
     labelPaddingAboveBox: 0.35,
     inspectDistanceOffset: [-1.5, 4.1, 9.2],
   },
   CNV1: {
     id: "CNV1",
+    displayName: ASSET_DISPLAY_NAMES.CNV1,
     color: "#4dc0aa",
-    roleText: "Outfeed Roller Conveyor",
+    roleText: "Part transfer",
     labelPaddingAboveBox: 0.42,
     inspectDistanceOffset: [-1.4, 3.2, 8.2],
   },
   CHL1: {
     id: "CHL1",
+    displayName: ASSET_DISPLAY_NAMES.CHL1,
     color: "#668bd0",
-    roleText: "Closed-Loop Chiller Utility",
+    roleText: "Cooling unit",
     labelPaddingAboveBox: 0.35,
     inspectDistanceOffset: [-1.4, 3.5, 8.4],
   },

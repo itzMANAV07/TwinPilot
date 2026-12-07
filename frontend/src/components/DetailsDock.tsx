@@ -17,10 +17,12 @@ import type {
 import {
   WAITING_FOR_DATA,
   formatCostWithUnit,
+  formatGateRuleName,
   formatGroupedInt,
   formatHoursOneDec,
   formatWholePct,
 } from "../utils/format";
+import { humanizeAssetReferences } from "../utils/assetNames";
 import { SpreadRangeBar } from "./FeedbackUi";
 import { ResidualHistoryChart } from "./ResidualHistoryChart";
 import { StatusIcon } from "./StatusBadge";
@@ -204,14 +206,14 @@ export const DetailsDock: React.FC<DetailsDockProps> = React.memo(
                             <StatusIcon tone={tone} />
                             {rule.passed ? "PASS" : rule.blocking ? "BLOCK" : "WARN"}
                           </span>
-                          <strong>{rule.rule_id}</strong>
+                          <strong>{formatGateRuleName(rule.rule_id)}</strong>
                           {rule.borderline && (
                             <span className="pill badge-warn">
                               <StatusIcon tone="warn" />
                               borderline
                             </span>
                           )}
-                          <span className="muted-sm">{rule.description}</span>
+                          <span className="muted-sm">{humanizeAssetReferences(rule.description)}</span>
                         </div>
                         <div className="gate-rule-measure">
                           <span>
@@ -228,7 +230,7 @@ export const DetailsDock: React.FC<DetailsDockProps> = React.memo(
                                 : WAITING_FOR_DATA}
                             </code>
                           </span>
-                          <span className="muted-sm">{rule.message}</span>
+                          <span className="muted-sm">{humanizeAssetReferences(rule.message)}</span>
                         </div>
                       </div>
                     );

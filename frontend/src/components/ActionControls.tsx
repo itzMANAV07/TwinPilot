@@ -17,6 +17,7 @@ import {
 import { planDisplayName, scenarioChangeLabels } from "../utils/planPresentation";
 import { ErrorCard } from "./FeedbackUi";
 import { StatusIcon } from "./StatusBadge";
+import { humanizeAssetReferences } from "../utils/assetNames";
 
 const TRUST_ORDER: Record<OverallTrustStatus, number> = {
   Pass: 0,
@@ -113,7 +114,7 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
       disableReason =
         TRUST_ORDER[liveTrustStatus] >= TRUST_ORDER[branchTrustStatus]
           ? liveTrustReason || "Live trust is Block (recalibrate or fix sensor fault)."
-          : `${selectedBranch.trust_result.policy_reason} Re-run scenario if drift was just recalibrated.`;
+          : `${humanizeAssetReferences(selectedBranch.trust_result.policy_reason)} Re-run scenario if drift was just recalibrated.`;
     } else if (needsWarningAck && !ackWarnings) {
       disableReason =
         'Trust is Caution: tick "I have read the trust warnings" before approving.';
@@ -282,7 +283,7 @@ export const ApprovePanel: React.FC<ApprovePanelProps> = React.memo(
                     <p>Attribution unavailable for this plan’s settings. The safety checks below show the measured limits used for approval.</p>
                   )}
                   <h3>Safety factors checked</h3>
-                  <ul>{approvedOrder.gate_result.rules_checked.slice(0, 5).map((rule) => <li key={rule.rule_id}>{rule.description}: {rule.passed ? "within limit" : "outside limit"}{rule.value !== null && rule.threshold !== null ? ` (${rule.value.toFixed(2)} / ${rule.threshold.toFixed(2)})` : ""}</li>)}</ul>
+                  <ul>{approvedOrder.gate_result.rules_checked.slice(0, 5).map((rule) => <li key={rule.rule_id}>{humanizeAssetReferences(rule.description)}: {rule.passed ? "within limit" : "outside limit"}{rule.value !== null && rule.threshold !== null ? ` (${rule.value.toFixed(2)} / ${rule.threshold.toFixed(2)})` : ""}</li>)}</ul>
                   <h3>Audit receipt</h3>
                   <p>Work order {approvedOrder.work_order_id} · SHA-256 ledger hash</p>
                   <code className="print-hash">{approvedOrder.hash}</code>
@@ -661,7 +662,7 @@ export const DemoControlsDock: React.FC<DemoControlsDockProps> = React.memo(
                   role="region"
                   aria-label="Developer sensor fault injection"
                 >
-                  <span>Dev Sensor Fault (PRS1):</span>
+                  <span>Demo press sensor fault:</span>
                   <select
                     value={faultType}
                     onChange={(e) =>

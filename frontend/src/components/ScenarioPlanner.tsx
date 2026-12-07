@@ -2,7 +2,8 @@ import React, { useEffect, useRef } from "react";
 import type { CompileResponse } from "../types/api";
 import type { FriendlyErrorInfo } from "../utils/format";
 import { ErrorCard } from "./FeedbackUi";
-import { SCENARIO_STARTERS } from "./scenarioStarters";
+import { humanizeAssetReferences } from "../utils/assetNames";
+import { SCENARIO_STARTERS, type ScenarioStarter } from "./scenarioStarters";
 
 interface ScenarioPlannerProps {
   expanded: boolean;
@@ -10,6 +11,8 @@ interface ScenarioPlannerProps {
   onExpand: () => void;
   queryText: string;
   onQueryTextChange: (text: string) => void;
+  onSelectStarter: (starter: ScenarioStarter) => void;
+  demoSetupBusy: boolean;
   compileResult: CompileResponse | null;
   compiling: boolean;
   running: boolean;
@@ -25,6 +28,8 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
     onExpand,
     queryText,
     onQueryTextChange,
+    onSelectStarter,
+    demoSetupBusy,
     compileResult,
     compiling,
     running,
@@ -111,7 +116,8 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
                     }}
                     type="button"
                     className="chip-btn"
-                    onClick={() => onQueryTextChange(starter.text)}
+                    disabled={demoSetupBusy || compiling || running}
+                    onClick={() => onSelectStarter(starter)}
                     onKeyDown={(e) => handleChipKeyDown(idx, e)}
                   >
                     {starter.label}
@@ -123,10 +129,10 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
                 <button
                   type="button"
                   className="btn-primary"
-                  disabled={compiling || running || !queryText.trim()}
+                  disabled={compiling || running || demoSetupBusy || !queryText.trim()}
                   onClick={onCompileAndRun}
                 >
-                  {running ? "Comparing plans..." : "Compare plans"}
+                  {running ? "Comparing plans..." : demoSetupBusy ? "Preparing example..." : "Compare plans"}
                 </button>
               </div>
             </div>
@@ -156,7 +162,7 @@ export const ScenarioPlanner: React.FC<ScenarioPlannerProps> = React.memo(
                 compileResult.scenario?.ambient_offset_c != null ||
                 compileResult.operator_guidance) && (
                 <p className="field-hint" role="status">
-                  {compileResult.operator_guidance || compileResult.message}
+                  {humanizeAssetReferences(compileResult.operator_guidance || compileResult.message)}
                 </p>
               )}
 

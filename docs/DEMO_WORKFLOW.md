@@ -12,39 +12,29 @@ TwinPilot starts from a simulated live cell, forks a common state into plan alte
 
 ### 1. Start with the cell — 30 seconds
 
-Show the live cell view and point to the CNC, press, conveyor, and chiller. Explain that the readings advance in a simulated twin. Switch to 3D if the browser supports WebGL; the view rotates automatically.
+Show the live cell view and point to the cutter, press, belt, and cooler. Explain that the readings advance in a simulated twin. The internal asset IDs remain CNC1, PRS1, CNV1, and CHL1. Switch to 3D if the browser supports WebGL; the view rotates automatically.
 
 **Judge takeaway:** the recommendation is tied to an understandable production process.
 
-### 2. Set up a repeatable order — 30 seconds
+### 2. Compare a feasible change — 45 seconds
 
-Open the **Scenario Simulator** dock from the small control icon in the header. Set **Order due in** to 72h and apply the setup. In **Ask a what-if**, choose **Rush Order +25%** and compare the plans. Each option sees the same 650-unit order and due time, so the comparison stays fair and has enough time for the order to be achievable.
+Choose **Compare with a slower plan**. The example applies 30% press wear, a 48-hour deadline, and peak tariff before comparing a slower requested schedule and a 50% larger order against the recommendation. Explain the units, press risk, and energy figures; do not promise fixed numbers because the starting live snapshot advances.
 
-**Judge takeaway:** the demo uses an explicit, repeatable setup and compares every plan against the same demand and deadline.
+**Judge takeaway:** all compared options share the same request and starting snapshot, and the recommendation uses the same safety checks.
 
-### 3. Compare the decision — 90 seconds
+### 3. Show the input guard — 30 seconds
 
-In **Ask a what-if**, enter a simple machine change such as:
+Choose **Guard: reject 250% speed**. TwinPilot explains that the request exceeds its validated speed range and does not simulate it. Explain that the LLM cannot override schema validation or safety checks.
 
-> Delay press maintenance 36 hours and run 15 percent faster.
+**Judge takeaway:** unsupported or out-of-range requests do not receive fabricated results.
 
-Select **Compare plans**. Explain the three cards in plain language. If the recommendation has no meaningful difference for the selected order, use a machine-speed or maintenance change that the simulator supports:
+### 4. Show a risk lockout — 45 seconds
 
-- **Current plan:** the baseline response to the order.
-- **Your plan:** the requested speed and maintenance change.
-- **Recommended:** the plan selected after candidate checks.
-
-Compare delivery chance, press-failure risk, and energy cost. Use **Details** only if a judge asks to see forecast ranges or additional metrics. The recommendation is selected by code from simulation results; the LLM does not choose it.
-
-**Judge takeaway:** the interface makes trade-offs visible and keeps the operator's request distinct from the system's recommendation.
-
-### 4. Show a safety response — 45 seconds
-
-Open **Demo controls** and inject simulated drift or a sensor fault. The model-health status changes. When the result is unverified or blocked, point out that approval is disabled until the issue is addressed. Recalibration and rollback are simulation workflows, not commands to a real machine.
+Choose **Risk test: high-wear lockout**. The example applies 95% press wear, a 48-hour deadline, and peak tariff, then requests maintenance 72 hours later and 130% speed. Explain that a high-output plan can still be blocked when simulated press risk exceeds the hard limit. If time permits, use the Scenario Simulator dock to inject drift or a sensor fault and show how model-health checks affect approval.
 
 **Judge takeaway:** the product can communicate uncertainty and stop an unsafe approval path.
 
-### 5. Close with evidence — 45 seconds
+### 5. Close with evidence — 30 seconds
 
 Open **Audit Ledger**, review the human-readable action summary, and select **Verify**. Then open **Validation** and show the current forecast-range result: 86.45% pooled and 84.17% for the single-run check, against the 80% demo goal.
 
