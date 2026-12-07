@@ -19,7 +19,6 @@ from backend.config import (
     MS_PER_SECOND,
     N_RUNS_FINAL,
     N_RUNS_SCREENING,
-    ON_TIME_TIE_BAND,
     PLANNER_BUDGET_S,
     PCT_SCALE,
     SNAPSHOT_CLEAN_R_SCORE,
@@ -170,30 +169,48 @@ def compute_counterfactual_delta(response: RunResponse) -> KPIDelta | None:
 
 def select_recommended_candidate(
     candidates: list[EvaluatedCandidate],
+    *,
+    operator_candidate: EvaluatedCandidate | None = None,
 ) -> EvaluatedCandidate:
-    """Prefer safety, then delivery probability and throughput before energy savings."""
+    """Maximize output inside the safety gate; rank unsafe fallbacks by least risk."""
     if not candidates:
-        raise ValueError("Candidate list cannot be empty.")
+        if operator_candidate is None:
+            raise ValueError("Candidate list cannot be empty.")
+
+    # The operator plan was already verified at the same final run count as the
+    # finalists. Include it in the recommendation decision, replacing any grid
+    # result for the same schedule so a user's exact plan cannot be overlooked.
+    by_schedule = {schedule_key(item[0]): item for item in candidates}
+    if operator_candidate is not None:
+        by_schedule[schedule_key(operator_candidate[0])] = operator_candidate
+    candidates = list(by_schedule.values())
 
     passing = [item for item in candidates if item[2].passed]
-    pool = passing if passing else candidates
+    if passing:
+        # The safety limit is a hard ceiling, not a risk target. Among plans
+        # inside it, prefer the most median units; use delivery confidence,
+        # lower press risk, and energy only to break output ties.
+        return min(
+            passing,
+            key=lambda item: (
+                -item[1].kpis.units_completed.p50,
+                -item[1].kpis.on_time_probability.value,
+                item[1].kpis.breakdown_probability.value,
+                round(item[1].kpis.energy_cost.p50, TIE_BREAK_COST_DECIMALS),
+                normalised_schedule_change_from_baseline(item[0]),
+                item[0].scenario_id,
+            ),
+        )
 
-    max_on_time = max(item[1].kpis.on_time_probability.value for item in pool)
-    tied = [
-        item
-        for item in pool
-        if (max_on_time - item[1].kpis.on_time_probability.value)
-        <= ON_TIME_TIE_BAND + 1e-12
-    ]
-
+    # If every option is blocked, show the least risky blocked option so the
+    # recommendation never treats a safety violation as a production tradeoff.
     return min(
-        tied,
+        candidates,
         key=lambda item: (
-            -item[1].kpis.units_completed.p50,
+            sum(1 for rule in item[2].rules_checked if rule.blocking and not rule.passed),
             item[1].kpis.breakdown_probability.value,
+            -item[1].kpis.units_completed.p50,
             round(item[1].kpis.energy_cost.p50, TIE_BREAK_COST_DECIMALS),
-            normalised_schedule_change_from_baseline(item[0]),
-            -item[1].kpis.on_time_probability.value,
             item[0].scenario_id,
         ),
     )
@@ -862,9 +879,15 @@ def run_scenario(
 
     # Resolve verified Recommended branch (if verified finalist failed at N=50, choose best verified passing)
     verified_pool = list(verified_by_key.values())
-    rec_verified = verified_by_key[schedule_key(rec_cand[0])]
-    if not rec_verified[2].passed and any(v[2].passed for v in verified_pool):
-        rec_verified = select_recommended_candidate(verified_pool)
+    operator_verified: EvaluatedCandidate = (
+        operator_spec,
+        operator_branch.sim_result,
+        operator_branch.gate_result,
+    )
+    rec_verified = select_recommended_candidate(
+        verified_pool,
+        operator_candidate=operator_verified,
+    )
     rec_key = schedule_key(rec_verified[0])
 
     recommended_branch = _make_branch(

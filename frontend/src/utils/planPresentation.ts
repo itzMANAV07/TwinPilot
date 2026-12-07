@@ -8,6 +8,15 @@ export function allPlansMissDeadlineGoal(
     onTimeProbabilities.every((probability) => probability < goal);
 }
 
+export function sameSchedule(
+  a: Pick<ScenarioSpec, "shift_hours" | "speed_multiplier" | "batch_offset_hours">,
+  b: Pick<ScenarioSpec, "shift_hours" | "speed_multiplier" | "batch_offset_hours">
+): boolean {
+  return Math.abs(a.shift_hours - b.shift_hours) < 1e-6 &&
+    Math.abs(a.speed_multiplier - b.speed_multiplier) < 1e-6 &&
+    Math.abs(a.batch_offset_hours - b.batch_offset_hours) < 1e-6;
+}
+
 export function planDisplayName(
   branch: BranchResult,
   preliminary = false

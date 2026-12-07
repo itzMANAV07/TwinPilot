@@ -185,10 +185,15 @@ test.describe("Step 16 UX, Responsiveness, and A11y Checks", () => {
     await expect(progress).toHaveCount(0, { timeout: 60_000 });
     await expect(comparePanel.locator(".plan-review")).toBeVisible({ timeout: 60_000 });
     await expect(comparePanel.getByText("Current plan", { exact: true }).first()).toBeVisible();
-    await expect(comparePanel.getByText("Recommended plan", { exact: true }).first()).toBeVisible();
-    await expect(comparePanel.getByText("Meet deadline", { exact: true }).first()).toBeVisible();
+    await expect(comparePanel.locator('[data-status="recommended"]')).toBeVisible();
+    await expect(comparePanel.getByText("Units by deadline", { exact: true }).first()).toBeVisible();
+    await expect(comparePanel.getByText("Typical delivery:", { exact: false })).toHaveCount(0);
     await expect(comparePanel.getByText("Press risk", { exact: true }).first()).toBeVisible();
     await expect(comparePanel.getByText("Energy cost", { exact: true }).first()).toBeVisible();
+    await expect(comparePanel.locator(".decision-takeaway")).toContainText(
+      /Vs your change|Your change is the recommendation/
+    );
+    await expect(comparePanel.locator(".ai-insight-teaser, .ai-insight-details")).toHaveCount(0);
 
     const detailsButton = comparePanel.getByRole("button", { name: /Details/ });
     await detailsButton.click();

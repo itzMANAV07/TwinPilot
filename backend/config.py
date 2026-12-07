@@ -319,7 +319,6 @@ N_RUNS_FINAL: int = 50  # assumption
 PLANNER_HEADLINE_BRANCHES: int = 2  # assumption
 MAX_VERIFIED_FINALISTS: int = 4  # assumption
 STRETCH_OPTIMIZE_FINALISTS: int = 3  # assumption
-ON_TIME_TIE_BAND: float = 0.03  # assumption
 TIE_BREAK_COST_DECIMALS: int = 6  # assumption
 SNAPSHOT_CLEAN_R_SCORE: float = 0.86  # assumption
 PLANNER_BUDGET_S: float = 120.0  # assumption: allow the planner to finish verifying candidate plans

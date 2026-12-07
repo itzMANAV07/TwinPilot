@@ -228,8 +228,8 @@ def test_candidate_grid_has_18_points_inside_validated_envelope() -> None:
 
 
 @pytest.mark.verification
-def test_tie_band_selection_002_tied_vs_005_not_tied() -> None:
-    """Candidates within 0.03 on-time tie band pick cheaper cost; 0.05 apart are not tied."""
+def test_recommendation_prefers_units_then_on_time_when_units_tie() -> None:
+    """Safe-plan output leads; on-time probability decides only equal-output choices."""
     spec_a = ScenarioSpec(
         scenario_id="cand_a",
         decision_type="combined",
@@ -240,23 +240,29 @@ def test_tie_band_selection_002_tied_vs_005_not_tied() -> None:
     )
     spec_b = spec_a.model_copy(update={"scenario_id": "cand_b", "batch_offset_hours": 6.0})
 
-    sim_a_90 = _synthetic_sim_result(scenario_id="cand_a", on_time=0.90, breakdown=0.06, cost_p50=22000.0)
-    sim_b_88_cheap = _synthetic_sim_result(scenario_id="cand_b", on_time=0.88, breakdown=0.06, cost_p50=20500.0)
+    sim_a_90 = _synthetic_sim_result(
+        scenario_id="cand_a", on_time=0.90, breakdown=0.06, cost_p50=22000.0, units_p50=450.0
+    )
+    sim_b_88_cheap = _synthetic_sim_result(
+        scenario_id="cand_b", on_time=0.88, breakdown=0.06, cost_p50=20500.0, units_p50=450.0
+    )
     cands_tied = [
         (spec_a, sim_a_90, evaluate_safety_gate(spec_a, sim_a_90)),
         (spec_b, sim_b_88_cheap, evaluate_safety_gate(spec_b, sim_b_88_cheap)),
     ]
     winner_tied = select_recommended_candidate(cands_tied)
-    assert winner_tied[0].scenario_id == "cand_b"
+    assert winner_tied[0].scenario_id == "cand_a"
 
-    # 0.05 apart -> NOT tied; higher on-time wins regardless of cost
-    sim_b_85_cheap = _synthetic_sim_result(scenario_id="cand_b", on_time=0.85, breakdown=0.06, cost_p50=20500.0)
-    cands_untied = [
+    # Higher output wins even when its full-order chance is materially lower.
+    sim_b_85_cheap = _synthetic_sim_result(
+        scenario_id="cand_b", on_time=0.50, breakdown=0.06, cost_p50=20500.0, units_p50=470.0
+    )
+    cands_more_output = [
         (spec_a, sim_a_90, evaluate_safety_gate(spec_a, sim_a_90)),
         (spec_b, sim_b_85_cheap, evaluate_safety_gate(spec_b, sim_b_85_cheap)),
     ]
-    winner_untied = select_recommended_candidate(cands_untied)
-    assert winner_untied[0].scenario_id == "cand_a"
+    winner_more_output = select_recommended_candidate(cands_more_output)
+    assert winner_more_output[0].scenario_id == "cand_b"
 
 
 @pytest.mark.verification
@@ -292,6 +298,132 @@ def test_zero_deadline_probability_tie_prefers_more_units_before_energy() -> Non
         ]
     )
     assert winner[0].scenario_id == "high_output"
+
+
+@pytest.mark.verification
+def test_recommendation_includes_the_exact_operator_plan_in_safe_ties() -> None:
+    """A safe requested plan with stronger visible outcomes must remain recommendable."""
+    preset = ScenarioSpec(
+        scenario_id="preset_36h",
+        decision_type="combined",
+        asset_id=ASSET_PRS1,
+        shift_hours=36.0,
+        speed_multiplier=1.0,
+        batch_offset_hours=0.0,
+    )
+    operator = preset.model_copy(
+        update={"scenario_id": "operator_48h", "shift_hours": 48.0}
+    )
+    preset_result = _synthetic_sim_result(
+        scenario_id="preset_36h",
+        on_time=0.0,
+        breakdown=0.10,
+        cost_p50=18_429.0,
+        units_p50=442.0,
+    )
+    operator_result = _synthetic_sim_result(
+        scenario_id="operator_48h",
+        on_time=0.0,
+        breakdown=0.12,
+        cost_p50=18_144.0,
+        units_p50=470.0,
+    )
+    preset_candidate = (
+        preset,
+        preset_result,
+        evaluate_safety_gate(preset, preset_result),
+    )
+    operator_candidate = (
+        operator,
+        operator_result,
+        evaluate_safety_gate(operator, operator_result),
+    )
+    assert preset_candidate[2].passed
+    assert operator_candidate[2].passed
+
+    winner = select_recommended_candidate(
+        [preset_candidate], operator_candidate=operator_candidate
+    )
+
+    assert winner[0].scenario_id == "operator_48h"
+
+
+@pytest.mark.verification
+def test_unsafe_high_output_plan_never_beats_a_gate_passing_plan() -> None:
+    """Production output cannot compensate for exceeding the hard press-risk gate."""
+    safe = ScenarioSpec(
+        scenario_id="safe_lower_output",
+        decision_type="combined",
+        asset_id=ASSET_PRS1,
+        shift_hours=36.0,
+    )
+    unsafe = safe.model_copy(update={"scenario_id": "unsafe_high_output", "shift_hours": 48.0})
+    safe_result = _synthetic_sim_result(
+        scenario_id="safe_lower_output",
+        on_time=0.50,
+        breakdown=0.10,
+        units_p50=450.0,
+    )
+    unsafe_result = _synthetic_sim_result(
+        scenario_id="unsafe_high_output",
+        on_time=0.60,
+        breakdown=0.20,
+        units_p50=520.0,
+    )
+    safe_candidate = (safe, safe_result, evaluate_safety_gate(safe, safe_result))
+    unsafe_candidate = (unsafe, unsafe_result, evaluate_safety_gate(unsafe, unsafe_result))
+    assert safe_candidate[2].passed
+    assert not unsafe_candidate[2].passed
+
+    winner = select_recommended_candidate([safe_candidate, unsafe_candidate])
+
+    assert winner[0].scenario_id == "safe_lower_output"
+
+
+@pytest.mark.verification
+def test_more_units_wins_when_safe_even_if_full_order_chance_is_lower() -> None:
+    """Among safe plans, maximize median output before optimizing other KPIs."""
+    preset = ScenarioSpec(
+        scenario_id="higher_chance",
+        decision_type="combined",
+        asset_id=ASSET_PRS1,
+        shift_hours=36.0,
+        speed_multiplier=1.0,
+        batch_offset_hours=0.0,
+    )
+    operator = preset.model_copy(
+        update={"scenario_id": "more_units", "shift_hours": 48.0}
+    )
+    preset_result = _synthetic_sim_result(
+        scenario_id="higher_chance",
+        on_time=0.10,
+        breakdown=0.08,
+        cost_p50=18_429.0,
+        units_p50=452.0,
+    )
+    operator_result = _synthetic_sim_result(
+        scenario_id="more_units",
+        on_time=0.06,
+        breakdown=0.10,
+        cost_p50=18_095.0,
+        units_p50=479.0,
+    )
+    preset_candidate = (
+        preset,
+        preset_result,
+        evaluate_safety_gate(preset, preset_result),
+    )
+    operator_candidate = (
+        operator,
+        operator_result,
+        evaluate_safety_gate(operator, operator_result),
+    )
+
+    winner = select_recommended_candidate(
+        [preset_candidate], operator_candidate=operator_candidate
+    )
+
+    assert winner[0].scenario_id == "more_units"
 
 
 @pytest.mark.verification

@@ -23,7 +23,7 @@ import {
   formatWholePct,
   type FriendlyErrorInfo,
 } from "../utils/format";
-import { allPlansMissDeadlineGoal, planDisplayName, scenarioChangeLabels } from "../utils/planPresentation";
+import { allPlansMissDeadlineGoal, planDisplayName, sameSchedule, scenarioChangeLabels } from "../utils/planPresentation";
 import { ErrorCard, SpreadRangeBar } from "./FeedbackUi";
 import { FadeContent } from "./FadeContent";
 import { StatusIcon } from "./StatusBadge";
@@ -120,11 +120,27 @@ function buildRecommendationNote(
   if (runResponse.partial || runResponse.budget_exceeded) {
     return "Early results. The recommendation may change while more options are checked.";
   }
+  const recommendationIsSafe = runResponse.recommended_plan.gate_result.passed;
+  const selectionReason = recommendationIsSafe
+    ? "Picked for the highest output among verified plans that pass safety."
+    : "No verified plan passes safety. This option is closest to passing; approval is blocked.";
+  if (sameSchedule(runResponse.recommended_plan.scenario, runResponse.operator_plan.scenario)) {
+    return `${selectionReason} Your change is the recommendation.`;
+  }
   const delta = runResponse.deltas.recommended_vs_operator;
-  const describe = (value: number, unit: string) =>
-    `${value > 0 ? "+" : value < 0 ? "−" : ""}${Math.abs(value)}${unit}`;
+  const units = Math.round(delta.units_completed_p50_delta);
+  const deadline = Math.round(delta.on_time_probability_delta * 100);
+  const risk = Math.round(delta.breakdown_probability_delta * 100);
   const energy = Math.round(delta.energy_cost_p50_delta);
-  return `Vs your change: deadline ${describe(Math.round(delta.on_time_probability_delta * 100), " pts")} · press risk ${describe(Math.round(delta.breakdown_probability_delta * 100), " pts")} · energy ${energy > 0 ? "+" : energy < 0 ? "−" : ""}${formatGroupedInt(Math.abs(energy))} units.`;
+  const unitsText = units === 0 ? "units unchanged" : `${units > 0 ? "+" : "−"}${formatGroupedInt(Math.abs(units))} units`;
+  const deadlineText = deadline === 0
+    ? "on-time chance unchanged"
+    : `on-time chance ${deadline > 0 ? "+" : "−"}${formatGroupedInt(Math.abs(deadline))} pts`;
+  const riskText = risk === 0 ? "risk unchanged" : `risk ${risk > 0 ? "+" : "−"}${formatGroupedInt(Math.abs(risk))} pts`;
+  const energyText = energy === 0
+    ? "energy unchanged"
+    : `energy ${energy > 0 ? "+" : "−"}${formatGroupedInt(Math.abs(energy))} units`;
+  return `${selectionReason} Vs your change: ${unitsText} · ${deadlineText} · ${riskText} · ${energyText}.`;
 }
 
 interface ScatterPoint {
@@ -166,9 +182,9 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
 
     const requestNotSupported = Boolean(runResponse && !runResponse.request_supported);
     const sameCurrentAndUserSchedule = Boolean(runResponse &&
-      runResponse.baseline.scenario.shift_hours === runResponse.operator_plan.scenario.shift_hours &&
-      runResponse.baseline.scenario.speed_multiplier === runResponse.operator_plan.scenario.speed_multiplier &&
-      runResponse.baseline.scenario.batch_offset_hours === runResponse.operator_plan.scenario.batch_offset_hours);
+      sameSchedule(runResponse.baseline.scenario, runResponse.operator_plan.scenario));
+    const recommendationMatchesOperator = Boolean(runResponse &&
+      sameSchedule(runResponse.recommended_plan.scenario, runResponse.operator_plan.scenario));
 
     const headlineBranches: BranchResult[] = runResponse
       ? requestNotSupported
@@ -176,7 +192,7 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
         : [
             runResponse.baseline,
             runResponse.operator_plan,
-            runResponse.recommended_plan,
+            ...(recommendationMatchesOperator ? [] : [runResponse.recommended_plan]),
           ]
       : (progress?.partial_branches ?? []);
 
@@ -370,7 +386,7 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
               <section className="plan-review" aria-label="Plan review">
                 <div className="plan-review-heading">
                   <h3>Compare the plans</h3>
-                  <p>Same order, three plans. Compare deadline, press risk and energy at a glance.</p>
+                  <p>Same order. Compare units delivered, press risk and energy for the current plan, your change and the recommendation.</p>
                   {runResponse && runResponse.operator_plan.scenario.order_quantity_delta_pct !== 0 && (
                     <span className="shared-demand-note">
                       Order +{Math.round(runResponse.operator_plan.scenario.order_quantity_delta_pct)}% applies to all plans. {sameCurrentAndUserSchedule ? "Current and Your change match because the machine schedule did not change." : `${runResponse.order_target_units === null ? "Same order" : `${formatGroupedInt(runResponse.order_target_units)} units due`} for each plan.`}
@@ -391,42 +407,28 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                   const allPlansMissGoal = allPlansMissDeadlineGoal(
                     headlineBranches.map((branch) => branch.sim_result.kpis.on_time_probability.value)
                   );
-                  const bestShown = [...headlineBranches].sort((a, b) => b.sim_result.kpis.units_completed.p50 - a.sim_result.kpis.units_completed.p50)[0];
-                  if (!bestShown || !allPlansMissGoal) return null;
+                  if (!allPlansMissGoal) return null;
                   return (
                     <p className="demand-feasibility-note">
-                      <strong>No plan reaches the 70% deadline goal.</strong> The best plan is expected to deliver {formatGroupedInt(Math.round(bestShown.sim_result.kpis.units_completed.p50))} of {formatGroupedInt(runResponse.order_target_units)} units by the deadline. Try a smaller order or allow more time. Extra shifts or machines must be added to the model first.
+                      <strong>Full-order deadline goal not met.</strong> None of the plans reaches the 70% target.
                     </p>
                   );
                 })()}
-                {runResponse && runResponse.explanation.length > 0 && (
-                  <>
-                    <div className="ai-insight-teaser">
-                      <strong>{runResponse.explanation_source === "llm" ? "AI insight" : "Planner insight"}</strong>
-                      <span>{runResponse.explanation.at(-1)?.replace(/^-\s*[^:]+:\s*/, "")}</span>
-                    </div>
-                    <details className="ai-insight-details">
-                    <summary>Read the full explanation<span>{runResponse.explanation_source === "llm" ? "LLM" : "number-checked"}</span></summary>
-                    <div className="ai-insight-copy">
-                      {runResponse.explanation.slice(-2).map((line, index) => (
-                        <p key={`${runResponse.scenario_id}-insight-${index}`}>{line.replace(/^-\s*[^:]+:\s*/, "")}</p>
-                      ))}
-                    </div>
-                    </details>
-                  </>
-                )}
                 <div className="plan-review-list">
                 {headlineBranches.map((branch) => {
                   const k = branch.sim_result.kpis;
-                  const isSelected = branch.branch_id === selectedBranchId;
+                  const isRecommendedChoice = branch.is_recommended || (
+                    branch.branch_id === "operator" && recommendationMatchesOperator
+                  );
+                  const isSelected = branch.branch_id === selectedBranchId || (
+                    branch.branch_id === "operator" &&
+                    recommendationMatchesOperator &&
+                    selectedBranchId === "recommended"
+                  );
                   const isPreliminary = Boolean(runResponse?.partial && branch.is_recommended);
                   const cardTitle = planDisplayName(branch, isPreliminary);
-                  const onTimePercent = Math.round(k.on_time_probability.value * 100);
                   const failurePercent = Math.round(k.breakdown_probability.value * 100);
                   const baselineKpis = runResponse?.baseline.sim_result.kpis;
-                  const onTimeDelta = baselineKpis
-                    ? Math.round((k.on_time_probability.value - baselineKpis.on_time_probability.value) * 100)
-                    : 0;
                   const failureDelta = baselineKpis
                     ? Math.round((k.breakdown_probability.value - baselineKpis.breakdown_probability.value) * 100)
                     : 0;
@@ -438,11 +440,6 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                   );
                   const failureGatePct = Math.max(0, Math.min(100, (failureGate?.threshold ?? 0.15) * 100));
                   const blockingReasons = explainBlockingRules(branch);
-                  const onTimeTone = onTimePercent >= 90
-                    ? "good"
-                    : onTimePercent >= 70
-                      ? "caution"
-                      : "bad";
                   const riskTone = !branch.gate_result.passed && failureGate && !failureGate.passed
                     ? "bad"
                     : failurePercent >= failureGatePct * 0.8
@@ -455,6 +452,14 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                   );
                   const targetUnits = runResponse?.order_target_units ?? null;
                   const medianUnits = Math.max(0, Math.round(k.units_completed.p50));
+                  const unitsByDeadlinePercent = targetUnits && targetUnits > 0
+                    ? Math.max(0, Math.min(100, Math.round((medianUnits / targetUnits) * 100)))
+                    : null;
+                  const unitsTone = unitsByDeadlinePercent === null || unitsByDeadlinePercent >= 100
+                    ? "good"
+                    : unitsByDeadlinePercent >= 70
+                      ? "caution"
+                      : "bad";
                   const changeLabels = scenarioChangeLabels(
                     sharedOrderContext
                       ? { ...branch.scenario, order_quantity_delta_pct: 0 }
@@ -465,21 +470,27 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                     ? "Reference only"
                     : !branch.gate_result.passed
                       ? "Safety blocked"
+                      : isRecommendedChoice
+                        ? meetsDeadlineGoal ? "Recommended" : "Best available"
                       : branch.branch_id === "operator" && sameCurrentAndUserSchedule
                         ? "Same schedule as current"
-                      : branch.is_recommended
-                        ? meetsDeadlineGoal ? "Suggested" : "Best available"
                         : branch.branch_id === "baseline" ? "Current plan" : "Your change";
 
                   if (branch.branch_id === "operator" && sameCurrentAndUserSchedule) {
                     return (
-                      <article className="same-plan-row" key={branch.branch_id}>
+                      <article
+                        className="same-plan-row"
+                        data-status={recommendationMatchesOperator && branch.gate_result.passed ? "recommended" : "safe"}
+                        key={branch.branch_id}
+                      >
                         <div className="plan-row-header">
                           <div className="plan-review-name">
                             <strong>Your change</strong>
                             <span>No speed, maintenance or batch change</span>
                           </div>
-                          <span className="plan-state-tag">Same as current</span>
+                          <span className={`plan-state-tag ${recommendationMatchesOperator ? "suggested" : ""}`}>
+                            {recommendationMatchesOperator ? "Recommended · same as current" : "Same as current"}
+                          </span>
                           {branch.gate_result.passed && (
                             <button
                               type="button"
@@ -492,7 +503,9 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                           )}
                         </div>
                         <p>
-                          {runResponse?.operator_plan.scenario.order_quantity_delta_pct
+                          {recommendationMatchesOperator
+                            ? "The current schedule is also the recommended choice."
+                            : runResponse?.operator_plan.scenario.order_quantity_delta_pct
                             ? `The +${Math.round(runResponse.operator_plan.scenario.order_quantity_delta_pct)}% order changes demand for every plan, not the machine schedule. The results match Current plan.`
                             : "No machine setting changed, so the results match Current plan."}
                         </p>
@@ -504,14 +517,14 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                     <React.Fragment key={branch.branch_id}>
                     <article
                       className={`plan-review-row ${isSelected ? "selected" : ""}`}
-                      data-status={!branch.gate_result.passed ? "block" : branch.is_recommended ? "recommended" : "safe"}
+                      data-status={!branch.gate_result.passed ? "block" : isRecommendedChoice ? "recommended" : "safe"}
                     >
                       <div className="plan-row-header">
                         <div className="plan-review-name">
                           <strong>{cardTitle}</strong>
                           <span>{changeLabels.join(" · ")}</span>
                         </div>
-                        <span className={`plan-state-tag ${requestNotSupported || !branch.gate_result.passed ? "blocked" : branch.is_recommended ? "suggested" : ""}`}>{planStatus}</span>
+                        <span className={`plan-state-tag ${requestNotSupported || !branch.gate_result.passed ? "blocked" : isRecommendedChoice ? "suggested" : ""}`}>{planStatus}</span>
                         {!requestNotSupported && branch.gate_result.passed && (
                           <button
                             type="button"
@@ -525,13 +538,30 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                       </div>
 
                       <div className="plan-review-metrics simple-plan-metrics">
-                        <div className={`simple-plan-metric deadline ${onTimeTone}`}>
-                          <div><span>Meet deadline</span><strong>{onTimePercent}%</strong></div>
-                          <div className="simple-meter" role="img" aria-label={`${onTimePercent}% chance of meeting the deadline; target ${Math.round(DELIVERY_GOAL * 100)}%`}>
-                            <i className="deadline-target" aria-hidden="true" />
-                            <span style={{ width: `${onTimePercent}%` }} />
+                        <div className={`simple-plan-metric units-output ${unitsTone}`}>
+                          <div>
+                            <span>Units by deadline</span>
+                            <strong>
+                              {targetUnits !== null
+                                ? `${formatGroupedInt(medianUnits)} / ${formatGroupedInt(targetUnits)}`
+                                : `${formatGroupedInt(medianUnits)} units`}
+                            </strong>
                           </div>
-                          <small>{onTimeDelta > 0 ? `+${onTimeDelta} points vs current` : onTimeDelta < 0 ? `${onTimeDelta} points vs current` : branch.branch_id === "baseline" ? "Starting point" : "Same as current"}</small>
+                          {unitsByDeadlinePercent !== null && (
+                            <div
+                              className="simple-meter"
+                              role="img"
+                              aria-label={`${formatGroupedInt(medianUnits)} of ${formatGroupedInt(targetUnits!)} units expected by the deadline; ${unitsByDeadlinePercent}% of the order`}
+                            >
+                              <i className="units-target" aria-hidden="true" />
+                              <span style={{ width: `${unitsByDeadlinePercent}%` }} />
+                            </div>
+                          )}
+                          <small>
+                            {unitsByDeadlinePercent !== null
+                              ? `${unitsByDeadlinePercent}% of order · median output`
+                              : "Median units completed"}
+                          </small>
                         </div>
                         <div className={`simple-plan-metric press-risk ${riskTone}`}>
                           <div><span>Press risk</span><strong>{failurePercent}%</strong></div>
@@ -553,11 +583,6 @@ export const BranchDiffDeck: React.FC<BranchDiffDeckProps> = React.memo(
                         </p>
                       )}
 
-                      {targetUnits !== null && (
-                        <p className="simple-delivery-note">
-                          Typical delivery: <strong>{formatGroupedInt(medianUnits)} / {formatGroupedInt(targetUnits)} units</strong> by the deadline
-                        </p>
-                      )}
                       {requestNotSupported && (
                         <p className="simple-delivery-note">
                           Request not simulated: {runResponse?.request_message || compileResult?.message}

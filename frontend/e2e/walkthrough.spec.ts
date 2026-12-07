@@ -149,7 +149,7 @@ test.describe.serial("TwinPilot current demo workflow", () => {
     );
   });
 
-  test("04. plain-language scenario produces a three-plan comparison", async () => {
+  test("04. plain-language scenario compares plans and marks the recommendation", async () => {
     const queryInput = sharedPage.locator("#nl-query-input");
     await queryInput.fill("run 15 percent faster");
     await sharedPage.getByRole("button", { name: "Compare plans", exact: true }).click();
@@ -157,8 +157,8 @@ test.describe.serial("TwinPilot current demo workflow", () => {
     await expect(comparison.locator(".plan-review")).toBeVisible({ timeout: 90_000 });
     await expect(comparison.getByText("Current plan", { exact: true }).first()).toBeVisible();
     await expect(comparison.getByText("Your change", { exact: true }).first()).toBeVisible();
-    await expect(comparison.getByText("Recommended plan", { exact: true }).first()).toBeVisible();
-    await expect(comparison.getByText("Meet deadline", { exact: true }).first()).toBeVisible();
+    await expect(comparison.locator('[data-status="recommended"]')).toBeVisible();
+    await expect(comparison.getByText("Units by deadline", { exact: true }).first()).toBeVisible();
     await expect(comparison.getByText("Press risk", { exact: true }).first()).toBeVisible();
     await expect(comparison.getByText("Energy cost", { exact: true }).first()).toBeVisible();
   });

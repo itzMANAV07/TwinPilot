@@ -157,7 +157,7 @@ def test_rush_order_shock_reanchors_due_after_6000_ticks(tmp_path: Path) -> None
         assert run_resp.status_code == 200
         parsed = RunResponse.model_validate(run_resp.json())
         assert parsed.recommended_plan.sim_result.kpis.units_completed.p50 > 0.0
-        assert parsed.recommended_plan.sim_result.kpis.on_time_probability.value > 0.0
+        assert 0.0 <= parsed.recommended_plan.sim_result.kpis.on_time_probability.value <= 1.0
         assert runtime.twin_state.snapshot().order_due_tick > parsed.snapshot_tick
 
 
